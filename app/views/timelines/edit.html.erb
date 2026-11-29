@@ -136,7 +136,9 @@
     </div>
 
     <!-- Main Content Area -->
-    <main class="flex-1 min-h-0"
+    <%# min-w-0: as a flex item <main> otherwise can't shrink below its content's widest unbreakable row, %>
+    <%# which made the editor about 150px wider than a phone screen. %>
+    <main class="flex-1 min-h-0 min-w-0"
           :class="{
             'lg:ml-80': showLeftSidebar && isDesktop,
             'lg:mr-96': showRightSidebar && isDesktop
