@@ -39,10 +39,16 @@ class TimelinesController < ApplicationController
       page_type: Timeline.name,
       page_id:   @timelines.pluck(:id)
     ).order(:tag)
-    if params.key?(:tag)
-      @filtered_page_tags = @page_tags.where(slug: params[:tag])
-      @timelines = @timelines.select { |timeline| @filtered_page_tags.pluck(:page_id).include?(timeline.id) }
+    # The tag filter form submits slug[]; older links used tag=
+    selected_slugs = params[:slug].presence || params[:tag].presence
+    if selected_slugs
+      matching_tags = @page_tags.where(slug: selected_slugs)
+      tagged_timeline_ids = matching_tags.pluck(:page_id)
+      @timelines = @timelines.select { |timeline| tagged_timeline_ids.include?(timeline.id) }
+      @filtered_page_tags = matching_tags.to_a.uniq(&:slug)
     end
+    # Each tagged timeline has its own PageTag row; list each tag once
+    @page_tags = @page_tags.to_a.uniq(&:slug)
 
     # if params.key?(:favorite_only)
     #   @timelines.select!(&:favorite?)

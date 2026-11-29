@@ -256,18 +256,18 @@
                   </span>
                   <span class="hidden sm:inline"><%= chevron_down %></span>
                 </button>
-                <div data-dropdown-target="menu" class="origin-top-left absolute left-0 mt-2 w-48 rounded-lg shadow-lg bg-white dark:bg-gray-800 ring-1 ring-black ring-opacity-5 focus:outline-none z-10">
+                <div data-dropdown-target="menu" class="hidden origin-top-left absolute left-0 mt-2 w-48 rounded-lg shadow-lg bg-white dark:bg-gray-800 ring-1 ring-black ring-opacity-5 focus:outline-none z-10">
                   <div class="py-1">
-                    <%= link_to url_for(params.permit(:slug, :favorite_only).merge({ sort: 'updated_at' })), class: "block px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 #{'bg-gray-100 dark:bg-gray-700 font-medium' if params[:sort] == 'updated_at' || params[:sort].blank?}" do %>
+                    <%= link_to url_for(params.permit(:favorite_only, slug: []).merge({ sort: 'updated_at' })), class: "block px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 #{'bg-gray-100 dark:bg-gray-700 font-medium' if params[:sort] == 'updated_at' || params[:sort].blank?}" do %>
                       Recently edited
                     <% end %>
-                    <%= link_to url_for(params.permit(:slug, :favorite_only).merge({ sort: 'alphabetical' })), class: "block px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 #{'bg-gray-100 dark:bg-gray-700 font-medium' if params[:sort] == 'alphabetical'}" do %>
+                    <%= link_to url_for(params.permit(:favorite_only, slug: []).merge({ sort: 'alphabetical' })), class: "block px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 #{'bg-gray-100 dark:bg-gray-700 font-medium' if params[:sort] == 'alphabetical'}" do %>
                       Alphabetical
                     <% end %>
-                    <%= link_to url_for(params.permit(:slug, :favorite_only).merge({ sort: 'created_at' })), class: "block px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 #{'bg-gray-100 dark:bg-gray-700 font-medium' if params[:sort] == 'created_at'}" do %>
+                    <%= link_to url_for(params.permit(:favorite_only, slug: []).merge({ sort: 'created_at' })), class: "block px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 #{'bg-gray-100 dark:bg-gray-700 font-medium' if params[:sort] == 'created_at'}" do %>
                       Date created
                     <% end %>
-                    <%= link_to url_for(params.permit(:slug, :favorite_only).merge({ sort: 'events' })), class: "block px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 #{'bg-gray-100 dark:bg-gray-700 font-medium' if params[:sort] == 'events'}" do %>
+                    <%= link_to url_for(params.permit(:favorite_only, slug: []).merge({ sort: 'events' })), class: "block px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 #{'bg-gray-100 dark:bg-gray-700 font-medium' if params[:sort] == 'events'}" do %>
                       Most events
                     <% end %>
                   </div>
@@ -293,7 +293,7 @@
                       <% end %>
                       <span class="hidden sm:inline"><%= chevron_down %></span>
                     </button>
-                    <div data-dropdown-target="menu" class="origin-top-left absolute left-0 mt-2 w-64 rounded-lg shadow-lg bg-white dark:bg-gray-800 ring-1 ring-black ring-opacity-5 focus:outline-none z-10">
+                    <div data-dropdown-target="menu" class="hidden origin-top-left absolute left-0 mt-2 w-64 rounded-lg shadow-lg bg-white dark:bg-gray-800 ring-1 ring-black ring-opacity-5 focus:outline-none z-10">
                       <div class="p-4">
                         <div class="space-y-3">
                           <% if @page_tags && @page_tags.any? %>

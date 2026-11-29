@@ -49,8 +49,11 @@ class ContentController < ApplicationController
     ).order(:tag)
     @filtered_page_tags = []
     if params.key?(:slug)
-      @filtered_page_tags = @page_tags.where(slug: params[:slug]).uniq(&:slug)
-      @content.select! { |content| @filtered_page_tags.pluck(:page_id).include?(content.id) }
+      matching_tags = @page_tags.where(slug: params[:slug])
+      # Collect page ids before de-duplicating, or only the first page with each tag would match
+      tagged_page_ids = matching_tags.pluck(:page_id)
+      @filtered_page_tags = matching_tags.to_a.uniq(&:slug)
+      @content.select! { |content| tagged_page_ids.include?(content.id) }
     end
     @page_tags = @page_tags.uniq(&:tag)
 
