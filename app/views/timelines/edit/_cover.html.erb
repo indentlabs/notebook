@@ -1,0 +1,30 @@
+<%# The editor's cover slot: the timeline's cover image, or a prompt to add one. Either opens the Images window. %>
+<%# Locals: timeline %>
+<%# Links to timelines#gallery so it still works without JavaScript; the editor intercepts clicks on [data-open-gallery]. %>
+<% if content_cover_image?(timeline, include_private: true) %>
+  <%= link_to gallery_timeline_path(timeline),
+        data: { open_gallery: true },
+        class: "group relative block w-full h-40 sm:h-52 rounded-xl overflow-hidden bg-gray-900 shadow-sm focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2 dark:focus:ring-offset-gray-900",
+        aria: { label: "Edit timeline images" } do %>
+    <%= content_image_tag timeline, :banner, include_private: true,
+          sizes: '(min-width: 1024px) 832px, 100vw',
+          class: 'w-full h-full object-cover',
+          alt: '' %>
+    <span class="absolute bottom-3 right-3 inline-flex items-center px-3 py-1.5 rounded-lg bg-white bg-opacity-90 dark:bg-gray-900 dark:bg-opacity-80 text-sm font-medium text-gray-800 dark:text-gray-100 shadow group-hover:bg-opacity-100 transition-colors">
+      <i class="material-icons text-base mr-1.5">photo_library</i>
+      Edit images
+    </span>
+  <% end %>
+<% else %>
+  <%= link_to gallery_timeline_path(timeline),
+        data: { open_gallery: true },
+        class: "flex items-center gap-3 w-full rounded-xl border-2 border-dashed border-gray-300 dark:border-gray-600 px-4 py-3 text-left hover:border-green-500 dark:hover:border-green-500 hover:bg-green-50 dark:hover:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2 dark:focus:ring-offset-gray-900 transition-colors" do %>
+    <span class="flex-shrink-0 w-10 h-10 rounded-lg bg-green-100 dark:bg-green-900 flex items-center justify-center">
+      <i class="material-icons text-green-600 dark:text-green-400">add_photo_alternate</i>
+    </span>
+    <span class="min-w-0">
+      <span class="block text-sm font-medium text-gray-900 dark:text-gray-100">Add a cover image</span>
+      <span class="block text-xs text-gray-500 dark:text-gray-400">Shown on the timeline page, in your timelines list and in link previews.</span>
+    </span>
+  <% end %>
+<% end %>
