@@ -1,4 +1,13 @@
 <div x-data="timelineEditor()" class="min-h-screen flex flex-col bg-gray-50 dark:bg-gray-900">
+  <%# Banner, as on other content editors. Narrows with the side panels like the main column does. %>
+  <%# Its button opens the Images window; the banner is re-fetched from timelines#cover when that window closes. %>
+  <div x-ref="coverSlot"
+       data-cover-url="<%= cover_timeline_path(@timeline) %>"
+       :class="{ 'lg:ml-80': showLeftSidebar && isDesktop, 'lg:mr-96': showRightSidebar && isDesktop }"
+       @click="if ($event.target.closest('[data-open-gallery]')) { $event.preventDefault(); openGallery() }">
+    <%= render 'timelines/edit/cover', timeline: @timeline %>
+  </div>
+
   <!-- Three-Column Layout with Pull-Out Tabs -->
   <div class="flex-1 flex min-h-0 relative">
 
@@ -134,14 +143,6 @@
           }">
       <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
         <div class="timeline-events-container" data-timeline-id="<%= @timeline.id %>">
-          <%# Cover slot: opens the Images window. Re-fetched from timelines#cover when that window closes. %>
-          <div class="mb-6 ml-20"
-               x-ref="coverSlot"
-               data-cover-url="<%= cover_timeline_path(@timeline) %>"
-               @click="if ($event.target.closest('[data-open-gallery]')) { $event.preventDefault(); openGallery() }">
-            <%= render 'timelines/edit/cover', timeline: @timeline %>
-          </div>
-
           <%# Timeline Title Section - Plain Text %>
           <div class="mb-6 ml-20">
             <div class="flex items-start justify-between gap-4">

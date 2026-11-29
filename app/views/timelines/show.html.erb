@@ -3,20 +3,8 @@
                          "A timeline by #{@timeline.user.display_name} on Notebook.ai"
   set_meta_tags({ title:       @timeline.name.presence || 'Untitled Timeline',
                   description: timeline_description.truncate(160) }.merge(content_social_meta(@timeline)))
-
-  # Owners and collaborators see private images too; everyone else only public ones.
-  can_see_private = user_signed_in? && ContentImageAuthorization.can_manage?(current_user, @timeline)
 %>
 <div class="min-h-screen bg-gray-50 dark:bg-gray-900">
-  <%# Cover banner, only when the timeline has an image: the stock header adds nothing here. %>
-  <% if content_cover_image?(@timeline, include_private: can_see_private) %>
-    <div class="relative <%= ImagePresets::BANNER_BOX_CLASSES %> bg-gray-900 overflow-hidden">
-      <%= content_image_tag @timeline, :banner, include_private: can_see_private,
-            class: "w-full h-full object-cover",
-            alt: "#{@timeline.name} banner image" %>
-    </div>
-  <% end %>
-
   <!-- Timeline Header - Clean Application Style -->
   <header class="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 shadow-sm">
     <div class="px-6 py-4">
@@ -70,6 +58,15 @@
       </div>
     </div>
   </header>
+
+  <%# Banner, as on other content pages: the cover, or the stock timeline image without one. %>
+  <%= render partial: 'content/hero_header', locals: {
+        content: @timeline,
+        serialized_content: nil,
+        icon: Timeline.icon,
+        color: Timeline.color,
+        title: @timeline.name.presence || 'Untitled Timeline'
+      } %>
 
   <!-- Main Timeline Content -->
   <main class="max-w-4xl mx-auto py-8 px-6">

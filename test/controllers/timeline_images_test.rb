@@ -1,7 +1,7 @@
 require 'test_helper'
 
 # Adding images to a timeline and seeing them where a timeline is shown:
-# the editor's cover slot and Images window, the no-JavaScript gallery page
+# the editor's banner and Images window, the no-JavaScript gallery page
 # and upload, and the cover on the timeline page and its link previews.
 class TimelineImagesTest < ActionDispatch::IntegrationTest
   include Devise::Test::IntegrationHelpers
@@ -27,7 +27,8 @@ class TimelineImagesTest < ActionDispatch::IntegrationTest
     get edit_timeline_path(@timeline)
     assert_response :success
 
-    assert_select "[data-open-gallery][href='#{gallery_timeline_path(@timeline)}']", text: /Add a cover image/
+    assert_select "[data-open-gallery][href='#{gallery_timeline_path(@timeline)}']", text: /Add cover image/
+    assert_select "img[alt='Red Thread banner image'][src*='card-headers/timelines']"
     assert_select "[data-gallery-url='#{gallery_timeline_path(@timeline)}']"
     assert_select "[data-controller~=gallery]", count: 0
   end
@@ -38,7 +39,7 @@ class TimelineImagesTest < ActionDispatch::IntegrationTest
     get edit_timeline_path(@timeline)
 
     assert_select "[data-open-gallery]", text: /Edit images/
-    assert_select "[data-open-gallery] img"
+    assert_select "img[alt='Red Thread banner image']:not([src*='card-headers'])"
   end
 
   test "the Images window gets the timeline's gallery without the page around it" do
@@ -66,7 +67,7 @@ class TimelineImagesTest < ActionDispatch::IntegrationTest
     sign_in @owner
     get cover_timeline_path(@timeline), headers: XHR
     assert_response :success
-    assert_includes response.body, 'Add a cover image'
+    assert_includes response.body, 'Add cover image'
 
     add_image
     get cover_timeline_path(@timeline), headers: XHR
@@ -115,22 +116,24 @@ class TimelineImagesTest < ActionDispatch::IntegrationTest
     get timeline_path(@timeline)
 
     assert_response :success
-    assert_select "img[alt='Red Thread banner image']"
+    assert_select "img[alt='Red Thread banner image']:not([src*='card-headers'])"
     assert_select "meta[property='og:image']" do |tags|
       assert tags.none? { |tag| tag['content'].include?('card-headers/') }, 'og:image should be the uploaded cover'
     end
   end
 
-  test "the timeline page has no banner without a cover, and visitors don't see private images" do
+  test "without a cover the timeline page shows the stock banner, and visitors don't see private images" do
+    stock_banner = "img[alt='Red Thread banner image'][src*='card-headers/timelines']"
+
     get timeline_path(@timeline)
-    assert_select "img[alt='Red Thread banner image']", 0
+    assert_select stock_banner
 
     add_image(privacy: 'private')
     get timeline_path(@timeline)
-    assert_select "img[alt='Red Thread banner image']", 0
+    assert_select stock_banner
 
     sign_in @owner
     get timeline_path(@timeline)
-    assert_select "img[alt='Red Thread banner image']"
+    assert_select "img[alt='Red Thread banner image']:not([src*='card-headers'])"
   end
 end
