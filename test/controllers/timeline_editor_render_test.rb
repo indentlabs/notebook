@@ -23,6 +23,14 @@ class TimelineEditorRenderTest < ActionDispatch::IntegrationTest
     assert_select "#event-tags-#{@event.id} span", text: /Foreshadowing/
   end
 
+  test "edit page offers a way to upload images to the timeline" do
+    get edit_timeline_path(@timeline)
+    assert_response :success
+
+    assert_select "button[aria-label=Images]"
+    assert_select "[data-controller~=gallery][data-gallery-content-type-value=Timeline][data-gallery-content-id-value='#{@timeline.id}']"
+  end
+
   test "event order persisted through the reorder endpoint is rendered on the edit page" do
     2.times { |i| @timeline.timeline_events.create!(title: "Event #{i}") }
     ids = @timeline.timeline_events.reload.map(&:id)

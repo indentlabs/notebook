@@ -1,0 +1,43 @@
+<%# Images Modal Partial: the shared content gallery (upload, reorder, set cover) for a timeline. %>
+<%# Locals: timeline %>
+<%# No `transform` on the modal box: the gallery's lightbox and framing editor are position:fixed children. %>
+
+<div x-show="showGalleryModal"
+     x-transition:enter="transition ease-out duration-200"
+     x-transition:enter-start="opacity-0"
+     x-transition:enter-end="opacity-100"
+     x-transition:leave="transition ease-in duration-150"
+     x-transition:leave-start="opacity-100"
+     x-transition:leave-end="opacity-0"
+     class="fixed inset-0 z-50 overflow-y-auto"
+     role="dialog"
+     aria-modal="true"
+     aria-labelledby="timeline-gallery-modal-title"
+     style="display: none;">
+  <div class="flex items-start justify-center min-h-screen px-4 py-8">
+    <!-- Backdrop -->
+    <div class="fixed inset-0 bg-gray-500 dark:bg-gray-900 bg-opacity-75 dark:bg-opacity-75" @click="showGalleryModal = false"></div>
+
+    <!-- Modal -->
+    <div class="relative w-full max-w-3xl bg-white dark:bg-gray-800 rounded-lg shadow-xl text-left">
+      <div class="flex items-center justify-between px-6 py-4 border-b border-gray-200 dark:border-gray-700">
+        <h3 id="timeline-gallery-modal-title" class="text-lg font-medium text-gray-900 dark:text-gray-100 flex items-center">
+          <i class="material-icons text-green-600 dark:text-green-400 mr-2">photo_library</i>
+          Timeline Images
+        </h3>
+        <button type="button"
+                @click="showGalleryModal = false"
+                class="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 p-1 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
+                aria-label="Close">
+          <i class="material-icons">close</i>
+        </button>
+      </div>
+
+      <div class="p-6">
+        <%= form_for timeline, url: timeline_path(timeline), method: :patch, html: { multipart: true } do |f| %>
+          <%= render partial: 'content/edit/gallery_panel', locals: { raw_content: timeline, content: timeline, f: f } %>
+        <% end %>
+      </div>
+    </div>
+  </div>
+</div>

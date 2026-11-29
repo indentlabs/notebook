@@ -209,6 +209,16 @@
                 <% end %>
               </div>
 
+              <!-- Images Button -->
+              <button type="button"
+                      @click="showGalleryModal = true"
+                      class="inline-flex items-center px-4 py-2 text-sm font-medium rounded-lg text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-green-500 shadow-sm transition-colors flex-shrink-0"
+                      title="Add or manage images"
+                      aria-label="Images">
+                <i class="material-icons text-lg sm:mr-2">photo_library</i>
+                <span class="hidden sm:inline">Images</span>
+              </button>
+
               <!-- View Button -->
               <%= link_to timeline_path(@timeline), class: "inline-flex items-center px-4 py-2 text-sm font-medium rounded-lg text-white bg-green-600 hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-green-500 shadow-sm transition-colors flex-shrink-0" do %>
                 <i class="material-icons text-lg mr-2">visibility</i>
@@ -411,6 +421,9 @@
 
   <%# Share Modal Partial %>
   <%= render 'timelines/edit/share_modal', timeline: @timeline %>
+
+  <%# Images Modal Partial %>
+  <%= render 'timelines/edit/gallery_modal', timeline: @timeline %>
 </div>
 
 <!-- Timeline Editor Initialization Data (for external JS files) -->
@@ -437,6 +450,7 @@ function timelineEditor() {
     showMetaPanel: false,
     showLinkModal: false,
     showShareModal: false,
+    showGalleryModal: false,
     showFilters: false,
     showMobileFilters: false,
     linkingEventId: null,
