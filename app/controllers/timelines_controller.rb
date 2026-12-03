@@ -1,16 +1,17 @@
 class TimelinesController < ApplicationController
   include ApplicationHelper
+  include UploadsGalleryImages
   include FiltersByPageTags
 
   before_action :authenticate_user!, except: [:show]
-  before_action :set_timeline, only: [:show, :edit, :update, :destroy, :toggle_archive, :toggle_favorite]
+  before_action :set_timeline, only: [:show, :edit, :update, :destroy, :toggle_archive, :toggle_favorite, :gallery, :cover]
 
   before_action :set_navbar_color
   before_action :set_sidenav_expansion
 
   before_action :require_premium_plan, only: [:new, :create]
   before_action :require_timeline_read_permission, only: [:show]
-  before_action :require_timeline_edit_permission, only: [:edit, :update]
+  before_action :require_timeline_edit_permission, only: [:edit, :update, :gallery, :cover]
   before_action :require_timeline_delete_permission, only: [:destroy]
 
   # GET /timelines
@@ -51,6 +52,22 @@ class TimelinesController < ApplicationController
 
   def show
     @page_title = @timeline.name
+  end
+
+  # GET /timelines/1/gallery
+  # The editor's Images window loads this over XHR when it first opens; a
+  # plain request (no JavaScript) gets it as a page of its own.
+  def gallery
+    if request.xhr?
+      render partial: 'timelines/gallery_panel', locals: { timeline: @timeline }
+    else
+      @page_title = "Images for #{@timeline.name.presence || 'Untitled Timeline'}"
+    end
+  end
+
+  # GET /timelines/1/cover
+  def cover
+    render partial: 'timelines/edit/cover', locals: { timeline: @timeline }
   end
 
   # GET /timelines/new
@@ -119,6 +136,15 @@ class TimelinesController < ApplicationController
 
   # PATCH/PUT /timelines/1
   def update
+    # The gallery's no-JavaScript form posts files here; everything else on
+    # the editor saves over XHR and gets JSON back.
+    gallery_files = params.dig(:timeline, :image_uploads_attributes)&.values&.map { |attrs| attrs[:src] }&.compact_blank
+    if gallery_files.present?
+      errors = upload_gallery_images(@timeline, gallery_files)
+      flash[:alert] = errors.to_sentence if errors.any?
+      return redirect_to gallery_timeline_path(@timeline)
+    end
+
     # Moving a timeline between universes is only for its owner
     attributes = @timeline.user_id == current_user.id ? timeline_params : timeline_params.except(:universe_id)
 

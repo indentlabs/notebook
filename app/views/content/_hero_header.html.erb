@@ -4,12 +4,28 @@
   can_see_private = user_signed_in? && ContentImageAuthorization.can_manage?(current_user, content)
   # Shared with every page-banner header; see ImagePresets::BANNER_BOX_CLASSES.
   hero_classes = local_assigns[:height_classes] || ImagePresets::BANNER_BOX_CLASSES
+
+  # Pages without a ContentSerializer (timelines) pass these directly.
+  hero_icon  = local_assigns[:icon]  || serialized_content.class_icon
+  hero_color = local_assigns[:color] || serialized_content.class_color
+  hero_title = local_assigns[:title] || content.name
+  # Optional: an Alpine expression that keeps the title in step with inline renames.
+  title_x_text = local_assigns[:title_x_text]
+  # Optional: HTML for the banner's top-right corner (the timeline editor's images button). The
+  # corner, not the title bar, because the editors' fixed side tabs overlap the title bar.
+  corner_actions = local_assigns[:corner_actions]
 %>
 <div class="relative w-full <%= hero_classes %> bg-gray-900 overflow-hidden">
   <%= content_image_tag content, :banner,
         include_private: can_see_private,
         class: "w-full h-full object-cover",
         alt: "#{content.name} banner image" %>
+
+    <% if corner_actions.present? %>
+      <div class="absolute top-3 right-3 z-10">
+        <%= corner_actions %>
+      </div>
+    <% end %>
 
     <!-- Content overlay with solid background -->
     <div class="absolute bottom-0 left-0 right-0 p-6 lg:p-8">
@@ -19,8 +35,8 @@
           <div class="flex items-center space-x-4">
             <!-- Premium page icon -->
             <div class="flex-shrink-0">
-              <div class="w-12 h-12 <%= serialized_content.class_color %> rounded-xl flex items-center justify-center shadow-lg ring-2 ring-white ring-opacity-20">
-                <i class="material-icons text-white text-xl font-light"><%= serialized_content.class_icon %></i>
+              <div class="w-12 h-12 <%= hero_color %> rounded-xl flex items-center justify-center shadow-lg ring-2 ring-white ring-opacity-20">
+                <i class="material-icons text-white text-xl font-light"><%= hero_icon %></i>
               </div>
             </div>
             
@@ -28,7 +44,7 @@
             <div class="flex-1 min-w-0">
               <!-- Page name with refined typography -->
               <h1 class="text-xl lg:text-2xl font-semibold text-white truncate mb-1 tracking-tight leading-tight page-title">
-                <%= link_to content.name, content %>
+                <%= link_to hero_title, content, 'x-text': title_x_text %>
               </h1>
               
               <!-- Universe information moved to right sidebar -->

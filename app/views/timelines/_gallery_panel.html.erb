@@ -1,0 +1,6 @@
+<%# The shared content gallery for a timeline. Used by the editor's Images window (loaded over XHR) and timelines#gallery. %>
+<%# Locals: timeline %>
+<%# The form only matters to the gallery's no-JavaScript upload fallback; timelines#update saves its files. %>
+<%= form_for timeline, url: timeline_path(timeline), method: :patch, html: { multipart: true } do |f| %>
+  <%= render partial: 'content/edit/gallery_panel', locals: { raw_content: timeline, content: timeline, f: f } %>
+<% end %>

@@ -3,6 +3,7 @@
 # TODO: we should probably spin off an Api::ContentController for #api_sort and anything else 
 #       api-wise we need
 class ContentController < ApplicationController
+  include UploadsGalleryImages
   include FiltersByPageTags
 
   before_action :authenticate_user!, except: [:show, :changelog, :api_sort] \
@@ -502,16 +503,7 @@ class ContentController < ApplicationController
     content = content_type.to_s.safe_constantize&.find_by(id: content_id)
     return if content.nil?
 
-    upload_errors = []
-
-    image_uploads_list.each do |image_data|
-      result = ImageUploadService.upload(user: current_user, content: content, file: image_data)
-      if result.success?
-        GalleryActivity.record!(content, user: current_user, action: :image_added, image: result.image)
-      else
-        upload_errors << result.error
-      end
-    end
+    upload_errors = upload_gallery_images(content, image_uploads_list)
 
     if upload_errors.any? { |error| error.include?('upload bandwidth') }
       upload_errors << "<a href='#{subscription_path}' class='btn white black-text center-align'>Get more</a>"

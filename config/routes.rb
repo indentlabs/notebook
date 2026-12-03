@@ -397,6 +397,10 @@ Rails.application.routes.draw do
     resources :timelines, only: [:index, :show, :new, :update, :edit, :destroy] do
       get '/tagged/:slug', action: :index, on: :collection, as: :page_tag
       get 'tag_suggestions', to: 'timelines#tag_suggestions', on: :member
+      # The image gallery: a full page without JavaScript, the editor's Images window body over XHR
+      get :gallery, on: :member
+      # The editor's cover slot, re-fetched after the Images window closes
+      get :cover, on: :member
       post :toggle_archive, on: :member
       post :toggle_favorite, on: :member
     end
