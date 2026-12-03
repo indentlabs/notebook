@@ -32,15 +32,18 @@
     <div data-dropdown-target="menu" class="hidden origin-top-left absolute left-0 mt-2 w-64 rounded-lg shadow-lg bg-white dark:bg-gray-800 ring-1 ring-black ring-opacity-5 focus:outline-none z-10">
       <div class="p-4 space-y-3">
         <% if page_tags.any? %>
-          <div class="space-y-3 max-h-80 overflow-y-auto">
-            <% page_tags.each do |page_tag| %>
-              <label class="flex items-center cursor-pointer">
-                <%= check_box_tag 'tag[]', page_tag.slug, selected_tags.include?(page_tag),
-                      id: "filter-tag-#{page_tag.slug}",
-                      class: "h-4 w-4 border-gray-300 dark:border-gray-600 rounded text-blue-600 focus:ring-blue-500 bg-white dark:bg-gray-700" %>
-                <span class="ml-3 text-sm font-medium text-gray-900 dark:text-white"><%= page_tag.tag %></span>
-              </label>
-            <% end %>
+          <%# Keep the 4px checkbox focus ring inside the scrollport without moving the rows. %>
+          <div class="flow-root">
+            <div class="-m-1 p-1 space-y-3 max-h-80 overflow-y-auto">
+              <% page_tags.each do |page_tag| %>
+                <label class="flex items-center cursor-pointer">
+                  <%= check_box_tag 'tag[]', page_tag.slug, selected_tags.include?(page_tag),
+                        id: "filter-tag-#{page_tag.slug}",
+                        class: "h-4 w-4 border-gray-300 dark:border-gray-600 rounded text-blue-600 focus:ring-blue-500 bg-white dark:bg-gray-700" %>
+                  <span class="ml-3 text-sm font-medium text-gray-900 dark:text-white"><%= page_tag.tag %></span>
+                </label>
+              <% end %>
+            </div>
           </div>
 
           <button type="submit" class="w-full bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium px-3 py-2 rounded-lg">

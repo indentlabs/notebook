@@ -27,8 +27,17 @@ class TimelineImagesTest < ActionDispatch::IntegrationTest
     get edit_timeline_path(@timeline)
     assert_response :success
 
-    assert_select "[data-open-gallery][href='#{gallery_timeline_path(@timeline)}']", text: /Add cover image/
+    assert_select "[data-timeline-cover-control] [data-open-gallery][href='#{gallery_timeline_path(@timeline)}']", text: /Add cover image/
     assert_select "img[alt='Red Thread banner image'][src*='card-headers/timelines']"
+    assert_equal 2, response.body.scan('@click.prevent="openGallery()"').size
+    assert_select "[data-timeline-cover-control]", count: 2 do |controls|
+      controls.each do |control|
+        assert_match(/Timeline Actions/, control.next_element.text)
+        assert control.ancestors.any? { |ancestor| ancestor['x-show'] == "activeRightPanel === 'settings'" }
+        assert_not_includes control.at_css('span')['class'].to_s, 'sr-only'
+      end
+    end
+    assert_select "[x-ref=coverSlot] [data-open-gallery]", count: 0
     assert_select "[data-gallery-url='#{gallery_timeline_path(@timeline)}']"
     assert_select "[data-controller~=gallery]", count: 0
   end
@@ -67,11 +76,17 @@ class TimelineImagesTest < ActionDispatch::IntegrationTest
     sign_in @owner
     get cover_timeline_path(@timeline), headers: XHR
     assert_response :success
-    assert_includes response.body, 'Add cover image'
+    assert_select '[data-timeline-has-cover=false]'
+    assert_select '[data-open-gallery]', count: 0
 
     add_image
     get cover_timeline_path(@timeline), headers: XHR
-    assert_includes response.body, 'Edit images'
+    assert_select '[data-timeline-has-cover=true]'
+    assert_select '[data-open-gallery]', count: 0
+
+    @timeline.image_uploads.destroy_all
+    get cover_timeline_path(@timeline), headers: XHR
+    assert_select '[data-timeline-has-cover=false]'
   end
 
   test "the no-JavaScript upload form saves images and charges upload bandwidth" do

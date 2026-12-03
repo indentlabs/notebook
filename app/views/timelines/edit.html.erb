@@ -1,10 +1,9 @@
 <div x-data="timelineEditor()" class="min-h-screen flex flex-col bg-gray-50 dark:bg-gray-900">
   <%# Banner, as on other content editors. Narrows with the side panels like the main column does. %>
-  <%# Its button opens the Images window; the banner is re-fetched from timelines#cover when that window closes. %>
+  <%# The banner is re-fetched from timelines#cover when that window closes. %>
   <div x-ref="coverSlot"
        data-cover-url="<%= cover_timeline_path(@timeline) %>"
-       :class="{ 'lg:ml-80': showLeftSidebar && isDesktop, 'lg:mr-96': showRightSidebar && isDesktop }"
-       @click="if ($event.target.closest('[data-open-gallery]')) { $event.preventDefault(); openGallery() }">
+       :class="{ 'lg:ml-80': showLeftSidebar && isDesktop, 'lg:mr-96': showRightSidebar && isDesktop }">
     <%= render 'timelines/edit/cover', timeline: @timeline %>
   </div>
 
@@ -529,6 +528,7 @@ function timelineEditor() {
     tempSubtitle: '<%= j(@timeline.subtitle) %>',
 
     // Images window: 'idle' until first opened, then 'loading' / 'loaded' / 'error'
+    coverHasImage: <%= content_cover_image?(@timeline, include_private: true) %>,
     galleryState: 'idle',
     modalReturnFocus: null,
 
@@ -568,9 +568,8 @@ function timelineEditor() {
           credentials: 'same-origin'
         });
         if (!response.ok || response.redirected) return;
-        const hadFocus = slot.contains(document.activeElement);
         slot.innerHTML = await response.text();
-        if (hadFocus) slot.querySelector('[data-open-gallery]')?.focus();
+        this.coverHasImage = slot.querySelector('[data-timeline-has-cover]')?.dataset.timelineHasCover === 'true';
       } catch (error) {
         console.error('Could not refresh the cover image', error);
       }
