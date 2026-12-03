@@ -1,4 +1,13 @@
 <div x-data="timelineEditor()" class="min-h-screen flex flex-col bg-gray-50 dark:bg-gray-900">
+  <%# Banner, as on other content editors. Narrows with the side panels like the main column does. %>
+  <%# Its button opens the Images window; the banner is re-fetched from timelines#cover when that window closes. %>
+  <div x-ref="coverSlot"
+       data-cover-url="<%= cover_timeline_path(@timeline) %>"
+       :class="{ 'lg:ml-80': showLeftSidebar && isDesktop, 'lg:mr-96': showRightSidebar && isDesktop }"
+       @click="if ($event.target.closest('[data-open-gallery]')) { $event.preventDefault(); openGallery() }">
+    <%= render 'timelines/edit/cover', timeline: @timeline %>
+  </div>
+
   <!-- Three-Column Layout with Pull-Out Tabs -->
   <div class="flex-1 flex min-h-0 relative">
 
@@ -127,7 +136,9 @@
     </div>
 
     <!-- Main Content Area -->
-    <main class="flex-1 min-h-0"
+    <%# min-w-0: as a flex item <main> otherwise can't shrink below its content's widest unbreakable row, %>
+    <%# which made the editor about 150px wider than a phone screen. %>
+    <main class="flex-1 min-h-0 min-w-0"
           :class="{
             'lg:ml-80': showLeftSidebar && isDesktop,
             'lg:mr-96': showRightSidebar && isDesktop
@@ -411,6 +422,9 @@
 
   <%# Share Modal Partial %>
   <%= render 'timelines/edit/share_modal', timeline: @timeline %>
+
+  <%# Images Modal Partial %>
+  <%= render 'timelines/edit/gallery_modal', timeline: @timeline %>
 </div>
 
 <!-- Timeline Editor Initialization Data (for external JS files) -->
@@ -437,6 +451,7 @@ function timelineEditor() {
     showMetaPanel: false,
     showLinkModal: false,
     showShareModal: false,
+    showGalleryModal: false,
     showFilters: false,
     showMobileFilters: false,
     linkingEventId: null,
@@ -513,8 +528,108 @@ function timelineEditor() {
     tempTitle: '<%= j(@timeline.name) %>',
     tempSubtitle: '<%= j(@timeline.subtitle) %>',
 
+    // Images window: 'idle' until first opened, then 'loading' / 'loaded' / 'error'
+    galleryState: 'idle',
+    modalReturnFocus: null,
+
+    openGallery() {
+      this.showGalleryModal = true;
+      if (this.galleryState === 'idle' || this.galleryState === 'error') this.loadGallery();
+    },
+
+    async loadGallery() {
+      this.galleryState = 'loading';
+      try {
+        const response = await fetch(this.$refs.galleryModal.dataset.galleryUrl, {
+          headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'text/html' },
+          credentials: 'same-origin'
+        });
+        if (!response.ok || response.redirected) throw new Error(`Gallery request failed (${response.status})`);
+        // Stimulus connects the gallery, lightbox and framing editor as soon as they're in the DOM.
+        this.$refs.galleryBody.innerHTML = await response.text();
+        this.galleryState = 'loaded';
+      } catch (error) {
+        console.error(error);
+        this.galleryState = 'error';
+      }
+    },
+
+    closeGallery() {
+      this.showGalleryModal = false;
+      if (this.galleryState === 'loaded') this.refreshCover();
+    },
+
+    // Uploads, deletes, reordering and cover changes can all change the cover, so re-render the slot.
+    async refreshCover() {
+      const slot = this.$refs.coverSlot;
+      try {
+        const response = await fetch(slot.dataset.coverUrl, {
+          headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'text/html' },
+          credentials: 'same-origin'
+        });
+        if (!response.ok || response.redirected) return;
+        const hadFocus = slot.contains(document.activeElement);
+        slot.innerHTML = await response.text();
+        if (hadFocus) slot.querySelector('[data-open-gallery]')?.focus();
+      } catch (error) {
+        console.error('Could not refresh the cover image', error);
+      }
+    },
+
+    // Escape closes, Tab stays inside. While the gallery's image viewer or framing editor is open
+    // on top, keys are theirs: focus can still be in this window, and this handler runs first.
+    // (Named rather than passed a callback: an arrow function in an HTML attribute trips up
+    // the HTML parser the tests use, which then drops the element's other attributes.)
+    modalKeydown(event, modal, name) {
+      if (event.defaultPrevented) return;
+      if (document.querySelector('[data-lightbox-target="modal"]:not(.hidden), [data-image-editor-target="modal"]:not(.hidden)')) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        if (name === 'gallery') this.closeGallery();
+        if (name === 'share') this.showShareModal = false;
+        return;
+      }
+      if (event.key !== 'Tab') return;
+
+      const focusable = Array.from(modal.querySelectorAll(
+        'a[href], button:not([disabled]), input:not([disabled]):not([type=hidden]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      )).filter(el => el.offsetParent !== null);
+      if (focusable.length === 0) return;
+
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && (document.activeElement === first || !modal.contains(document.activeElement))) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (document.activeElement === last || !modal.contains(document.activeElement))) {
+        event.preventDefault();
+        first.focus();
+      }
+    },
+
+    // On open: remember what had focus, stop the page scrolling behind, focus the window.
+    // On close: put everything back.
+    modalToggled(open, modal) {
+      if (open) {
+        this.modalReturnFocus = document.activeElement;
+        document.body.style.overflow = 'hidden';
+        this.$nextTick(() => {
+          const target = modal.querySelector('[aria-label="Close"]') || modal.querySelector('button, a[href], input');
+          target?.focus();
+        });
+      } else {
+        document.body.style.overflow = '';
+        const returnTo = this.modalReturnFocus;
+        this.modalReturnFocus = null;
+        if (returnTo && document.contains(returnTo)) returnTo.focus();
+      }
+    },
+
     // Initialize method
     init() {
+      this.$watch('showGalleryModal', open => this.modalToggled(open, this.$refs.galleryModal));
+      this.$watch('showShareModal', open => this.modalToggled(open, this.$refs.shareModal));
+
       // Initialize sidebar state
       this.initializeSidebarState();
       this.setupResizeListener();

@@ -1,3 +1,9 @@
+<%
+  timeline_description = @timeline.subtitle.presence || @timeline.description.presence ||
+                         "A timeline by #{@timeline.user.display_name} on Notebook.ai"
+  set_meta_tags({ title:       @timeline.name.presence || 'Untitled Timeline',
+                  description: timeline_description.truncate(160) }.merge(content_social_meta(@timeline)))
+%>
 <div class="min-h-screen bg-gray-50 dark:bg-gray-900">
   <!-- Timeline Header - Clean Application Style -->
   <header class="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 shadow-sm">
@@ -52,6 +58,15 @@
       </div>
     </div>
   </header>
+
+  <%# Banner, as on other content pages: the cover, or the stock timeline image without one. %>
+  <%= render partial: 'content/hero_header', locals: {
+        content: @timeline,
+        serialized_content: nil,
+        icon: Timeline.icon,
+        color: Timeline.color,
+        title: @timeline.name.presence || 'Untitled Timeline'
+      } %>
 
   <!-- Main Timeline Content -->
   <main class="max-w-4xl mx-auto py-8 px-6">
