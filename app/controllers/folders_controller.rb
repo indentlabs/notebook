@@ -1,4 +1,5 @@
 class FoldersController < ApplicationController
+  include FiltersByPageTags
   before_action :authenticate_user!
   before_action :set_folder,              only: [:show, :destroy, :update]
   before_action :verify_folder_ownership, only: [:show, :destroy, :update]
@@ -118,19 +119,7 @@ class FoldersController < ApplicationController
 
     @recent_documents = @recent_documents.limit(6)
 
-    # Handle page tags
-    @page_tags = PageTag.where(
-      page_type: Document.name,
-      page_id:   @documents.map(&:id)
-    ).order(:tag)
-
-    @filtered_page_tags = []
-    if params.key?(:tag)
-      @filtered_page_tags = @page_tags.where(slug: params[:tag])
-      @documents = @documents.to_a.select { |document| @filtered_page_tags.pluck(:page_id).include?(document.id) }
-    end
-
-    @page_tags = @page_tags.uniq(&:tag)
+    @documents = filter_by_page_tags(@documents, page_type: Document.name)
     @suggested_page_tags = (@page_tags.pluck(:tag) + PageTagService.suggested_tags_for('Document')).uniq
 
     # Store the current folder for use in the view
