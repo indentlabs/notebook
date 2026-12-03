@@ -1,0 +1,24 @@
+<%# The editor's banner: the same hero header as other content editors, plus a button into the Images window. %>
+<%# Locals: timeline %>
+<%# Re-rendered from timelines#cover when the Images window closes. The button links to timelines#gallery so it %>
+<%# still works without JavaScript; the editor intercepts clicks on [data-open-gallery]. %>
+<% has_cover = content_cover_image?(timeline, include_private: true) %>
+<% images_button = capture do %>
+  <%= link_to gallery_timeline_path(timeline),
+        data: { open_gallery: true },
+        class: "inline-flex items-center px-3 py-1.5 rounded-lg bg-white bg-opacity-90 hover:bg-opacity-100 text-sm font-medium text-gray-800 shadow focus:outline-none focus:ring-2 focus:ring-white transition-colors" do %>
+    <i class="material-icons text-base sm:mr-1.5"><%= has_cover ? 'photo_library' : 'add_photo_alternate' %></i>
+    <span class="sr-only sm:not-sr-only"><%= has_cover ? 'Edit images' : 'Add cover image' %></span>
+  <% end %>
+<% end %>
+
+<%= render partial: 'content/hero_header', locals: {
+      content: timeline,
+      serialized_content: nil,
+      icon: Timeline.icon,
+      color: Timeline.color,
+      title: timeline.name.presence || 'Untitled Timeline',
+      title_x_text: "timelineName || 'Untitled Timeline'",
+      height_classes: 'h-32 md:h-40 lg:h-48',
+      corner_actions: images_button
+    } %>
