@@ -21,6 +21,21 @@ class WordCountsRakeTest < ActiveSupport::TestCase
     assert_equal 4, revision.reload.cached_word_count
   end
 
+  test "recount_cached recounts books and timeline events too" do
+    book = Book.create!(user: @user, name: 'Saga', description: 'She paused--then ran away')
+    book.update_column(:cached_word_count, 4)
+    timeline = Timeline.create!(user: @user, name: 'History')
+    event = timeline.timeline_events.create!(title: 'The war', description: 'It was long--and cold')
+    event.update_column(:cached_word_count, 6)
+
+    assert_no_difference 'WordCountUpdate.count' do
+      assert_output(/Timeline events: done/) { Rake::Task['word_counts:recount_cached'].invoke }
+    end
+
+    assert_equal 5, book.reload.cached_word_count
+    assert_equal 7, event.reload.cached_word_count
+  end
+
   test "recover_untracked_writing records a document's stuck-period writing on the day it was last saved" do
     document = Document.create!(user: @user, title: 'Novel', body: '<p>Day one words.</p>')
     last_job_at = Time.utc(2026, 11, 1, 12, 0)
@@ -40,6 +55,27 @@ class WordCountsRakeTest < ActiveSupport::TestCase
     assert_output(/Recorded untracked writing/) { Rake::Task['word_counts:recover_untracked_writing'].invoke }
 
     assert_equal 4, WordCountUpdate.words_written_on_date(@user, Date.new(2026, 11, 4))
+  ensure
+    ENV.delete('DRY_RUN')
+  end
+
+  test "recover_untracked_writing records writing last saved earlier today, and later saves today add to it" do
+    travel_to Time.utc(2026, 12, 7, 15, 0) do
+      document = Document.create!(user: @user, title: 'Novel', body: '<p>Day one words.</p>')
+      last_job_at = Time.utc(2026, 11, 1, 12, 0)
+      document.document_revisions.create!(title: 'Novel', body: document.body, cached_word_count: 3,
+                                          created_at: last_job_at, updated_at: last_job_at)
+      document.word_count_updates.create!(user: @user, for_date: Date.new(2026, 11, 1), word_count: 3)
+      document.update_columns(body: '<p>Day one words.</p><p>Written this morning.</p>', updated_at: 2.hours.ago)
+
+      ENV['DRY_RUN'] = 'false'
+      assert_output(/Recorded untracked writing for 1 of/) { Rake::Task['word_counts:recover_untracked_writing'].invoke }
+      assert_equal 3, WordCountUpdate.words_written_on_date(@user, Date.current)
+
+      document.reload.update!(body: '<p>Day one words.</p><p>Written this morning.</p><p>And after the deploy.</p>')
+      SaveDocumentRevisionJob.perform_now(document.id)
+      assert_equal 7, WordCountUpdate.words_written_on_date(@user, Date.current)
+    end
   ensure
     ENV.delete('DRY_RUN')
   end

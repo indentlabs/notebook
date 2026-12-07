@@ -86,8 +86,8 @@
         </div>
         <p class="mt-2 text-sm text-gray-500 dark:text-gray-400">
           Your writing days end at midnight here: it decides which day your words count towards, your streaks and your goals.
-          <% unless current_user.time_zone_chosen? %>
-            Until you pick one, your account uses the time zone of the device you write on.
+          <% if !current_user.time_zone_chosen? && current_user.time_zone == 'UTC' %>
+            Until you pick one, your account switches to the time zone of the device you write on.
           <% end %>
         </p>
       </div>

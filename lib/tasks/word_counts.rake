@@ -5,11 +5,16 @@ namespace :word_counts do
   # This recounts the stored counts without writing any word_count_updates rows, so nothing is
   # credited as written. Safe to run while people are writing; re-running only repeats the work.
   #
+  # The pages step runs a job for every notebook field (tens of millions in production), so it takes
+  # hours; run it on its own, with RAILS_LOG_LEVEL=warn to skip two log lines per field. A stopped
+  # run starts again from the beginning.
+  #
   #   rake word_counts:recount_cached                       # everything
-  #   rake word_counts:recount_cached ONLY=documents,revisions,pages
+  #   rake word_counts:recount_cached ONLY=documents,revisions,books,timelines
+  #   RAILS_LOG_LEVEL=warn rake word_counts:recount_cached ONLY=pages
   desc "Recount cached word counts with the current counter, crediting nothing"
   task recount_cached: :environment do
-    only = ENV['ONLY'].to_s.split(',').map(&:strip).presence || %w[documents revisions pages]
+    only = ENV['ONLY'].to_s.split(',').map(&:strip).presence || %w[documents revisions books timelines pages]
     batch_size = (ENV['BATCH_SIZE'] || 500).to_i
 
     recount = lambda do |relation, label, &count|
@@ -31,6 +36,19 @@ namespace :word_counts do
 
     if only.include?('revisions')
       recount.call(DocumentRevision.with_deleted, 'Revisions') { |revision| WordCountService.count(revision.body) }
+    end
+
+    if only.include?('books')
+      recount.call(Book.with_deleted, 'Books') do |book|
+        Book.word_count_of(*Book::WORD_COUNT_TRACKED_FIELDS.map { |field| book.public_send(field) })
+      end
+    end
+
+    # A timeline's total is the sum of its events
+    if only.include?('timelines')
+      recount.call(TimelineEvent.with_deleted, 'Timeline events') do |event|
+        TimelineEvent.word_count_of(*TimelineEvent::WORD_COUNT_TRACKED_FIELDS.map { |field| event.public_send(field) })
+      end
     end
 
     if only.include?('pages')

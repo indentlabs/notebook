@@ -124,6 +124,22 @@ class SaveDocumentRevisionJobTest < ActiveJob::TestCase
     assert_equal 1, WordCountUpdate.words_written_on_date(@user, Date.current)
   end
 
+  test "writing saved under the stuck lock earlier on the day of the fix counts that day" do
+    travel_to Time.utc(2026, 12, 7, 15, 0) do
+      first_day = Date.current - 8.days
+      @document.update_columns(body: '<p>Day one words.</p>')
+      @document.word_count_updates.create!(user: @user, for_date: first_day, word_count: 3)
+      @document.document_revisions.create!(title: 'Novel', body: '<p>Day one words.</p>', cached_word_count: 3,
+                                           created_at: first_day.in_time_zone('UTC') + 12.hours, updated_at: first_day.in_time_zone('UTC') + 12.hours)
+      # Saved this morning, before the deploy, while the lock was still stuck
+      @document.update_columns(body: '<p>Day one words.</p><p>Written while nothing was recorded.</p>', updated_at: 3.hours.ago)
+
+      autosave('<p>Day one words.</p><p>Written while nothing was recorded.</p><p>Today.</p>')
+
+      assert_equal 6, WordCountUpdate.words_written_on_date(@user, Date.current)
+    end
+  end
+
   test "a job queued before the deploy keeps today's earlier credit without the counter change" do
     paragraphs = (1..300).map { |i| "<p>Paragraph #{i} of the novel.</p>" }.join
     @document.update_columns(body: paragraphs)

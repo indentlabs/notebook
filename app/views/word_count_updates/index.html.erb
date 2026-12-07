@@ -213,7 +213,7 @@
                                 +<%= pluralize(number_with_delimiter(words_added), 'word') %>
                               </div>
                             <% elsif words_added < 0 %>
-                              <div class="text-sm font-bold text-gray-500 dark:text-gray-400" title="Deleting words doesn't take them off your totals">
+                              <div class="text-sm font-bold text-gray-500 dark:text-gray-400" title="Deleting words doesn't lower this day's total. Over a week or a goal, it can offset words added to this <%= update.entity_type == 'Document' ? 'document' : 'page' %> on other days.">
                                 <%= number_with_delimiter(words_added) %> words
                               </div>
                             <% else %>

@@ -321,6 +321,7 @@ class Document < ApplicationRecord
 
     starting_count = WordCountService.count(body_before_last_save)
     if row.nil? && updated_at_before_last_save
+      # If that was earlier today, this creates today's row, starting from the last tracked day
       record_untracked_writing!(saved_at: updated_at_before_last_save, word_count: starting_count)
     end
     # A row written earlier today before starting counts were recorded keeps what it already credited
@@ -330,12 +331,13 @@ class Document < ApplicationRecord
     Rails.logger.warn "Could not record the starting word count for Document #{id}: #{e.class}: #{e.message}"
   end
 
-  # Records writing that was saved on an earlier day with no word count row (its job never ran, as
-  # while the debounce lock was stuck in late 2026) on that day, measured from the last day that was
-  # tracked. word_count is the document's count as it was at saved_at.
+  # Records writing that was saved on a day with no word count row (its job never ran, as while the
+  # debounce lock was stuck in late 2026) on that day, measured from the last day that was tracked.
+  # That day can be today: someone writing when the fix was deployed saved under the stuck lock
+  # earlier today. word_count is the document's count as it was at saved_at.
   def record_untracked_writing!(saved_at:, word_count:)
     day = WordCountUpdate.date_for(user, saved_at)
-    return unless day < WordCountUpdate.date_for(user)
+    return if day > WordCountUpdate.date_for(user)
 
     rows = word_count_updates.where(user_id: user_id)
     return if rows.exists?(for_date: day)
