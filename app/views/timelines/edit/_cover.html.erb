@@ -1,0 +1,12 @@
+<%# Refreshed when the Images window closes; settings uses the cover state to update its button. %>
+<div data-timeline-has-cover="<%= content_cover_image?(timeline, include_private: true) %>">
+<%= render partial: 'content/hero_header', locals: {
+      content: timeline,
+      serialized_content: nil,
+      icon: Timeline.icon,
+      color: Timeline.color,
+      title: timeline.name.presence || 'Untitled Timeline',
+      title_x_text: "timelineName || 'Untitled Timeline'",
+      height_classes: 'h-32 md:h-40 lg:h-48'
+    } %>
+</div>
