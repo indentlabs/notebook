@@ -1,20 +1,19 @@
-# One row per tracked entity (document, notebook page, timeline event, book) per day it was edited,
-# plus "ManualAdjustment" rows that writers add by hand.
+# One row per person, per tracked entity (document, notebook page, timeline event, book), per day
+# they edited it, plus "ManualAdjustment" rows that writers add by hand. A collaborator who writes on
+# someone else's page gets their own row, so the words are theirs, on their own date.
 #
-# - word_count is the entity's whole word count at the end of for_date. For a manual adjustment it
-#   is the number of words being added (or removed, if negative).
-# - starting_word_count is the entity's count when the first change of for_date was saved, measured
-#   the same way. Rows from before that column existed have none; their day starts from the
+# - word_count is the entity's whole word count after that person's last change that day. For a
+#   manual adjustment it is the number of words being added (or removed, if negative).
+# - starting_word_count is what the entity's count would have been before that day's changes if
+#   nobody else had touched it: their changes are word_count - starting_word_count, and anything
+#   that changed the entity in between (someone else's writing, a recount) moves the start instead
+#   (see record_change!). Rows from before that column existed have none; their day starts from the
 #   entity's previous row instead.
 #
-# Words written on a day are each row's word_count minus the count its day started from. Deletions
-# don't subtract (a day that removed more than it added counts as 0), except in manual adjustments.
-#
-# Totals over a range (goals, this week, Writing Activity) are each entity's net growth instead:
-# its count at the end of the range minus the count its first day in the range started from. So
-# they also include changes between tracked days that weren't writing (the November 2026 counter
-# change on text that predates the range, about a word per paragraph; restores; recounts), and a
-# range can exceed the sum of its days.
+# Words written on a day are each row's word_count minus its starting count. Deletions don't
+# subtract (a day that removed more than it added counts as 0), except in manual adjustments.
+# Totals over a range (goals, this week, Writing Activity) add up each entity's days, letting
+# deletions on one day offset additions on another, but never below 0 for an entity.
 class WordCountUpdate < ApplicationRecord
   MANUAL_ADJUSTMENT = 'ManualAdjustment'.freeze
   MAX_RETRY_ATTEMPTS = 3
@@ -87,15 +86,6 @@ class WordCountUpdate < ApplicationRecord
     is_manual_adjustment? ? word_count.to_i : [words_added, 0].max
   end
 
-  # Gives a row written before starting counts were recorded (word_count by the old counter,
-  # measured from the previous row) a starting count, without changing what it has already credited:
-  # the day now runs from `count_now` (the entity's current count, by the current counter) less
-  # those words.
-  def convert_to_starting_count!(count_now)
-    already_credited = [word_count.to_i - previous_word_count.to_i, 0].max
-    update!(starting_word_count: [count_now - already_credited, 0].max)
-  end
-
   # The date a change made at `time` counts towards, in the writer's own time zone.
   def self.date_for(user, time = Time.current)
     zone = user&.time_zone.presence
@@ -104,17 +94,29 @@ class WordCountUpdate < ApplicationRecord
     time.to_date
   end
 
-  # Records an entity's word count for a day.
+  # Records a change by `user_id` that took `entity` from `before` words to `after` on `date`.
   #
-  # The block is called only when this creates the day's row, and returns the count the day started
-  # from (or nil if it isn't known, so the day is measured from the entity's previous row).
-  def self.record!(entity, date:, word_count:, user_id: entity.user_id)
+  # Only after - before is credited. If `before` isn't the count this person's row last recorded,
+  # the entity changed in between without it being their writing (someone else wrote on it, a field
+  # was removed or counted afresh, a different counter was used), so their day's start moves by the
+  # difference. Pass before: nil to continue from the row's own count (a document's word count job,
+  # which only ever sees its owner's writing).
+  def self.record_change!(entity, user_id:, date:, after:, before: nil)
     attempts = 0
     begin
-      row = entity.word_count_updates.find_or_initialize_by(for_date: date)
-      row.starting_word_count = yield if row.new_record? && block_given?
-      row.word_count = word_count
-      row.user_id ||= user_id
+      row = entity.word_count_updates.find_or_initialize_by(user_id: user_id, for_date: date)
+
+      if row.new_record?
+        row.starting_word_count = before || after
+      elsif row.starting_word_count.nil?
+        # Written before starting counts were recorded: keep what it has already credited today
+        already_credited = [row.word_count.to_i - row.previous_word_count.to_i, 0].max
+        row.starting_word_count = [(before || after) - already_credited, 0].max
+      elsif before && before != row.word_count.to_i
+        row.starting_word_count += before - row.word_count.to_i
+      end
+
+      row.word_count = after
       row.save!
       row
     rescue ActiveRecord::RecordNotUnique
@@ -169,28 +171,22 @@ class WordCountUpdate < ApplicationRecord
     word_counts.select { |_date, count| count > 0 }.keys.to_set
   end
 
-  # Words written over a date range: each entity's net growth from the start of the range to its
-  # end (an entity that shrank counts as 0), plus manual adjustments.
+  # Words written over a date range: each entity's days added up (an entity that shrank over the
+  # range counts as 0), plus manual adjustments.
   def self.words_written_in_range(user, date_range)
     net_words_by_entity(user, date_range).sum do |(entity_type, _entity_id), words|
       entity_type == MANUAL_ADJUSTMENT ? words : [words, 0].max
     end
   end
 
-  # Each entity's net growth over a date range: { [entity_type, entity_id] => words }, measured
-  # from the count its first day in the range started from to its count at the end of the range.
-  # Manual adjustments are summed as they are.
+  # What this person's changes to each entity added up to over a date range:
+  # { [entity_type, entity_id] => words }. Days that removed words offset days that added them.
   def self.net_words_by_entity(user, date_range)
     rows = where(user: user, for_date: date_range).with_previous_word_count.to_a
 
-    one_row_per_entity_and_date(rows).group_by { |row| [row.entity_type, row.entity_id] }.transform_values do |entity_rows|
-      if entity_rows.first.is_manual_adjustment?
-        entity_rows.sum { |row| row.word_count.to_i }
-      else
-        first, last = entity_rows.minmax_by(&:for_date)
-        last.word_count.to_i - first.starting_count
-      end
-    end
+    one_row_per_entity_and_date(rows)
+      .group_by { |row| [row.entity_type, row.entity_id] }
+      .transform_values { |entity_rows| entity_rows.sum(&:words_added) }
   end
 
   # The unique index allows one row per entity per date, but rows from before it existed can be

@@ -312,24 +312,19 @@ class Document < ApplicationRecord
   # text from just before this save. SaveDocumentRevisionJob then keeps that day's word_count up to
   # date, so the day's words are what was written that day: not everything since the document's
   # last tracked day, not text that was imported or pasted in before the first edit, and not a
-  # difference between the old and new ways of counting.
+  # difference between the old and new ways of counting. (Only a document's owner can edit it, so
+  # its rows are the owner's.)
   def record_starting_word_count!
     date = WordCountUpdate.date_for(user)
-    row = word_count_updates.find_by(for_date: date)
+    row = word_count_updates.find_by(user_id: user_id, for_date: date)
     return if row&.starting_word_count
 
     starting_count = WordCountService.count(body_before_last_save)
-
-    if row
-      # The day's row was written before starting counts were recorded (by a save earlier today).
-      # Keep the words it already credited today, and measure the rest of the day from now on.
-      row.convert_to_starting_count!(starting_count)
-    else
-      if updated_at_before_last_save
-        record_untracked_writing!(saved_at: updated_at_before_last_save, word_count: starting_count)
-      end
-      WordCountUpdate.record!(self, date: date, word_count: starting_count) { starting_count }
+    if row.nil? && updated_at_before_last_save
+      record_untracked_writing!(saved_at: updated_at_before_last_save, word_count: starting_count)
     end
+    # A row written earlier today before starting counts were recorded keeps what it already credited
+    WordCountUpdate.record_change!(self, user_id: user_id, date: date, before: starting_count, after: starting_count)
   rescue StandardError => e
     # Word tracking must never fail a save
     Rails.logger.warn "Could not record the starting word count for Document #{id}: #{e.class}: #{e.message}"
@@ -341,15 +336,17 @@ class Document < ApplicationRecord
   def record_untracked_writing!(saved_at:, word_count:)
     day = WordCountUpdate.date_for(user, saved_at)
     return unless day < WordCountUpdate.date_for(user)
-    return if word_count_updates.exists?(for_date: day)
 
-    last_tracked = word_count_updates.where('for_date < ?', day).order(for_date: :desc).first
+    rows = word_count_updates.where(user_id: user_id)
+    return if rows.exists?(for_date: day)
+
+    last_tracked = rows.where('for_date < ?', day).order(for_date: :desc).first
     return if last_tracked.nil? # never tracked, so there's nothing to measure from
 
     starting_count = last_tracked_count(last_tracked)
     return unless word_count > starting_count
 
-    WordCountUpdate.record!(self, date: day, word_count: word_count) { starting_count }
+    WordCountUpdate.record_change!(self, user_id: user_id, date: day, before: starting_count, after: word_count)
   end
 
   # Restoring a revision changes the word count without anyone writing. Move today's starting count
@@ -358,7 +355,7 @@ class Document < ApplicationRecord
   def discount_restored_words!(words_restored, word_count_now:)
     return if words_restored.zero?
 
-    row = word_count_updates.find_by(for_date: WordCountUpdate.date_for(user))
+    row = word_count_updates.find_by(user_id: user_id, for_date: WordCountUpdate.date_for(user))
     return if row.nil?
 
     row.update!(starting_word_count: row.starting_count + words_restored, word_count: word_count_now)

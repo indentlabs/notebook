@@ -32,20 +32,22 @@ class Attribute < ApplicationRecord
   # (or a template field across every page) recounts each page once rather than once per field.
   REMOVAL_RECOUNT_DELAY = 1.minute
 
-  # Old values longer than this aren't recounted in the request; the field's cached count is used.
-  MAX_RECOUNTED_IN_REQUEST = 500_000
+  # Texts longer than this aren't counted in the request; the job falls back to the field's cache.
+  MAX_COUNTED_IN_REQUEST = 500_000
 
   def enqueue_word_count_jobs
-    # Recount this field, then the page it belongs to (in that order, in one job). Send the count of
-    # the field's text from before this edit, counted the current way: the cached count may be
-    # missing (fields saved before counts were cached) or made by an older counter, and the
-    # difference mustn't be credited as writing.
-    previous_text = value_before_last_save.to_s
-    previous_word_count = if CacheAttributeWordCountJob::NON_PROSE_FIELD_TYPES.exclude?(attribute_field&.field_type) &&
-                             previous_text.bytesize <= MAX_RECOUNTED_IN_REQUEST
-      WordCountService.count(previous_text)
-    end
-    CacheAttributeWordCountJob.perform_later(self.id, recount_page: true, previous_word_count: previous_word_count)
+    # Recount this field, then the page it belongs to (in that order, in one job), crediting the
+    # words to whoever made the edit: on a shared universe, that can be a collaborator rather than
+    # the page's owner. The counts from before and after this edit go with it, so the job records
+    # exactly this edit even if someone else changes the field before it runs.
+    prose = CacheAttributeWordCountJob::NON_PROSE_FIELD_TYPES.exclude?(attribute_field&.field_type)
+    CacheAttributeWordCountJob.perform_later(
+      self.id,
+      recount_page:        true,
+      previous_word_count: (count_in_request(value_before_last_save) if prose),
+      edited_word_count:   (count_in_request(value) if prose),
+      editor_id:           Current.user&.id
+    )
   rescue RedisClient::Error, Redis::BaseError => e
     # Any Redis trouble, not only a refused connection: the attribute is already saved
     Rails.logger.error "[WordCount] Redis unavailable - word count jobs not enqueued for Attribute##{id}: #{e.message}"
@@ -64,5 +66,12 @@ class Attribute < ApplicationRecord
 
   after_save do
     entity.touch
+  end
+
+  private
+
+  def count_in_request(text)
+    text = text.to_s
+    WordCountService.count(text) if text.bytesize <= MAX_COUNTED_IN_REQUEST
   end
 end

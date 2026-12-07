@@ -64,7 +64,7 @@ Features covered, in order:
 
 ## Word Count Tracking System
 
-**What it is:** Ledger (`word_count_updates`) with one row per entity per day it was edited: `starting_word_count` (the count when the day's first change was saved) and `word_count` (the count after its last change). A day's "words written" = word_count - starting_word_count, deletions clamped at 0. Rows from before Nov 2026 have no starting count and are measured from the entity's previous row. Range totals (goals, this week) are net growth instead. Plus a user-facing Word Count Logs page with manual adjustments.
+**What it is:** Ledger (`word_count_updates`) with one row per person, per entity, per day they edited it: `starting_word_count` and `word_count` (the count after their last change). A day's "words written" = word_count - starting_word_count, deletions clamped at 0; changes in between that weren't that person's (a collaborator's writing, a recount) move the start instead (`WordCountUpdate.record_change!`). Words a collaborator writes on someone else's page in a shared universe are theirs, on their own date. Rows from before Nov 2026 have no starting count and are measured from the entity's previous row. Range totals (goals, this week) add up each entity's days, never below 0 per entity. Plus a user-facing Word Count Logs page with manual adjustments.
 
 **What counts:** Documents (body), ALL worldbuilding page types (sum of prose attribute fields — link/universe/tags fields excluded), Books (description + blurb), Timeline Events (title + description), manual adjustments. Forum posts/comments do NOT count.
 

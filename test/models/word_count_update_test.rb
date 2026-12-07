@@ -314,14 +314,53 @@ class WordCountUpdateTest < ActiveSupport::TestCase
     assert_equal Date.new(2026, 11, 8), WordCountUpdate.date_for(@user, late_evening_eastern)
   end
 
-  test "record! only asks for the starting count when it creates the day's row" do
-    asked = 0
-    WordCountUpdate.record!(@document, date: Date.current, word_count: 120) { asked += 1; 100 }
-    WordCountUpdate.record!(@document, date: Date.current, word_count: 180) { asked += 1; 999 }
+  # -- record_change! --
 
-    row = @document.word_count_updates.find_by(for_date: Date.current)
-    assert_equal 1, asked
-    assert_equal 100, row.starting_word_count
-    assert_equal 180, row.word_count
+  test "record_change! starts a day's row from the count before the change" do
+    WordCountUpdate.record_change!(@document, user_id: @user.id, date: Date.current, before: 100, after: 120)
+    WordCountUpdate.record_change!(@document, user_id: @user.id, date: Date.current, before: 120, after: 180)
+
+    row = @document.word_count_updates.find_by(user_id: @user.id, for_date: Date.current)
+    assert_equal [100, 180], [row.starting_word_count, row.word_count]
+    assert_equal 80, WordCountUpdate.words_written_on_date(@user, Date.current)
+  end
+
+  test "record_change! doesn't credit changes made in between by someone else" do
+    collaborator = User.create!(email: 'collaborator@example.com', password: 'password123')
+
+    WordCountUpdate.record_change!(@document, user_id: @user.id, date: Date.current, before: 100, after: 150)
+    WordCountUpdate.record_change!(@document, user_id: collaborator.id, date: Date.current, before: 150, after: 230)
+    WordCountUpdate.record_change!(@document, user_id: @user.id, date: Date.current, before: 230, after: 240)
+
+    assert_equal 60, WordCountUpdate.words_written_on_date(@user, Date.current)
+    assert_equal 80, WordCountUpdate.words_written_on_date(collaborator, Date.current)
+  end
+
+  test "record_change! with no before continues from the row's own count" do
+    WordCountUpdate.record_change!(@document, user_id: @user.id, date: Date.current, before: 100, after: 120)
+    WordCountUpdate.record_change!(@document, user_id: @user.id, date: Date.current, after: 140)
+
+    assert_equal 40, WordCountUpdate.words_written_on_date(@user, Date.current)
+  end
+
+  test "record_change! keeps what a row from before starting counts already credited" do
+    WordCountUpdate.create!(user: @user, entity: @document, word_count: 100, for_date: Date.current - 1.day)
+    WordCountUpdate.create!(user: @user, entity: @document, word_count: 130, for_date: Date.current) # 30 credited, old counter
+
+    # The same text counts 135 the current way; then 10 more words
+    WordCountUpdate.record_change!(@document, user_id: @user.id, date: Date.current, before: 135, after: 145)
+
+    assert_equal 40, WordCountUpdate.words_written_on_date(@user, Date.current)
+  end
+
+  test "a range adds up a person's own days, not other people's writing between them" do
+    collaborator = User.create!(email: 'collaborator@example.com', password: 'password123')
+    WordCountUpdate.record_change!(@document, user_id: collaborator.id, date: Date.current - 2.days, before: 100, after: 150)
+    WordCountUpdate.record_change!(@document, user_id: @user.id, date: Date.current - 1.day, before: 150, after: 300)
+    WordCountUpdate.record_change!(@document, user_id: collaborator.id, date: Date.current, before: 300, after: 320)
+
+    range = (Date.current - 7.days)..Date.current
+    assert_equal 70, WordCountUpdate.words_written_in_range(collaborator, range)
+    assert_equal 150, WordCountUpdate.words_written_in_range(@user, range)
   end
 end

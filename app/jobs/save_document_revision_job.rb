@@ -25,16 +25,14 @@ class SaveDocumentRevisionJob < ApplicationJob
     # If writing has already started on a later day (this job's window ran past midnight), that day
     # started from the text as it was at the end of this one, so record that rather than counting
     # the later day's words on both days...
-    later_rows = document.word_count_updates.where('for_date > ?', date).where.not(starting_word_count: nil).order(:for_date).to_a
+    rows = document.word_count_updates.where(user_id: document.user_id)
+    later_rows = rows.where('for_date > ?', date).where.not(starting_word_count: nil).order(:for_date).to_a
     day_count = later_rows.first&.starting_word_count || word_count
-
-    # A row written before starting counts were recorded keeps what it has credited so far
-    existing = document.word_count_updates.find_by(for_date: date)
-    existing.convert_to_starting_count!(day_count) if existing && existing.starting_word_count.nil?
 
     # If this job creates the day's row, the body hasn't changed that day (the first body change
     # creates the row; see Document#record_starting_word_count!), so the day starts from its count.
-    WordCountUpdate.record!(document, date: date, word_count: day_count) { day_count }
+    # A row written before starting counts were recorded keeps what it has credited so far.
+    WordCountUpdate.record_change!(document, user_id: document.user_id, date: date, after: day_count)
 
     # ...and give the text as it is now to the newest day: a save just after midnight inside this
     # job's debounce window queued no job of its own, so this is the only job that will see it.

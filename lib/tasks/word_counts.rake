@@ -48,16 +48,10 @@ namespace :word_counts do
         klass = type.safe_constantize
         next unless klass&.column_names&.include?('cached_word_count')
 
-        recount.call(klass.unscoped.includes(:user), type) do |page|
-          total = Attribute.where(entity_type: type, entity_id: page.id).sum(:word_count_cache)
-
-          # If the page was edited today, today started from the old total: move the start by the
-          # recount too, so it isn't credited as writing by the page's next edit
-          difference = total - page.cached_word_count.to_i
-          today = page.word_count_updates.find_by(for_date: WordCountUpdate.date_for(page.user)) unless difference.zero?
-          today&.update!(starting_word_count: today.starting_count + difference, word_count: today.word_count.to_i + difference)
-
-          total
+        # A page edited later today has its day's start moved by the recount (see
+        # WordCountUpdate.record_change!), so the recount isn't credited as writing
+        recount.call(klass.unscoped, type) do |page|
+          Attribute.where(entity_type: type, entity_id: page.id).sum(:word_count_cache)
         end
       end
     end
@@ -82,7 +76,7 @@ namespace :word_counts do
 
     Document.where('updated_at >= ?', since).where.not(user_id: nil).includes(:user).find_each(batch_size: 200) do |document|
       # Saved on a day with no row: its job never ran that day
-      next if document.word_count_updates.exists?(for_date: WordCountUpdate.date_for(document.user, document.updated_at))
+      next if document.word_count_updates.exists?(user_id: document.user_id, for_date: WordCountUpdate.date_for(document.user, document.updated_at))
 
       candidates += 1
       next if dry_run

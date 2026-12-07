@@ -2,9 +2,9 @@ class CacheTimelineEventWordCountJob < ApplicationJob
   queue_as :cache
 
   # previous_word_count / edited_word_count: the event's counts before and after the edit (see
-  # TimelineEvent#enqueue_word_count_update). The day's row records the count after the edit, and
-  # if this job creates that row, the day starts from the count before it.
-  def perform(timeline_event_id, previous_word_count = nil, edited_word_count = nil)
+  # TimelineEvent#enqueue_word_count_update), which the day's row records.
+  # editor_id: who made the edit, who gets the words (the timeline's owner if unknown).
+  def perform(timeline_event_id, previous_word_count = nil, edited_word_count = nil, editor_id = nil)
     timeline_event = TimelineEvent.find_by(id: timeline_event_id)
     return if timeline_event.nil?
 
@@ -14,14 +14,12 @@ class CacheTimelineEventWordCountJob < ApplicationJob
     # Cache the total word count on the model
     timeline_event.update_column(:cached_word_count, total_word_count) unless cached_before == total_word_count
 
-    # Get user via timeline association
-    user = timeline_event.timeline&.user
-    return if user.nil?
+    editor = (User.find_by(id: editor_id) if editor_id) || timeline_event.timeline&.user
+    return if editor.nil?
 
-    # The day the edit was made (when this job was queued, not when it runs), in the writer's time zone
-    date = WordCountUpdate.date_for(user, enqueued_at || Time.current)
-    WordCountUpdate.record!(timeline_event, date: date, word_count: edited_word_count || total_word_count, user_id: user.id) do
-      previous_word_count || cached_before
-    end
+    # The day the edit was made (when this job was queued, not when it runs), in the editor's time zone
+    date = WordCountUpdate.date_for(editor, enqueued_at || Time.current)
+    WordCountUpdate.record_change!(timeline_event, user_id: editor.id, date: date,
+                                   before: previous_word_count || cached_before, after: edited_word_count || total_word_count)
   end
 end
