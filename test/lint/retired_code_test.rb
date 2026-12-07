@@ -36,6 +36,11 @@ class RetiredCodeTest < ActiveSupport::TestCase
     'Revisions are read-only: index, show, diff, restore and destroy' =>
       %w[new_document_document_revision_path edit_document_document_revision_path],
 
+    # Saving and filtering tags moved out of the controllers that each had a copy.
+    'Save tags with page.update_tags(...) (HasPageTags)' => %w[update_page_tags page_tag_params],
+    'Tag filters render page_tags/filter_menu and page_tags/selected_filters' =>
+      %w[content/list/document_table content/list/dense_cards content/components/list_filter_bar],
+
     # The easy_translate gem was removed along with the Babel lab.
     'The easy_translate gem is no longer installed' => %w[EasyTranslate],
   }.freeze

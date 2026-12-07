@@ -1,0 +1,10 @@
+<% has_cover = content_cover_image?(timeline, include_private: true) %>
+<div data-timeline-cover-control>
+  <%= link_to gallery_timeline_path(timeline),
+        data: { open_gallery: true },
+        '@click.prevent': 'openGallery()',
+        class: "inline-flex items-center px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 hover:bg-gray-100 dark:hover:bg-gray-700 text-sm font-medium text-gray-800 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-colors" do %>
+    <i class="material-icons text-base mr-1.5" aria-hidden="true" x-text="coverHasImage ? 'photo_library' : 'add_photo_alternate'"><%= has_cover ? 'photo_library' : 'add_photo_alternate' %></i>
+    <span x-text="coverHasImage ? 'Edit images' : 'Add cover image'"><%= has_cover ? 'Edit images' : 'Add cover image' %></span>
+  <% end %>
+</div>
