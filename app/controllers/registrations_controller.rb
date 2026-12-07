@@ -54,7 +54,12 @@ class RegistrationsController < Devise::RegistrationsController
   private
 
   def sign_up_params
-    params.require(:user).permit(:name, :email, :password, :password_confirmation, :email_updates)
+    permitted = params.require(:user).permit(:name, :email, :password, :password_confirmation, :email_updates)
+
+    # New accounts start in the time zone of the device they sign up on (the form sends it), so
+    # their writing days end at their own midnight from the start
+    device_zone = TimeZoneResolver.rails_name_for(params.dig(:user, :device_time_zone))
+    device_zone ? permitted.merge(time_zone: device_zone) : permitted
   end
 
   def account_update_params
@@ -68,6 +73,8 @@ class RegistrationsController < Devise::RegistrationsController
   end
 
   def update_resource(resource, params)
+    # Saving the time zone setting is picking it: the account stops following its devices
+    params = params.merge(time_zone_chosen_at: Time.current) if params.key?(:time_zone)
     resource.update_without_password(params)
   end
 

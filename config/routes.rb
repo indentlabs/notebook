@@ -100,6 +100,9 @@ Rails.application.routes.draw do
 
   # User-centric stuff
   devise_for :users, :controllers => { registrations: 'registrations', sessions: 'sessions' }
+  # Set the account's time zone from the device it's used on. Must come before resources :users,
+  # whose PATCH /users/:id would otherwise take this path as the id of a user.
+  patch 'users/update_timezone', to: 'users#update_timezone'
   resources :users do
     devise_scope :user do
       get 'preferences',  to: 'registrations#preferences'
@@ -127,9 +130,6 @@ Rails.application.routes.draw do
   end
   resources :user_followings, only: [:create, :destroy]
   resources :user_blockings, only: [:create, :destroy]
-
-  # Silent timezone auto-update for legacy users (remove after Jan 31, 2026)
-  patch 'users/update_timezone', to: 'users#update_timezone'
 
   # Username URL aliases
   get '/@:username', to: 'users#show', as: :profile_by_username

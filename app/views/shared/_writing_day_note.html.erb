@@ -1,0 +1,6 @@
+<%# Where daily word counts are shown: says when the writer's day ends, so "today" is never a mystery %>
+<% zone = ActiveSupport::TimeZone[current_user.time_zone] %>
+<p class="text-xs text-gray-500 dark:text-gray-400">
+  Your writing days end at midnight <%= time_zone_label(current_user.time_zone) %>, where it's now <%= Time.current.in_time_zone(zone).strftime('%-l:%M %p') %>.
+  <%= link_to 'Change', user_preferences_path(current_user), class: 'font-medium text-blue-600 hover:text-blue-700 dark:text-blue-400' %>
+</p>

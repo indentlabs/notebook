@@ -44,6 +44,9 @@ class RetiredCodeTest < ActiveSupport::TestCase
     # The easy_translate gem was removed along with the Babel lab.
     'The easy_translate gem is no longer installed' => %w[EasyTranslate],
 
+    # The browser zone was matched against a hand-written table of about 55 zones.
+    'Send the IANA zone to users#update_timezone; TimeZoneResolver matches any zone' => %w[ianaToRails],
+
     # WordCountService used the word_count_analyzer gem below 300KB and a separate counter above it,
     # so the two sizes counted differently. It has one counting path now.
     'Count words with WordCountService.count (or NotebookWordCount.count in JavaScript)' => %w[

@@ -85,13 +85,17 @@
                                  { class: "block w-full pl-3 pr-10 py-2 text-base border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white focus:outline-none focus:ring-blue-500 focus:border-blue-500 sm:text-sm rounded-md" } %>
         </div>
         <p class="mt-2 text-sm text-gray-500 dark:text-gray-400">
-          This affects when your daily word count resets and your writing goal calculations.
+          Your writing days end at midnight here: it decides which day your words count towards, your streaks and your goals.
+          <% unless current_user.time_zone_chosen? %>
+            Until you pick one, your account uses the time zone of the device you write on.
+          <% end %>
         </p>
       </div>
 
       <div class="hidden rounded-md bg-blue-50 dark:bg-blue-900 p-4"
            data-controller="timezone-detector"
-           data-timezone-detector-current-value="<%= current_user.time_zone %>">
+           data-timezone-detector-current-iana-value="<%= TimeZoneResolver.iana_for(current_user.time_zone) %>"
+           data-timezone-detector-update-url-value="<%= users_update_timezone_path %>">
         <div class="flex">
           <div class="flex-shrink-0">
             <svg class="h-5 w-5 text-blue-400 dark:text-blue-300" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor">
@@ -100,11 +104,11 @@
           </div>
           <div class="ml-3 flex-1 md:flex md:justify-between">
             <p class="text-sm text-blue-700 dark:text-blue-100">
-              We detected your timezone as <strong data-timezone-detector-target="detected"></strong>
+              This device is on <strong data-timezone-detector-target="detected"></strong>.
             </p>
             <p class="mt-3 text-sm md:mt-0 md:ml-6">
               <button type="button" data-action="timezone-detector#apply" class="whitespace-nowrap font-medium text-blue-700 dark:text-blue-100 hover:text-blue-600 dark:hover:text-blue-200">
-                Use this timezone <span aria-hidden="true">&rarr;</span>
+                Use this time zone <span aria-hidden="true">&rarr;</span>
               </button>
             </p>
           </div>
