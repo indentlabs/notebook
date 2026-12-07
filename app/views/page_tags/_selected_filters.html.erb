@@ -1,0 +1,24 @@
+<%#
+  "Filtered by:" chips under an index page's filter bar, each with a link
+  that removes that one tag from the filter.
+
+  Locals:
+    selected_tags - the tags currently chosen (@filtered_page_tags)
+%>
+<% if selected_tags.any? %>
+  <div class="mt-3 flex flex-wrap items-center gap-2">
+    <span class="text-sm text-gray-500 dark:text-gray-400">Filtered by:</span>
+
+    <% selected_tags.each do |page_tag| %>
+      <span class="inline-flex items-center px-3 py-1 rounded-full text-sm bg-blue-100 dark:bg-blue-900 text-blue-800 dark:text-blue-300">
+        <i class="material-icons text-sm mr-1">label</i>
+        <%= page_tag.tag %>
+        <%= link_to url_for(params.permit(:sort, :favorite_only).merge(tag_filter_params(selected_tag_slugs - [page_tag.slug]))),
+              class: "ml-1 inline-flex hover:text-blue-600 dark:hover:text-blue-400",
+              title: "Stop filtering by #{page_tag.tag}" do %>
+          <i class="material-icons text-sm">close</i>
+        <% end %>
+      </span>
+    <% end %>
+  </div>
+<% end %>

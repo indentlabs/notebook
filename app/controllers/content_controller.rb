@@ -3,6 +3,9 @@
 # TODO: we should probably spin off an Api::ContentController for #api_sort and anything else 
 #       api-wise we need
 class ContentController < ApplicationController
+  include UploadsGalleryImages
+  include FiltersByPageTags
+
   before_action :authenticate_user!, except: [:show, :changelog, :api_sort] \
     + Rails.application.config.content_types[:all_non_universe].map { |type| type.name.downcase.pluralize.to_sym }
 
@@ -40,23 +43,9 @@ class ContentController < ApplicationController
 
     @show_scope_notice = @universe_scope.present? && @content_type_class != Universe
 
-    # For tags, we need all content IDs (not just paginated) to show all available tags
-    all_content_ids = @content.map(&:id)
-    
-    @page_tags = PageTag.where(
-      page_type: @content_type_class.name,
-      page_id:   all_content_ids
-    ).order(:tag)
-    @filtered_page_tags = []
-    if params.key?(:slug)
-      @filtered_page_tags = @page_tags.where(slug: params[:slug]).uniq(&:slug)
-      @content.select! { |content| @filtered_page_tags.pluck(:page_id).include?(content.id) }
-    end
-    @page_tags = @page_tags.uniq(&:tag)
-
-    if params.key?(:favorite_only)
-      @content.select!(&:favorite?)
-    end
+    # Filter before paginating, so the tag menu lists tags from every page, not just this one
+    @content = filter_by_page_tags(@content, page_type: @content_type_name)
+    @content = @content.select(&:favorite?) if params.key?(:favorite_only)
 
     # Sort content with favorites always first, then by selected sort option
     # Use negative timestamp to sort newest-first without reversing (which would undo favorite ordering)
@@ -353,8 +342,8 @@ class ContentController < ApplicationController
         upload_files params['image_uploads'], content_type.name, @content.id
       end
 
-      update_page_tags if @content.respond_to?(:page_tags)
-      
+      @content.update_tags(params.dig(:field, :value).to_s) if @content.respond_to?(:update_tags)
+
       if content_params.key?('document_entity_id')
         document_entity = DocumentEntity.find_by(id: content_params['document_entity_id'].to_i)
         if document_entity.document_owner == current_user
@@ -395,8 +384,6 @@ class ContentController < ApplicationController
         ContributorService.invite_contributor_to_universe(universe: @content, email: email.downcase)
       end
     end
-
-    # update_page_tags if @content.respond_to?(:page_tags)
 
     if @content.user == current_user
       # todo this needs some extra validation probably to ensure each attribute is one associated with this page
@@ -516,16 +503,7 @@ class ContentController < ApplicationController
     content = content_type.to_s.safe_constantize&.find_by(id: content_id)
     return if content.nil?
 
-    upload_errors = []
-
-    image_uploads_list.each do |image_data|
-      result = ImageUploadService.upload(user: current_user, content: content, file: image_data)
-      if result.success?
-        GalleryActivity.record!(content, user: current_user, action: :image_added, image: result.image)
-      else
-        upload_errors << result.error
-      end
-    end
+    upload_errors = upload_gallery_images(content, image_uploads_list)
 
     if upload_errors.any? { |error| error.include?('upload bandwidth') }
       upload_errors << "<a href='#{subscription_path}' class='btn white black-text center-align'>Get more</a>"
@@ -796,7 +774,7 @@ class ContentController < ApplicationController
 
     # Create the actual page_tag models too
     @content = @entity
-    update_page_tags
+    @content.update_tags(field_params.fetch('value', ''))
 
     respond_to do |format|
       format.html { redirect_back(fallback_location: root_path, notice: "#{attribute_value.entity.name}'s #{@attribute_field.label.downcase} updated!") }
@@ -875,28 +853,6 @@ class ContentController < ApplicationController
     end.sort_by { |group| group[:date] }.reverse
   end
 
-  def update_page_tags
-    tag_list = field_params.fetch('value', '').split(PageTag::SUBMISSION_DELIMITER)
-    current_tags = @content.page_tags.pluck(:tag)
-
-    tags_to_add    = tag_list - current_tags
-    tags_to_remove = current_tags - tag_list
-
-    tags_to_add.each do |tag|
-      # TODO: create changelog event for AddedTag
-      @content.page_tags.find_or_create_by(
-        tag:  tag,
-        slug: PageTagService.slug_for(tag),
-        user: @content.user
-      )
-    end
-
-    tags_to_remove.each do |tag|
-      # TODO: create changelog event for RemovedTag or use destroy_all
-      @content.page_tags.find_by(tag: tag)&.destroy
-    end
-  end
-
   def render_json(content)
     render json: JSON.pretty_generate({
       name: content.try(:name),
@@ -943,15 +899,6 @@ class ContentController < ApplicationController
         { image_uploads_attributes: [:id, :src, :privacy, :_destroy] }
       ]
     )
-  end
-
-  def page_tag_params
-    content_class = content_type_from_controller(self.class)
-      .name
-      .downcase
-      .to_sym
-
-    params.require(content_class).permit(:page_tags)
   end
 
   def entity_params
