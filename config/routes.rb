@@ -503,6 +503,9 @@ Rails.application.routes.draw do
     get 'editor', to: 'write#editor'
   end
 
+  # MCP server for AI assistants (Claude, ChatGPT, ...); see McpController
+  match '/mcp', to: 'mcp#handle', via: [:get, :post, :delete], as: :mcp
+
   # API Endpoints
   get '/platform', to: 'api_docs#index'
   namespace :api do

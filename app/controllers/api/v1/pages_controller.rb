@@ -122,13 +122,8 @@ module Api
         render_api_error(:not_found, 'not_found', 'Page not found') unless @page&.readable_by?(@current_api_user)
       end
 
-      # The user's own pages plus pages in universes they contribute to.
       def readable_scope
-        universe_ids = @current_api_user.contributable_universe_ids
-        own          = @content_class.where(user_id: @current_api_user.id)
-        return own.or(@content_class.where(id: universe_ids)) if @content_class == Universe
-
-        own.or(@content_class.where(universe_id: universe_ids))
+        ApiPagePresenter.readable_scope(@content_class, @current_api_user)
       end
 
       def fields_param
@@ -139,21 +134,11 @@ module Api
       end
 
       def summary_for(content)
-        universe = content.is_a?(Universe) ? nil : content.try(:universe)
-        {
-          id:          content.id,
-          type:        content.class.name,
-          name:        content.name,
-          description: content.try(:description),
-          universe:    universe && { id: universe.id, name: universe.name },
-          updated_at:  content.updated_at
-        }
+        ApiPagePresenter.summary(content)
       end
 
       def page_json(content)
-        ApiContentSerializer.new(content, include_blank_fields: params[:include_blank_fields].to_s == 'true')
-                            .data
-                            .merge(id: content.id, type: content.class.name)
+        ApiPagePresenter.full(content, include_blank_fields: params[:include_blank_fields].to_s == 'true')
       end
 
       def content_type_summaries
