@@ -192,14 +192,17 @@ async function checkPullRequest({ github, context, core }) {
   });
   const result = review(pr, files.map((f) => f.filename));
 
+  // PRs from forks get a read-only token, so labeling can fail there. The
+  // check itself still counts.
   for (const name of result.add) {
-    await github.rest.issues.addLabels({ owner, repo, issue_number: pr.number, labels: [name] });
-    core.info(`Added label ${name}`);
+    await github.rest.issues.addLabels({ owner, repo, issue_number: pr.number, labels: [name] })
+      .then(() => core.info(`Added label ${name}`))
+      .catch((e) => core.warning(`Couldn't add ${name}: ${e.message}`));
   }
   for (const name of result.remove) {
     await github.rest.issues.removeLabel({ owner, repo, issue_number: pr.number, name })
+      .then(() => core.info(`Removed label ${name}`))
       .catch((e) => core.warning(`Couldn't remove ${name}: ${e.message}`));
-    core.info(`Removed label ${name}`);
   }
 
   if (result.ok) core.info(result.message);
