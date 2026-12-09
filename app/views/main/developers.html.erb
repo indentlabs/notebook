@@ -1,0 +1,191 @@
+<%
+  base    = OauthMetadataController.base_url(request)
+  mcp_url = OauthMetadataController.mcp_url(request)
+  code    = 'bg-gray-100 dark:bg-gray-800 rounded px-1 text-sm font-mono'
+  pre     = 'mt-3 text-sm bg-gray-900 text-gray-100 rounded-md p-4 overflow-x-auto'
+  h2      = 'text-2xl font-bold text-gray-900 dark:text-white'
+  para    = 'mt-3 text-gray-700 dark:text-gray-300 leading-relaxed'
+  sections = [
+    ['overview', 'Overview'], ['quick-start', 'Quick start'], ['auth', 'Authentication'],
+    ['permissions', 'Permissions'], ['mcp', 'MCP server'], ['rest', 'REST API'],
+    ['oauth', 'OAuth for app builders'], ['limits', 'Limits and errors']
+  ]
+%>
+<div class="bg-white dark:bg-gray-900">
+  <div class="max-w-6xl mx-auto px-6 py-12 lg:flex lg:gap-12">
+    <nav class="hidden lg:block w-48 flex-shrink-0">
+      <div class="sticky top-24 space-y-2 text-sm">
+        <% sections.each do |anchor, label| %>
+          <a href="#<%= anchor %>" class="block text-gray-600 dark:text-gray-400 hover:text-blue-600"><%= label %></a>
+        <% end %>
+      </div>
+    </nav>
+
+    <main class="min-w-0 flex-1 space-y-12">
+      <section id="overview">
+        <p class="text-sm font-semibold uppercase tracking-wider text-blue-600">Developers</p>
+        <h1 class="mt-2 text-4xl font-bold text-gray-900 dark:text-white">Notebook.ai API and MCP server</h1>
+        <p class="<%= para %>">
+          Notebook.ai lets programs read and edit a user's universes, pages (characters, locations and every other page type)
+          and documents, as that user. There are two ways in, sharing the same accounts, permissions and data:
+        </p>
+        <ul class="mt-4 space-y-2 text-gray-700 dark:text-gray-300 list-disc list-inside">
+          <li><strong>An MCP server</strong> at <code class="<%= code %>"><%= mcp_url %></code> for AI assistants and agents (Claude, ChatGPT, Claude Code, Cursor and others).</li>
+          <li><strong>A JSON REST API</strong> under <code class="<%= code %>"><%= base %>/api/v1</code> for scripts and apps.</li>
+        </ul>
+        <p class="<%= para %>">
+          Just want to use your notebook in Claude or ChatGPT? The <%= link_to 'non-technical guide', ai_assistants_landing_path, class: 'text-blue-600 dark:text-blue-400 underline' %> has the steps.
+        </p>
+      </section>
+
+      <section id="quick-start">
+        <h2 class="<%= h2 %>">Quick start</h2>
+        <p class="<%= para %>">
+          Create a personal access token under <%= link_to 'Settings > API tokens', api_tokens_path, class: 'text-blue-600 dark:text-blue-400 underline' %>, then:
+        </p>
+        <pre class="<%= pre %>"><code>curl -H "Authorization: Bearer nbk_..." <%= base %>/api/v1/me
+
+curl -H "Authorization: Bearer nbk_..." "<%= base %>/api/v1/pages/characters?q=mira"</code></pre>
+        <p class="<%= para %>">To use it from Claude Code (or skip the header and sign in with OAuth instead):</p>
+        <pre class="<%= pre %>"><code>claude mcp add --transport http notebook <%= mcp_url %> \
+  --header "Authorization: Bearer nbk_..."</code></pre>
+      </section>
+
+      <section id="auth">
+        <h2 class="<%= h2 %>">Authentication</h2>
+        <p class="<%= para %>">Both the API and the MCP server take a bearer token in the <code class="<%= code %>">Authorization</code> header. Two kinds work everywhere:</p>
+        <div class="mt-4 grid gap-4 md:grid-cols-2">
+          <div class="rounded-lg border border-gray-200 dark:border-gray-700 p-5">
+            <h3 class="font-semibold text-gray-900 dark:text-white">Personal access tokens</h3>
+            <p class="mt-2 text-sm text-gray-700 dark:text-gray-300">
+              For your own scripts. Created and revoked by the user under Settings &gt; API tokens, prefixed <code class="<%= code %>">nbk_</code>,
+              shown once and stored hashed. They don't expire until revoked.
+            </p>
+          </div>
+          <div class="rounded-lg border border-gray-200 dark:border-gray-700 p-5">
+            <h3 class="font-semibold text-gray-900 dark:text-white">OAuth access tokens</h3>
+            <p class="mt-2 text-sm text-gray-700 dark:text-gray-300">
+              For apps other people use. The user signs in and approves your app; you get an hour-long access token and a
+              rotating refresh token. MCP clients do this automatically. See <a href="#oauth" class="text-blue-600 dark:text-blue-400 underline">OAuth</a>.
+            </p>
+          </div>
+        </div>
+        <p class="<%= para %>">Tokens are never accepted in query strings.</p>
+      </section>
+
+      <section id="permissions">
+        <h2 class="<%= h2 %>">Permissions</h2>
+        <p class="<%= para %>">Every token carries the limits the user chose when creating or approving it:</p>
+        <ul class="mt-4 space-y-2 text-gray-700 dark:text-gray-300 list-disc list-inside">
+          <li><strong>Scopes:</strong> <code class="<%= code %>">read</code> (View only, the default) or <code class="<%= code %>">read write</code> (View and edit). Without <code class="<%= code %>">write</code>, writes return 403 and the MCP server hides its write tools.</li>
+          <li><strong>Universes:</strong> all of the user's universes, or a chosen few, with or without pages that aren't in a universe. Anything outside them behaves as if it doesn't exist (404). Creating universes needs access to all universes.</li>
+          <li><strong>No deleting:</strong> pages and documents can only be deleted on the website.</li>
+          <li><strong>The user's own permissions still apply:</strong> a token can read what the user can read (including other people's public pages and shared universes) and edit what the user can edit.</li>
+        </ul>
+        <p class="<%= para %>">
+          <code class="<%= code %>">GET /api/v1/me</code> and the <code class="<%= code %>">whoami</code> tool report the token's scopes and universes.
+          Writes and single-page reads appear in the activity log the user sees on the settings page.
+        </p>
+      </section>
+
+      <section id="mcp">
+        <h2 class="<%= h2 %>">MCP server</h2>
+        <p class="<%= para %>">
+          <code class="<%= code %>"><%= mcp_url %></code> speaks the Streamable HTTP transport, statelessly (no session id, no server-sent
+          notifications). An unauthenticated request returns 401 with a <code class="<%= code %>">WWW-Authenticate</code> header pointing to
+          the OAuth discovery document, so MCP clients that support OAuth sign in on their own.
+        </p>
+        <h3 class="mt-6 text-lg font-semibold text-gray-900 dark:text-white">Tools</h3>
+        <div class="mt-3 overflow-x-auto">
+          <table class="min-w-full text-sm" id="mcp-tools">
+            <thead>
+              <tr class="text-left border-b border-gray-200 dark:border-gray-700">
+                <th class="py-2 pr-4 font-semibold text-gray-900 dark:text-white">Tool</th>
+                <th class="py-2 pr-4 font-semibold text-gray-900 dark:text-white">Needs</th>
+                <th class="py-2 font-semibold text-gray-900 dark:text-white">What it does</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-100 dark:divide-gray-800 text-gray-700 dark:text-gray-300">
+              <% (@read_tools.map { |t| [t, 'read'] } + @write_tools.map { |t| [t, 'write'] }).each do |tool, scope| %>
+                <tr>
+                  <td class="py-2 pr-4 align-top"><code class="<%= code %>"><%= tool.tool_name %></code></td>
+                  <td class="py-2 pr-4 align-top"><%= scope %></td>
+                  <td class="py-2 align-top"><%= tool.description %></td>
+                </tr>
+              <% end %>
+            </tbody>
+          </table>
+        </div>
+        <p class="<%= para %>">
+          Pages are addressed by type and id; link fields use codes like <code class="<%= code %>">Location-12</code>. Each user customizes their
+          fields, so agents should call <code class="<%= code %>">get_page_schema</code> before writing a page type and set fields by label.
+        </p>
+      </section>
+
+      <section id="rest">
+        <h2 class="<%= h2 %>">REST API</h2>
+        <p class="<%= para %>">JSON in and out. <code class="<%= code %>">:type</code> is a page type in plural form, like <code class="<%= code %>">characters</code> or <code class="<%= code %>">locations</code>.</p>
+        <div class="mt-4 overflow-x-auto">
+          <table class="min-w-full text-sm" id="rest-endpoints">
+            <thead>
+              <tr class="text-left border-b border-gray-200 dark:border-gray-700">
+                <th class="py-2 pr-4 font-semibold text-gray-900 dark:text-white">Request</th>
+                <th class="py-2 font-semibold text-gray-900 dark:text-white">Returns</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-100 dark:divide-gray-800 text-gray-700 dark:text-gray-300">
+              <% [
+                   ['GET /api/v1/me', 'The user, their plan, page types they can create, and the token\'s scopes and universes.'],
+                   ['GET /api/v1/content_types', 'Every page type and whether the user can create it.'],
+                   ['GET /api/v1/schema/:type', 'The user\'s categories and fields for a page type, with each field\'s kind.'],
+                   ['GET /api/v1/pages/:type', 'Pages, newest first. Filters: universe_id, q (name contains). Paging: page, per_page (up to 100). Response: { data, meta }.'],
+                   ['GET /api/v1/pages/:type/:id', 'One page with its fields by category. Add include_blank_fields=true for empty fields too.'],
+                   ['POST /api/v1/pages/:type', 'Create a page: { "name": ..., "universe_id": ..., "fields": { "Label": "value" } }. Needs write.'],
+                   ['PATCH /api/v1/pages/:type/:id', 'Change name, universe_id or fields (by label or field id). Only what you send changes. Needs write.']
+                 ].each do |request_line, returns| %>
+                <tr>
+                  <td class="py-2 pr-4 align-top whitespace-nowrap"><code class="<%= code %>"><%= request_line %></code></td>
+                  <td class="py-2 align-top"><%= returns %></td>
+                </tr>
+              <% end %>
+            </tbody>
+          </table>
+        </div>
+        <pre class="<%= pre %>"><code>curl -X PATCH <%= base %>/api/v1/pages/characters/42 \
+  -H "Authorization: Bearer nbk_..." -H "Content-Type: application/json" \
+  -d '{"fields": {"Role": "Smuggler", "Best friends": ["Character-7"]}}'</code></pre>
+        <p class="<%= para %>">Text fields take a string, tag fields a list of tags, and link fields a list of page codes.</p>
+      </section>
+
+      <section id="oauth">
+        <h2 class="<%= h2 %>">OAuth for app builders</h2>
+        <p class="<%= para %>">
+          Notebook.ai is an OAuth 2.1 authorization server built for MCP clients. Most clients need nothing but the MCP address; the
+          details are here if you're writing your own.
+        </p>
+        <ul class="mt-4 space-y-2 text-gray-700 dark:text-gray-300 list-disc list-inside">
+          <li>Discovery: <code class="<%= code %>">/.well-known/oauth-protected-resource</code> (RFC 9728) and <code class="<%= code %>">/.well-known/oauth-authorization-server</code> (RFC 8414).</li>
+          <li>Client registration: Dynamic Client Registration at <code class="<%= code %>">POST /oauth/register</code>, or use a Client ID Metadata Document URL as your <code class="<%= code %>">client_id</code>.</li>
+          <li>Authorization code flow only, with PKCE <code class="<%= code %>">S256</code> required. Endpoints: <code class="<%= code %>">/oauth/authorize</code> and <code class="<%= code %>">/oauth/token</code>.</li>
+          <li>Scopes: <code class="<%= code %>">read</code> and <code class="<%= code %>">write</code>. Ask for <code class="<%= code %>">read write</code> if you may edit; the user can still grant view only, so check the <code class="<%= code %>">scope</code> in the token response.</li>
+          <li>Redirect URIs must be https, or http on <code class="<%= code %>">localhost</code> / <code class="<%= code %>">127.0.0.1</code> (any port) for desktop tools.</li>
+          <li>Access tokens last an hour. Refresh tokens rotate on every use and keep the user's choices.</li>
+        </ul>
+      </section>
+
+      <section id="limits">
+        <h2 class="<%= h2 %>">Limits and errors</h2>
+        <ul class="mt-4 space-y-2 text-gray-700 dark:text-gray-300 list-disc list-inside">
+          <li>600 requests per 5 minutes per token, across the API and MCP server. Over that you get a 429.</li>
+          <li>Errors are JSON: <code class="<%= code %>">{ "error": "message", "code": "forbidden" }</code>, with 401 (bad or missing token), 403 (not allowed), 404 (not found or out of scope) or 422 (invalid field or value).</li>
+          <li>In MCP, tool failures come back as tool results with <code class="<%= code %>">isError: true</code> and a message the model can act on.</li>
+        </ul>
+        <p class="<%= para %>">
+          Notebook.ai is open source. Implementation notes are in
+          <%= link_to 'docs/mcp.md', 'https://github.com/indentlabs/notebook/blob/master/docs/mcp.md', class: 'text-blue-600 dark:text-blue-400 underline', target: '_blank', rel: 'noopener' %>,
+          and issues are welcome on <%= link_to 'GitHub', 'https://github.com/indentlabs/notebook/issues', class: 'text-blue-600 dark:text-blue-400 underline', target: '_blank', rel: 'noopener' %>.
+        </p>
+      </section>
+    </main>
+  </div>
+</div>

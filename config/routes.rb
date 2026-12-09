@@ -343,7 +343,11 @@ Rails.application.routes.draw do
   scope '/for' do
     get '/writers',     to: 'main#for_writers',     as: :writers_landing
     get '/roleplayers', to: 'main#for_roleplayers', as: :roleplayers_landing
+    get '/ai',          to: 'main#for_ai_assistants', as: :ai_assistants_landing
   end
+
+  # Public reference for the API, OAuth and MCP server (see docs/mcp.md)
+  get '/developers', to: 'main#developers', as: :developers
 
   # Public, anonymous community-wide writing stats
   get '/community', to: 'community#index', as: :community
@@ -517,7 +521,8 @@ Rails.application.routes.draw do
   match '/mcp', to: 'mcp#handle', via: [:get, :post, :delete], as: :mcp
 
   # API Endpoints
-  get '/platform', to: 'api_docs#index'
+  # The 2020 API docs described the retired application-integration flow; /developers replaces them
+  get '/platform', to: redirect('/developers')
   namespace :api do
     resources :application_integrations, path: :applications, as: :applications do
       get '/authorize',    action: :authorize,    on: :member
@@ -527,16 +532,16 @@ Rails.application.routes.draw do
       post '/create', to: 'integration_authorizations#create', as: :integration_authorizations
     end
       
-    get '/',             to: 'api_docs#index'
-    get '/docs',         to: 'api_docs#docs', as: :documentation
+    get '/',             to: redirect('/developers')
+    get '/docs',         to: redirect('/developers'), as: :documentation
     # get '/applications', to: 'api_docs#applications'
     get '/approvals',    to: 'api_docs#approvals'
     get '/integrations', to: 'api_docs#integrations'
     get '/pricing',      to: 'api_docs#pricing'
     
     scope 'docs' do
-      get '/',           to: 'api_docs#index'
-      get '/references', to: 'api_docs#references'
+      get '/',           to: redirect('/developers')
+      get '/references', to: redirect('/developers#rest')
     end
 
     # API requests we don't want to officially make public -- free to break!
