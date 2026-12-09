@@ -1,0 +1,48 @@
+<%# Keeps the signed-in writer's days ending at their own midnight; see time_zone_check_controller.js %>
+<%# Raised clear of the app's own notifications, which appear in the bottom right corner %>
+<div class="hidden fixed bottom-24 left-4 right-4 sm:left-auto sm:max-w-sm z-50 bg-white dark:bg-gray-800 rounded-lg shadow-lg border border-gray-200 dark:border-gray-700 p-4 text-sm"
+     role="status" aria-live="polite"
+     data-controller="time-zone-check"
+     data-time-zone-check-zone-value="<%= current_user.time_zone %>"
+     data-time-zone-check-zone-iana-value="<%= TimeZoneResolver.iana_for(current_user.time_zone) %>"
+     data-time-zone-check-automatic-value="<%= !current_user.time_zone_chosen? %>"
+     data-time-zone-check-update-url-value="<%= users_update_timezone_path %>">
+  <div class="flex items-start">
+    <i class="material-icons text-blue-500 mr-3 flex-shrink-0">schedule</i>
+    <div class="flex-1 min-w-0">
+      <%# An account still on UTC now follows this device %>
+      <div class="hidden" data-time-zone-check-target="followed">
+        <p class="text-gray-800 dark:text-gray-200">
+          Your writing days now end at midnight <strong data-time-zone-check-target="followedZone"></strong>, this device's time zone.
+        </p>
+        <div class="mt-2 flex items-center space-x-4">
+          <%= link_to 'Change', user_preferences_path(current_user), class: 'font-medium text-blue-600 hover:text-blue-700 dark:text-blue-400' %>
+          <button type="button" data-action="time-zone-check#dismiss" class="font-medium text-gray-500 hover:text-gray-700 dark:text-gray-400">OK</button>
+        </div>
+      </div>
+
+      <%# The device's days end at a different moment from the account's %>
+      <div class="hidden" data-time-zone-check-target="offer">
+        <p class="text-gray-800 dark:text-gray-200">
+          This device is on <strong data-time-zone-check-target="offerDeviceZone"></strong>, but your writing days end at midnight
+          <strong><%= time_zone_label(current_user.time_zone) %></strong>.
+        </p>
+        <div class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
+          <button type="button" data-action="time-zone-check#switch" class="font-medium text-blue-600 hover:text-blue-700 dark:text-blue-400">
+            Switch to <span data-time-zone-check-target="offerDeviceZone"></span>
+          </button>
+          <button type="button" data-action="time-zone-check#keep" class="font-medium text-gray-500 hover:text-gray-700 dark:text-gray-400">
+            Keep <%= time_zone_label(current_user.time_zone) %>
+          </button>
+        </div>
+      </div>
+
+      <div class="hidden" data-time-zone-check-target="switched">
+        <p class="text-gray-800 dark:text-gray-200">
+          Your writing days now end at midnight <strong data-time-zone-check-target="switchedZone"></strong>.
+        </p>
+        <button type="button" data-action="time-zone-check#dismiss" class="mt-2 font-medium text-gray-500 hover:text-gray-700 dark:text-gray-400">OK</button>
+      </div>
+    </div>
+  </div>
+</div>

@@ -4,6 +4,7 @@ class ApplicationController < ActionController::Base
 
   protect_from_forgery
 
+  before_action :set_current_user
   before_action :set_universe_session
   before_action :set_universe_scope
 
@@ -17,6 +18,10 @@ class ApplicationController < ActionController::Base
   end
 
   private
+
+  def set_current_user
+    Current.user = current_user if user_signed_in?
+  end
 
   def require_premium_plan
     unless user_signed_in? && current_user.on_premium_plan?

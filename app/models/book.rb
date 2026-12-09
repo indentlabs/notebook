@@ -37,9 +37,20 @@ class Book < ApplicationRecord
   end
 
   def enqueue_word_count_update
-    CacheBookWordCountJob.perform_later(self.id)
+    # The counts from before and after this edit. The job records exactly these, so two edits
+    # queued either side of midnight each count on their own day, once.
+    previous_word_count = self.class.word_count_of(
+      *WORD_COUNT_TRACKED_FIELDS.map { |field| attribute_before_last_save(field) }
+    )
+    word_count = self.class.word_count_of(*WORD_COUNT_TRACKED_FIELDS.map { |field| public_send(field) })
+    # The words go to whoever made the edit: a collaborator on a shared universe, or the owner
+    CacheBookWordCountJob.perform_later(self.id, previous_word_count, word_count, Current.user&.id)
   rescue StandardError => e
     Rails.logger.error("Failed to enqueue CacheBookWordCountJob: #{e.message}")
+  end
+
+  def self.word_count_of(*texts)
+    texts.sum { |text| WordCountService.count(text) }
   end
 
   # Display helpers (like Timeline/Document patterns)

@@ -194,6 +194,12 @@ class User < ApplicationRecord
     Rails.application.config.content_types[:all].select { |c| can_create? c }
   end
 
+  # Whether this account's time zone was picked by its owner. Until it is, the account follows the
+  # device it's used on (see the time-zone-check controller and UsersController#update_timezone).
+  def time_zone_chosen?
+    time_zone_chosen_at.present?
+  end
+
   # Returns the current date in the user's configured timezone
   def current_date_in_time_zone
     Time.current.in_time_zone(time_zone).to_date

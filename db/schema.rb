@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema.define(version: 2026_10_30_130000) do
+ActiveRecord::Schema.define(version: 2026_12_07_130000) do
 
   create_table "active_storage_attachments", force: :cascade do |t|
     t.string "name", null: false
@@ -3799,6 +3799,7 @@ ActiveRecord::Schema.define(version: 2026_10_30_130000) do
     t.integer "followers_count", default: 0, null: false
     t.integer "following_count", default: 0, null: false
     t.string "time_zone", default: "UTC", null: false
+    t.datetime "time_zone_chosen_at"
     t.index ["deleted_at", "username"], name: "index_users_on_deleted_at_and_username"
     t.index ["deleted_at"], name: "index_users_on_deleted_at"
     t.index ["followers_count"], name: "index_users_on_followers_count"
@@ -3857,7 +3858,8 @@ ActiveRecord::Schema.define(version: 2026_10_30_130000) do
     t.date "for_date"
     t.datetime "created_at", precision: 6, null: false
     t.datetime "updated_at", precision: 6, null: false
-    t.index ["entity_type", "entity_id", "for_date"], name: "index_word_count_updates_unique_entity_date", unique: true
+    t.integer "starting_word_count"
+    t.index ["entity_type", "entity_id", "for_date", "user_id"], name: "index_word_count_updates_unique_entity_date_user", unique: true
     t.index ["entity_type", "entity_id"], name: "index_word_count_updates_on_entity_type_and_entity_id"
     t.index ["for_date", "user_id"], name: "index_word_count_updates_on_for_date_and_user_id"
     t.index ["user_id", "for_date"], name: "idx_word_count_user_date"
