@@ -58,6 +58,11 @@ See `docs/release_safety.md` for what CI checks and how to keep it passing:
 - Prefer redirects or `ActiveRecord::RecordNotFound` over `raise "..."` for
   "not allowed" or "not found" cases: a bare `raise` is a 500 for the visitor.
 
+PR descriptions feed the release notes (see `docs/releases.md`): fill in
+"User-facing changes" from the PR template in plain language, start a bullet
+with `**Bug fix:**` for fixes, or write "None (internal only)". The "Release
+notes" check fails until it's filled in.
+
 ### Database Operations
 ```bash
 # Reset database (CAUTION: Destroys all data)

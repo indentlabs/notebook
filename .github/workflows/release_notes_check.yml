@@ -1,0 +1,41 @@
+# Labels each pull request into master and checks that its description says
+# what users will notice. The "User-facing changes" bullets become the release
+# notes (see release_draft.yml and docs/releases.md).
+#
+# Fails when that section is empty. Write "None (internal only)" for
+# refactors, dependency bumps and infra work. Dependabot PRs, and PRs that
+# only touch tests, docs or CI files, pass on their own.
+#
+# Runs on pull_request_target so it can label PRs from forks. That runs
+# master's copy of this file and the script, and never checks out the PR's
+# code: it only reads the PR's description and list of changed files.
+
+name: Release notes
+
+on:
+  pull_request_target:
+    branches: [ master ]
+    types: [ opened, edited, synchronize, reopened, ready_for_review ]
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: release-notes-check-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  user-facing-note:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        ref: ${{ github.event.repository.default_branch }}
+        sparse-checkout: .github/scripts
+    - uses: actions/github-script@v7
+      with:
+        script: |
+          const notes = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/release_notes.js`);
+          await notes.checkPullRequest({ github, context, core });
