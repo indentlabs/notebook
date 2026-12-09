@@ -54,8 +54,13 @@ workflow).
 
 ## Writing a good note
 
-Write it the way a user would read it, in plain language, with no file or
-class names:
+The bullets are copied word for word into the public changelog. Write each
+one the way a user would read it: a complete sentence in plain language, with
+no file, class or route names and no "this PR".
+
+The PR title is the fallback when a PR has no notes (older PRs, or one merged
+without the check), so write titles as short changelog lines too: "Timelines
+can have cover images", not "Today's changes".
 
 ```markdown
 ## User-facing changes
