@@ -27,8 +27,12 @@ class OmniauthCallbacksController < Devise::OmniauthCallbacksController
       set_flash_message(:notice, :success, kind: provider_name) if is_navigational_format?
       sign_in_and_redirect user, event: :authentication
     else
-      error_details = " (#{user.errors.full_messages.to_sentence.downcase})" if user.errors.any?
-      flash[:alert] = "We couldn't create an account from your #{provider_name} login#{error_details}. Please sign up below instead."
+      flash[:alert] = if auth.info.email.blank?
+        "Your #{provider_name} account doesn't have a verified email address, so we couldn't create an account from it. Please verify your email with #{provider_name} or sign up below instead."
+      else
+        error_details = " (#{user.errors.full_messages.to_sentence.downcase})" if user.errors.any?
+        "We couldn't create an account from your #{provider_name} login#{error_details}. Please sign up below instead."
+      end
       redirect_to new_user_registration_url
     end
   end

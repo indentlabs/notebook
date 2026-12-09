@@ -131,4 +131,50 @@ class OmniauthCallbacksControllerTest < ActionDispatch::IntegrationTest
     assert_equal users(:one).id, authentication.reload.user_id
     assert flash[:alert].present?
   end
+
+  # Pages that send logged-out visitors to the login page (including, later,
+  # the OAuth authorize page that API/MCP clients open) must get them back
+  # there after a social login, just like after a password login.
+  test "returns to the page that required login after signing in" do
+    user = users(:two)
+    mock_oauth(uid: 'return-to-uid', email: user.email)
+
+    get '/my/dashboard'
+    assert_redirected_to new_user_session_path
+
+    complete_oauth_flow
+    assert_redirected_to '/my/dashboard'
+    assert_signed_in user
+  end
+
+  test "explains when the provider account has no verified email" do
+    mock_oauth(provider: :discord, uid: 'unverified-uid', email: nil)
+
+    complete_oauth_flow(provider: :discord)
+    assert_match 'verified email', flash[:alert]
+  end
+
+  test "login and signup pages show buttons only for configured providers" do
+    get new_user_session_path
+    assert_no_match 'Continue with Google', response.body
+
+    with_env('GOOGLE_OAUTH_CLIENT_ID' => 'test-google-id', 'DISCORD_CLIENT_ID' => nil) do
+      get new_user_session_path
+      assert_match 'Continue with Google', response.body
+      assert_no_match 'Continue with Discord', response.body
+
+      get new_user_registration_path
+      assert_match 'Continue with Google', response.body
+    end
+  end
+
+  private
+
+  def with_env(vars)
+    previous = vars.keys.to_h { |key| [key, ENV[key]] }
+    vars.each { |key, value| ENV[key] = value }
+    yield
+  ensure
+    previous.each { |key, value| ENV[key] = value }
+  end
 end

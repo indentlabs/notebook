@@ -47,7 +47,9 @@ class User < ApplicationRecord
   has_many :user_authentications, dependent: :destroy
 
   # Providers that guarantee verified email addresses, so an OAuth login can
-  # be safely matched to an existing account by email alone.
+  # be safely matched to an existing account by email alone. (Both strategy
+  # gems only fill in info.email when the provider says it's verified, and
+  # leave it nil otherwise.)
   EMAIL_VERIFIED_OAUTH_PROVIDERS = %w(google_oauth2 discord).freeze
 
   # Set when from_omniauth creates a brand-new account, so callers can run
@@ -61,7 +63,13 @@ class User < ApplicationRecord
   # when account creation fails (e.g. the provider sent no email).
   def self.from_omniauth(auth)
     authentication = UserAuthentication.find_by(provider: auth.provider, uid: auth.uid)
-    return authentication.user if authentication
+    if authentication
+      return authentication.user if authentication.user
+
+      # The linked account was deleted (users are soft-deleted, so the row can
+      # outlive it). Drop the stale link and treat this as a fresh login.
+      authentication.destroy
+    end
 
     email = auth.info.email&.downcase
     user  = nil

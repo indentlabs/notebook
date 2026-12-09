@@ -60,4 +60,16 @@ class UserOmniauthTest < ActiveSupport::TestCase
     assert_not user.reload.password_automatically_set?
     assert_not user.oauth_only?
   end
+
+  test "drops a link to a deleted account instead of crashing" do
+    user = User.from_omniauth(auth_hash(uid: 'deleted-uid', email: 'deleted.user@example.com'))
+    user.update_column(:deleted_at, Time.current)
+
+    # Same as signing up again by email after deleting an account: a fresh
+    # account, with the identity linked to it instead of the deleted one.
+    result = User.from_omniauth(auth_hash(uid: 'deleted-uid', email: 'deleted.user@example.com'))
+    assert result.persisted?
+    assert_not_equal user.id, result.id
+    assert_equal [result.id], UserAuthentication.where(provider: 'google_oauth2', uid: 'deleted-uid').pluck(:user_id)
+  end
 end
