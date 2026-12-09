@@ -41,6 +41,10 @@ class RetiredCodeTest < ActiveSupport::TestCase
     'Tag filters render page_tags/filter_menu and page_tags/selected_filters' =>
       %w[content/list/document_table content/list/dense_cards content/components/list_filter_bar],
 
+    # The API stopped pretending every request came from the first registered application.
+    'API requests authenticate with a personal access token (ApiKey.authenticate) or the session' =>
+      %w[authenticate_application!],
+
     # The easy_translate gem was removed along with the Babel lab.
     'The easy_translate gem is no longer installed' => %w[EasyTranslate],
   }.freeze

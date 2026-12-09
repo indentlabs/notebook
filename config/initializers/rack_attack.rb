@@ -30,8 +30,26 @@ class Rack::Attack
   # spread across many documents from taking the site down.
   throttle('document_unlock/site', limit: 300, period: 1.minute) { |req| 'all' if document_unlock_id(req) }
 
-  # Back to the lock screen, which explains what happened
+  # Requests made with a personal access token (scripts, AI agents), counted per token.
+  # Only requests that carry a bearer token match, so the site's own pages never touch Redis here.
+  API_TOKEN_PERIOD = 5.minutes
+
+  def self.api_token_key(req)
+    return unless req.path.start_with?('/api/', '/mcp')
+
+    token = req.get_header('HTTP_AUTHORIZATION').to_s[/\ABearer\s+(\S+)\z/i, 1]
+    Digest::SHA256.hexdigest(token) if token
+  end
+
+  throttle('api/token', limit: 600, period: API_TOKEN_PERIOD) { |req| api_token_key(req) }
+
   self.throttled_responder = lambda do |req|
-    [302, { 'Location' => "/documents/#{document_unlock_id(req)}?too_many_attempts=1" }, []]
+    if req.env['rack.attack.matched'].to_s.start_with?('api/')
+      body = { error: 'Too many requests. Slow down and try again shortly.', code: 'rate_limited' }.to_json
+      [429, { 'Content-Type' => 'application/json', 'Retry-After' => API_TOKEN_PERIOD.to_i.to_s }, [body]]
+    else
+      # Back to the lock screen, which explains what happened
+      [302, { 'Location' => "/documents/#{document_unlock_id(req)}?too_many_attempts=1" }, []]
+    end
   end
 end

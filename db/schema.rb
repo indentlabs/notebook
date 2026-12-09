@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema.define(version: 2026_10_30_130000) do
+ActiveRecord::Schema.define(version: 2026_12_09_070000) do
 
   create_table "active_storage_attachments", force: :cascade do |t|
     t.string "name", null: false
@@ -45,6 +45,13 @@ ActiveRecord::Schema.define(version: 2026_10_30_130000) do
     t.string "key"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.string "name"
+    t.string "token_digest"
+    t.string "token_hint"
+    t.string "scopes", default: "read", null: false
+    t.datetime "last_used_at"
+    t.datetime "revoked_at"
+    t.index ["token_digest"], name: "index_api_keys_on_token_digest", unique: true
     t.index ["user_id"], name: "index_api_keys_on_user_id"
   end
 
@@ -56,6 +63,8 @@ ActiveRecord::Schema.define(version: 2026_10_30_130000) do
     t.string "ip_address"
     t.datetime "created_at", precision: 6, null: false
     t.datetime "updated_at", precision: 6, null: false
+    t.integer "api_key_id"
+    t.index ["api_key_id"], name: "index_api_requests_on_api_key_id"
     t.index ["application_integration_id"], name: "index_api_requests_on_application_integration_id"
     t.index ["integration_authorization_id"], name: "index_api_requests_on_integration_authorization_id"
   end

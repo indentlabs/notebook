@@ -96,6 +96,7 @@ Rails.application.routes.draw do
   resources :share_comments
 
   get 'customization/content_types'
+  resources :api_tokens, only: [:index, :create, :destroy], path: 'settings/api-tokens'
   post 'customization/toggle_content_type'
 
   # User-centric stuff

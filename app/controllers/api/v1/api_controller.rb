@@ -1,68 +1,70 @@
 module Api
   module V1
     class ApiController < ApplicationController
-      before_action :initialize_updates_used_tracker
+      # Requests carrying a personal access token aren't from a browser form, so there's no
+      # CSRF to check; without a token this is the site's own JavaScript, which sends one.
+      skip_forgery_protection if: :bearer_token_present?
 
-      before_action :authenticate_application!
+      before_action :initialize_updates_used_tracker
       before_action :authenticate_api_user!
+      before_action :require_write_scope!, unless: -> { request.get? || request.head? }
 
       after_action  :log_api_request
 
-      def authenticate_application!
-        # @application_integration = ApplicationIntegration.find_by(application_token: params[:application_token])
+      private
 
-        # Stopgap for live implementation
-        @application_integration = ApplicationIntegration.first
+      # A personal access token in `Authorization: Bearer nbk_...` wins. Without one, fall back
+      # to the signed-in session, which the site's own pages (e.g. the page lookup sidebar) use.
+      # Tokens are never read from query params, where they'd end up in logs.
+      def authenticate_api_user!
+        if bearer_token_present?
+          @api_key          = ApiKey.authenticate(bearer_token)
+          @current_api_user = @api_key&.user
 
-        unless @application_integration
-          @request_success = :error
-          log_api_request
+          return render_api_error(:unauthorized, 'invalid_token', 'The access token is invalid or has been revoked.') unless @current_api_user
+        else
+          @current_api_user = current_user
 
-          render json: {
-            "Error" => "Invalid application_token",
-            "Param" => "application_token",
-            "Token" => params[:application_token]
-          }
-          return
+          return render_api_error(:unauthorized, 'unauthenticated', 'Send a personal access token as `Authorization: Bearer <token>`.') unless @current_api_user
         end
       end
 
-      def authenticate_api_user!
-        # @authorization = @application_integration.integration_authorizations.find_by(user_token: params[:authorization_token])
-        # todo error on this if not set
+      def require_write_scope!
+        return if @api_key.nil? # signed-in session
 
-        # Stopgap for live implementation
-        @authorization = @application_integration.integration_authorizations.first
+        render_api_error(:forbidden, 'insufficient_scope', 'This token is read-only. Create a token with write access to make changes.') unless @api_key.allows?('write')
+      end
 
-        # @current_api_user = @authorization.try(:user)
-        @current_api_user = current_user
+      def bearer_token
+        @bearer_token ||= request.authorization.to_s[/\ABearer\s+(\S+)\z/i, 1]
+      end
 
-        unless @current_api_user
-          @request_success = :error
-          log_api_request
+      def bearer_token_present?
+        bearer_token.present?
+      end
 
-          render json: {
-            "Error" => "Invalid authorization_token",
-            "Param" => "authorization_token",
-            "Token" => params[:authorization_token]
-          }
-          return
-        end
+      def render_api_error(status, code, message)
+        @request_success = :error
+        render json: { error: message, code: code }, status: status
       end
 
       def initialize_updates_used_tracker
         @updates_used_this_request = 0
       end
 
+      # Only token requests are logged; session requests are the site's own pages.
       def log_api_request
+        return if @api_key.nil?
+
         ApiRequest.create!(
-          application_integration:   @application_integration,
-          integration_authorization: @authorization,
-          result:                    @request_success || :success,
-          updates_used:              @updates_used_this_request,
-          ip_address:                request.remote_ip
+          api_key:      @api_key,
+          result:       @request_success || :success,
+          updates_used: @updates_used_this_request,
+          ip_address:   request.remote_ip
         )
       end
+
+      public
 
       # Content page list endpoints
       Rails.application.config.content_types[:all].each do |content_type|
@@ -95,14 +97,14 @@ module Api
           if page && page.readable_by?(@current_api_user || User.new)
             render json: ApiContentSerializer.new(page, include_blank_fields: params.fetch(:include_blank_fields, false)).data
           else
-            render json: { error: "Page not found" }
+            render_api_error(:not_found, 'not_found', 'Page not found')
           end
         end
       end
 
       def timeline
         timeline = Timeline.find_by(id: params[:id].to_i)
-        return render json: { error: "Page not found" } unless timeline&.readable_by?(@current_api_user || User.new)
+        return render_api_error(:not_found, 'not_found', 'Page not found') unless timeline&.readable_by?(@current_api_user)
 
         events = timeline.timeline_events
 

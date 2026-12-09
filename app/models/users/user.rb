@@ -361,10 +361,7 @@ class User < ApplicationRecord
   end
 
   def self.from_api_key(key)
-    found_key = ApiKey.includes(:user).find_by(key: key)
-    return nil unless found_key.present?
-
-    found_key.user
+    ApiKey.authenticate(key)&.user
   end
 
   def profile_url
