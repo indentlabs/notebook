@@ -111,6 +111,7 @@ class RouteSmokeTest < ActionDispatch::IntegrationTest
     test "no GET route returns a 5xx for #{role == :anonymous ? 'a logged-out visitor' : "the #{role}"}" do
       user = @data.user_for(role)
       sign_in(user) if user
+      @role = role
 
       failures  = []
       requested = 0
@@ -120,7 +121,7 @@ class RouteSmokeTest < ActionDispatch::IntegrationTest
 
         requested += 1
         path = build_path(smoke_route)
-        failure = request_and_check(path)
+        failure = request_and_check(path, smoke_route)
         failures << "#{smoke_route.key} GET #{path}\n      #{failure}" if failure
       end
 
@@ -164,19 +165,36 @@ class RouteSmokeTest < ActionDispatch::IntegrationTest
 
   # Requests +path+ inside a savepoint that is always rolled back. Returns a
   # description of the failure, or nil if the page didn't 5xx.
-  def request_and_check(path)
+  def request_and_check(path, smoke_route = nil)
     failure = nil
     ActiveRecord::Base.transaction(requires_new: true) do
       begin
         get path
         @rendered += 1 if response.successful?
         failure = "responded #{response.status}" if response.status >= 500
+        snapshot_response(smoke_route, path) if smoke_route
       rescue StandardError, WebMock::NetConnectNotAllowedError => e # WebMock's error isn't a StandardError
         failure = describe_failure(e)
+        snapshot_response(smoke_route, path, failure) if smoke_route
       end
       raise ActiveRecord::Rollback
     end
     failure
+  end
+
+  # With SMOKE_SNAPSHOT_DIR set, saves what every page served so that two runs
+  # (say, before and after a gem update) can be compared with
+  # script/compare_smoke_snapshots.rb. See docs/release_safety.md.
+  def snapshot_response(smoke_route, path, failure = nil)
+    dir = ENV['SMOKE_SNAPSHOT_DIR'].presence or return
+
+    name = "#{@role}/#{smoke_route.key} #{path}".gsub(/[^\w\/.-]+/, '_').tr('/', '~').sub('~', '/')
+    file = File.join(dir, "#{name}.txt")
+    FileUtils.mkdir_p(File.dirname(file))
+    body = failure ? "ERROR #{failure}" : response.body.to_s
+    location = response.location if !failure && response.redirect?
+    File.write(file, "GET #{path}\nstatus #{failure ? 'error' : response.status}\n" \
+                     "#{"location #{location}\n" if location}\n#{body}")
   end
 
   # The test environment raises exceptions instead of rendering error pages.
