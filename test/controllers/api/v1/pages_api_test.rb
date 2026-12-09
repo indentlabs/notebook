@@ -138,13 +138,13 @@ class Api::V1::PagesApiTest < ActionDispatch::IntegrationTest
     assert_response :forbidden
   end
 
-  test "deleting a page" do
+  test "tokens can't delete pages" do
     character = Character.create!(user: @user, name: 'Mira Voss')
 
     delete "/api/v1/pages/characters/#{character.id}", headers: headers
 
-    assert_response :success
-    assert_nil Character.find_by(id: character.id)
+    assert_response :forbidden
+    assert Character.find_by(id: character.id)
   end
 
   test "a read-only token can't create pages" do
@@ -162,5 +162,50 @@ class Api::V1::PagesApiTest < ActionDispatch::IntegrationTest
 
     assert_response :forbidden
     assert_nil character.reload.universe_id
+  end
+
+  test "a token limited to one universe only sees and writes there" do
+    elsewhere = Universe.create!(user: @user, name: 'Elsewhere', privacy: 'private')
+    inside    = Character.create!(user: @user, name: 'Inside', universe: @universe)
+    outside   = Character.create!(user: @user, name: 'Outside', universe: elsewhere)
+    loose     = Character.create!(user: @user, name: 'Loose')
+    token     = @user.api_keys.create!(name: 'Eldoria only', scopes: 'read write', universe_scope: @universe.id.to_s).plaintext_token
+
+    get '/api/v1/pages/characters', headers: headers(token)
+    names = json['data'].map { |p| p['name'] }
+    assert_includes names, 'Inside'
+    refute_includes names, 'Outside'
+    refute_includes names, 'Loose'
+
+    get "/api/v1/pages/characters/#{outside.id}", headers: headers(token)
+    assert_response :not_found
+    get "/api/v1/pages/characters/#{loose.id}", headers: headers(token)
+    assert_response :not_found
+
+    patch "/api/v1/pages/characters/#{inside.id}", headers: headers(token), as: :json, params: { universe_id: elsewhere.id }
+    assert_response :forbidden
+    assert_equal @universe.id, inside.reload.universe_id
+
+    post '/api/v1/pages/characters', headers: headers(token), as: :json, params: { name: 'Stray' }
+    assert_response :forbidden
+    post '/api/v1/pages/universes', headers: headers(token), as: :json, params: { name: 'New world' }
+    assert_response :forbidden
+    post '/api/v1/pages/characters', headers: headers(token), as: :json, params: { name: 'Welcome', universe_id: @universe.id }
+    assert_response :created
+
+    get '/api/v1/me', headers: headers(token)
+    assert_equal 'Eldoria', json['universes']
+  end
+
+  test "writes are logged in the activity log" do
+    character = Character.create!(user: @user, name: 'Mira Voss')
+    api_key   = @user.api_keys.find_by(name: 'Writer')
+
+    assert_difference -> { api_key.api_activities.count }, 1 do
+      patch "/api/v1/pages/characters/#{character.id}", headers: headers, as: :json, params: { name: 'Mira Vale' }
+    end
+    activity = api_key.api_activities.last
+    assert_equal 'update_page', activity.action
+    assert_equal 'Mira Vale', activity.subject_name
   end
 end

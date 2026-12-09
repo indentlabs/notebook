@@ -1,33 +1,67 @@
-# Who an API or MCP request is acting for, whichever way it authenticated: a personal access
-# token from Settings > API tokens (ApiKey), or an OAuth access token issued to a connected
-# app like Claude or ChatGPT (Doorkeeper::AccessToken).
+# Who an API or MCP request is acting for, and what it may touch, whichever way it
+# authenticated: a personal access token from Settings > API tokens (ApiKey), an OAuth access
+# token issued to a connected app like Claude or ChatGPT (Doorkeeper::AccessToken), or the
+# site's own pages using the signed-in session.
+#
+# Scopes: "read" (view only) and "write" (view and edit). Agents can never delete.
+# Universe scope: which universes the user allowed (see UniverseScope).
 class ApiCredential
-  attr_reader :user, :scopes, :api_key, :oauth_token
+  attr_reader :user, :scopes, :api_key, :oauth_token, :universe_scope
 
   def self.authenticate(raw_token)
     return nil if raw_token.blank?
 
     if raw_token.start_with?(ApiKey::TOKEN_PREFIX)
       api_key = ApiKey.authenticate(raw_token)
-      return api_key && new(user: api_key.user, scopes: api_key.scope_list, api_key: api_key)
+      return api_key && new(user: api_key.user, scopes: api_key.scope_list, api_key: api_key,
+                            universe_scope: api_key.universe_scope_object)
     end
 
     oauth_token = Doorkeeper::AccessToken.by_token(raw_token)
     return nil unless oauth_token&.accessible?
 
     user = User.find_by(id: oauth_token.resource_owner_id)
-    user && new(user: user, scopes: oauth_token.scopes.to_a.map(&:to_s), oauth_token: oauth_token)
+    user && new(user: user, scopes: oauth_token.scopes.to_a.map(&:to_s), oauth_token: oauth_token,
+                universe_scope: UniverseScope.parse(oauth_token.universe_scope))
   end
 
-  def initialize(user:, scopes:, api_key: nil, oauth_token: nil)
-    @user        = user
-    @scopes      = scopes
-    @api_key     = api_key
-    @oauth_token = oauth_token
+  # The site's own JavaScript, using the signed-in session: no extra limits.
+  def self.session(user)
+    new(user: user, scopes: ApiKey::SCOPES, session: true)
+  end
+
+  def initialize(user:, scopes:, api_key: nil, oauth_token: nil, universe_scope: UniverseScope.everything, session: false)
+    @user           = user
+    @scopes         = scopes
+    @api_key        = api_key
+    @oauth_token    = oauth_token
+    @universe_scope = universe_scope
+    @session        = session
+  end
+
+  def session?
+    @session
   end
 
   def allows?(scope)
     scopes.include?(scope.to_s)
+  end
+
+  def can_write?
+    allows?(:write)
+  end
+
+  # Whether a page, document or universe is inside the universes this credential may use
+  def covers?(record)
+    universe_scope.covers_record?(record)
+  end
+
+  def covers_universe_id?(universe_id)
+    universe_scope.covers?(universe_id)
+  end
+
+  def apply_scope(relation)
+    universe_scope.apply(relation)
   end
 
   def oauth_application

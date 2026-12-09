@@ -36,6 +36,23 @@ Users see and disconnect connected apps, and create and revoke tokens, at `/sett
 | Discovery | `OauthMetadataController` (`/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server`) |
 | Rate limits | `config/initializers/rack_attack.rb` (per token on `/api` and `/mcp`, per IP on `/oauth/register` and `/oauth/token`) |
 
+## What users choose: access, universes, activity
+
+Both the OAuth consent screen and the token form let users choose:
+
+- **Access:** "View only" (scope `read`, the default) or "View and edit" (`read write`). Edit is
+  only offered on the consent screen when the client asked for `write`. Nothing deletes through
+  the API or MCP: there is no delete tool, and `DELETE /api/v1/pages/...` returns 403 for tokens.
+- **Universes:** all universes (default) or a checklist, plus whether pages outside a universe are
+  included. Stored as a `UniverseScope` string (`app/models/universe_scope.rb`) on `api_keys`,
+  `oauth_access_grants` and `oauth_access_tokens` (Doorkeeper's `custom_access_token_attributes`
+  copies it from the grant to tokens and refreshed tokens). `ApiCredential#covers?` and
+  `#apply_scope` enforce it in REST, MCP and `PageWriter` (creating, moving and linking pages).
+  Creating a universe needs "all universes".
+
+Reads of single pages, documents and universe overviews, and every write, are recorded in
+`ApiActivity` and shown per app and per token on `/settings/api-tokens`.
+
 ## OAuth details that clients depend on
 
 - Authorization code flow only, with PKCE `S256` required. Scopes: `read` (default) and `write`.

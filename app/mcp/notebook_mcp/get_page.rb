@@ -14,8 +14,11 @@ module NotebookMcp
     )
     annotations(**READ_ONLY)
 
-    def self.run(user, type:, id:, include_blank_fields: false)
-      ApiPagePresenter.full(readable_page!(user, type, id), include_blank_fields: include_blank_fields)
+    def self.run(credential, type:, id:, include_blank_fields: false)
+      user = credential.user
+      page = readable_page!(credential, type, id)
+      record!(credential, :get_page, page)
+      ApiPagePresenter.full(page, credential, include_blank_fields: include_blank_fields)
     end
   end
 end

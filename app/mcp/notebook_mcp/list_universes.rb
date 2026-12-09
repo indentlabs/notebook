@@ -6,8 +6,9 @@ module NotebookMcp
     input_schema(properties: {})
     annotations(**READ_ONLY)
 
-    def self.run(user)
-      universes = ApiPagePresenter.readable_scope(Universe, user).order(updated_at: :desc).limit(200)
+    def self.run(credential)
+      user = credential.user
+      universes = ApiPagePresenter.readable_scope(Universe, credential).order(updated_at: :desc).limit(200)
       {
         universes: universes.map { |universe|
           ApiPagePresenter.summary(universe).merge(owned: universe.user_id == user.id)

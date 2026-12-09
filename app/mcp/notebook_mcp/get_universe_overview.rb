@@ -12,8 +12,10 @@ module NotebookMcp
     )
     annotations(**READ_ONLY)
 
-    def self.run(user, universe_id:)
-      universe = readable_universe!(user, universe_id)
+    def self.run(credential, universe_id:)
+      user = credential.user
+      universe = readable_universe!(credential, universe_id)
+      record!(credential, :get_universe_overview, universe)
 
       pages = Rails.application.config.content_types[:all_non_universe].each_with_object({}) do |klass, grouped|
         found = klass.where(universe_id: universe.id).order(:name).limit(MAX_PER_TYPE).to_a

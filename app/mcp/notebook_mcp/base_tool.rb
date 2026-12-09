@@ -9,10 +9,10 @@ module NotebookMcp
 
     class << self
       def call(server_context:, **args)
-        user  = User.find_by(id: server_context[:user_id])
-        return error('Your Notebook.ai account could not be found.') unless user
+        credential = server_context[:credential]
+        return error('Your Notebook.ai account could not be found.') unless credential&.user
 
-        result = run(user, **args)
+        result = run(credential, **args)
         result.is_a?(MCP::Tool::Response) ? result : ok(result)
       rescue UserError, PageWriter::Error => e
         error(e.message)
@@ -20,7 +20,7 @@ module NotebookMcp
         error(e.record.errors.full_messages.to_sentence)
       end
 
-      def run(_user, **_args)
+      def run(_credential, **_args)
         raise NotImplementedError
       end
 
@@ -39,33 +39,50 @@ module NotebookMcp
           raise(UserError, "Unknown page type \"#{type}\". Types: #{Rails.application.config.content_types[:all].map(&:name).join(', ')}")
       end
 
-      def readable_page!(user, type, id)
+      def readable_page!(credential, type, id)
         page = content_class!(type).find_by(id: id.to_i)
-        raise UserError, "No #{type} with id #{id} that you can see." unless page&.readable_by?(user)
+        unless page&.readable_by?(credential.user) && credential.covers?(page)
+          raise UserError, "No #{type} with id #{id} that this connection can see."
+        end
 
         page
       end
 
-      def readable_universe!(user, id)
+      def readable_universe!(credential, id)
         universe = Universe.find_by(id: id.to_i)
-        raise UserError, "No universe with id #{id} that you can see." unless universe&.readable_by?(user)
+        unless universe&.readable_by?(credential.user) && credential.covers?(universe)
+          raise UserError, "No universe with id #{id} that this connection can see."
+        end
 
         universe
       end
 
-      def readable_document!(user, id)
+      def readable_document!(credential, id)
         document = Document.find_by(id: id.to_i)
-        raise UserError, "No document with id #{id} that you can see." unless document&.readable_by?(user)
+        unless document&.readable_by?(credential.user) && credential.covers?(document)
+          raise UserError, "No document with id #{id} that this connection can see."
+        end
 
         document
       end
 
-      def usable_universe_id!(user, universe_id)
-        return nil if universe_id.blank? || universe_id.to_i.zero?
-        return universe_id.to_i if Universe.where(id: universe_id.to_i, user_id: user.id).exists? ||
-                                   user.contributable_universe_ids.include?(universe_id.to_i)
+      # A universe id the user may put things in, or nil for "no universe", within this connection's scope
+      def usable_universe_id!(credential, universe_id)
+        user        = credential.user
+        universe_id = universe_id.blank? || universe_id.to_i.zero? ? nil : universe_id.to_i
+        if universe_id && !(Universe.where(id: universe_id, user_id: user.id).exists? || user.contributable_universe_ids.include?(universe_id))
+          raise UserError, "Universe #{universe_id} isn't one of yours or one you contribute to."
+        end
+        unless credential.covers_universe_id?(universe_id)
+          raise UserError, universe_id ? "This connection can't use universe #{universe_id}." :
+                                         'This connection can only add things inside its universes. Pass a universe_id.'
+        end
 
-        raise UserError, "Universe #{universe_id} isn't one of yours or one you contribute to."
+        universe_id
+      end
+
+      def record!(credential, action, subject)
+        ApiActivity.record!(credential, action, subject)
       end
 
       def page_type_enum

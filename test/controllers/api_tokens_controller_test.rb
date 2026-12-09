@@ -76,4 +76,38 @@ class ApiTokensControllerTest < ActionDispatch::IntegrationTest
     assert_raises(ActiveRecord::RecordNotFound) { delete api_token_path(other) }
     refute other.reload.revoked?
   end
+
+  test "creating a token limited to some universes" do
+    sign_in @user
+    mine = Universe.create!(user: @user, name: 'Eldoria', privacy: 'private')
+    theirs = Universe.create!(user: users(:two), name: 'Theirs', privacy: 'private')
+
+    post api_tokens_path, params: { api_key: { name: 'Scoped', access: 'edit' },
+                                    universe_mode: 'some', universe_ids: [mine.id, theirs.id], include_unassigned: '0' }
+
+    api_key = @user.api_keys.order(:id).last
+    assert_equal 'read write', api_key.scopes
+    assert_equal mine.id.to_s, api_key.universe_scope
+    assert_includes response.body, 'Eldoria'
+  end
+
+  test "new tokens are view only and cover everything by default" do
+    sign_in @user
+    post api_tokens_path, params: { api_key: { name: 'Plain' } }
+
+    api_key = @user.api_keys.order(:id).last
+    assert_equal 'read', api_key.scopes
+    assert_nil api_key.universe_scope
+  end
+
+  test "shows each token's recent activity" do
+    sign_in @user
+    api_key = @user.api_keys.create!(name: 'Laptop')
+    ApiActivity.create!(user: @user, api_key: api_key, action: 'update_page', subject_name: 'Mira Voss')
+
+    get api_tokens_path
+
+    assert_includes response.body, 'Edited'
+    assert_includes response.body, 'Mira Voss'
+  end
 end

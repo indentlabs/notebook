@@ -14,14 +14,16 @@ module NotebookMcp
     )
     annotations(**WRITE, title: 'Create document')
 
-    def self.run(user, title:, text: '', synopsis: nil, universe_id: nil)
+    def self.run(credential, title:, text: '', synopsis: nil, universe_id: nil)
+      user = credential.user
       document = user.documents.create!(
         title:       title.presence || 'Untitled document',
         body:        DocumentText.to_html(text),
         synopsis:    synopsis,
-        universe_id: usable_universe_id!(user, universe_id)
+        universe_id: usable_universe_id!(credential, universe_id)
       )
       document.enqueue_debounced(DocumentMentionJob) if document.body.to_s.include?('[[')
+      record!(credential, :create_document, document)
 
       ApiPagePresenter.document_summary(document.reload)
     end

@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema.define(version: 2026_12_09_080000) do
+ActiveRecord::Schema.define(version: 2026_12_09_090000) do
 
   create_table "active_storage_attachments", force: :cascade do |t|
     t.string "name", null: false
@@ -40,6 +40,21 @@ ActiveRecord::Schema.define(version: 2026_12_09_080000) do
     t.index ["blob_id", "variation_digest"], name: "index_active_storage_variant_records_uniqueness", unique: true
   end
 
+  create_table "api_activities", force: :cascade do |t|
+    t.integer "user_id", null: false
+    t.integer "api_key_id"
+    t.integer "oauth_application_id"
+    t.string "action", null: false
+    t.string "subject_type"
+    t.integer "subject_id"
+    t.string "subject_name"
+    t.datetime "created_at", null: false
+    t.index ["api_key_id"], name: "index_api_activities_on_api_key_id"
+    t.index ["oauth_application_id"], name: "index_api_activities_on_oauth_application_id"
+    t.index ["user_id", "created_at"], name: "index_api_activities_on_user_id_and_created_at"
+    t.index ["user_id"], name: "index_api_activities_on_user_id"
+  end
+
   create_table "api_keys", force: :cascade do |t|
     t.integer "user_id"
     t.string "key"
@@ -51,6 +66,7 @@ ActiveRecord::Schema.define(version: 2026_12_09_080000) do
     t.string "scopes", default: "read", null: false
     t.datetime "last_used_at"
     t.datetime "revoked_at"
+    t.string "universe_scope"
     t.index ["token_digest"], name: "index_api_keys_on_token_digest", unique: true
     t.index ["user_id"], name: "index_api_keys_on_user_id"
   end
@@ -2512,6 +2528,7 @@ ActiveRecord::Schema.define(version: 2026_12_09_080000) do
     t.string "scopes", default: "", null: false
     t.string "code_challenge"
     t.string "code_challenge_method"
+    t.string "universe_scope"
     t.datetime "created_at", null: false
     t.datetime "revoked_at"
     t.index ["application_id"], name: "index_oauth_access_grants_on_application_id"
@@ -2529,6 +2546,7 @@ ActiveRecord::Schema.define(version: 2026_12_09_080000) do
     t.datetime "created_at", null: false
     t.datetime "revoked_at"
     t.string "previous_refresh_token", default: "", null: false
+    t.string "universe_scope"
     t.index ["application_id"], name: "index_oauth_access_tokens_on_application_id"
     t.index ["refresh_token"], name: "index_oauth_access_tokens_on_refresh_token", unique: true
     t.index ["resource_owner_id"], name: "index_oauth_access_tokens_on_resource_owner_id"
@@ -3952,6 +3970,9 @@ ActiveRecord::Schema.define(version: 2026_12_09_080000) do
 
   add_foreign_key "active_storage_attachments", "active_storage_blobs", column: "blob_id"
   add_foreign_key "active_storage_variant_records", "active_storage_blobs", column: "blob_id"
+  add_foreign_key "api_activities", "api_keys"
+  add_foreign_key "api_activities", "oauth_applications"
+  add_foreign_key "api_activities", "users"
   add_foreign_key "api_keys", "users"
   add_foreign_key "api_requests", "application_integrations"
   add_foreign_key "api_requests", "integration_authorizations"

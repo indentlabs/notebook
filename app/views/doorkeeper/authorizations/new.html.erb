@@ -10,6 +10,7 @@
       hidden_field_tag(:response_type, @pre_auth.response_type, id: nil),
       hidden_field_tag(:response_mode, @pre_auth.response_mode, id: nil),
       hidden_field_tag(:scope, @pre_auth.scope, id: nil),
+      hidden_field_tag(:requested_scope, @pre_auth.scope, id: nil),
       hidden_field_tag(:code_challenge, @pre_auth.code_challenge, id: nil),
       hidden_field_tag(:code_challenge_method, @pre_auth.code_challenge_method, id: nil)
     ])
@@ -30,14 +31,33 @@
     </div>
 
     <div class="px-6 py-5 space-y-4">
-      <div>
-        <p class="text-sm font-medium text-gray-900 dark:text-white">It will be able to:</p>
-        <ul class="mt-2 space-y-2 text-sm text-gray-700 dark:text-gray-300 list-disc pl-5" id="oauth-permissions">
-          <% @pre_auth.scopes.each do |scope| %>
-            <li><%= t scope, scope: [:doorkeeper, :scopes] %></li>
-          <% end %>
-        </ul>
-      </div>
+      <%= form_tag oauth_authorization_path, method: :post, id: 'oauth-consent-form', class: 'space-y-5' do %>
+        <%= hidden_fields.call %>
+
+        <fieldset>
+          <legend class="text-sm font-medium text-gray-900 dark:text-white">What can it do?</legend>
+          <div class="mt-2 space-y-2" id="oauth-permissions">
+            <label class="flex items-start">
+              <%= radio_button_tag :access, 'view', true, class: 'mt-1 h-4 w-4 text-notebook-blue focus:ring-notebook-blue' %>
+              <span class="ml-2 text-sm text-gray-700 dark:text-gray-300">
+                <span class="font-medium">View only</span>
+                <span class="block text-gray-500 dark:text-gray-400"><%= t 'read', scope: [:doorkeeper, :scopes] %></span>
+              </span>
+            </label>
+            <% if @pre_auth.scopes.include?('write') %>
+              <label class="flex items-start">
+                <%= radio_button_tag :access, 'edit', false, class: 'mt-1 h-4 w-4 text-notebook-blue focus:ring-notebook-blue' %>
+                <span class="ml-2 text-sm text-gray-700 dark:text-gray-300">
+                  <span class="font-medium">View and edit</span>
+                  <span class="block text-gray-500 dark:text-gray-400"><%= t 'write', scope: [:doorkeeper, :scopes] %>. It can't delete anything.</span>
+                </span>
+              </label>
+            <% end %>
+          </div>
+        </fieldset>
+
+        <%= render 'api_tokens/universe_choices', universes: @consent_universes, scope: UniverseScope.everything %>
+      <% end %>
 
       <p class="text-sm text-gray-600 dark:text-gray-400">
         After you approve, you'll be sent to <strong class="font-mono" id="oauth-redirect-host"><%= redirect_uri&.host || @pre_auth.redirect_uri %></strong>.
@@ -57,10 +77,7 @@
         <%= hidden_fields.call %>
         <%= submit_tag 'Cancel', class: 'px-4 py-2 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md shadow-sm text-sm font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-600' %>
       <% end %>
-      <%= form_tag oauth_authorization_path, method: :post do %>
-        <%= hidden_fields.call %>
-        <%= submit_tag "Connect #{client.name}", class: 'px-4 py-2 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-notebook-blue hover:bg-blue-700' %>
-      <% end %>
+      <%= submit_tag "Connect #{client.name}", form: 'oauth-consent-form', class: 'px-4 py-2 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-notebook-blue hover:bg-blue-700' %>
     </div>
   </div>
 </div>

@@ -41,8 +41,18 @@
           <% else %>
             <ul class="mt-4 divide-y divide-gray-200 dark:divide-gray-700 border border-gray-200 dark:border-gray-700 rounded-md" id="connected-apps">
               <% @connected_apps.each do |application| %>
-                <li class="flex items-center justify-between p-4">
-                  <p class="text-sm font-medium text-gray-900 dark:text-white truncate"><%= application.name %></p>
+                <% token = Array(@app_tokens[application.id]).first %>
+                <li class="flex items-start justify-between p-4">
+                  <div class="min-w-0">
+                    <p class="text-sm font-medium text-gray-900 dark:text-white truncate"><%= application.name %></p>
+                    <% if token %>
+                      <p class="text-xs text-gray-500 dark:text-gray-400">
+                        <%= token.scopes.to_a.map(&:to_s).include?('write') ? 'View and edit' : 'View only' %>
+                        · <%= UniverseScope.parse(token.universe_scope).describe %>
+                      </p>
+                    <% end %>
+                    <%= render 'api_tokens/activity', activities: @activity_by_app[application.id] %>
+                  </div>
                   <%= button_to 'Disconnect', disconnect_app_api_tokens_path(id: application.id), method: :delete,
                         data: { confirm: "Disconnect #{application.name}? It will lose access to your notebook." },
                         class: 'ml-4 px-3 py-1 text-sm font-medium rounded-md text-red-700 dark:text-red-300 border border-red-300 dark:border-red-700 hover:bg-red-50 dark:hover:bg-red-900' %>
@@ -55,7 +65,7 @@
         <div>
           <h2 class="text-lg font-medium text-gray-900 dark:text-white">Create a token</h2>
           <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
-            Anyone with a token can see everything in your notebook, including private pages, so keep it secret.
+            Anyone with a token can see the universes you choose below, including private pages, so keep it secret.
             Send it in an <code class="text-xs bg-gray-100 dark:bg-gray-700 px-1 rounded">Authorization: Bearer &lt;token&gt;</code> header.
           </p>
 
@@ -71,14 +81,22 @@
               <%= f.text_field :name, id: 'api_key_name', required: true, maxlength: 100, placeholder: 'e.g. Claude Code on my laptop',
                     class: 'mt-1 block w-full rounded-md border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white shadow-sm focus:border-notebook-blue focus:ring-notebook-blue sm:text-sm' %>
             </div>
-            <div class="flex items-start">
-              <%= hidden_field_tag 'api_key[write_access]', '0', id: nil %>
-              <%= check_box_tag 'api_key[write_access]', '1', @api_key.allows?(:write), id: 'api_key_write_access', class: 'mt-1 h-4 w-4 rounded border-gray-300 text-notebook-blue focus:ring-notebook-blue' %>
-              <%= label_tag 'api_key_write_access', class: 'ml-2 text-sm text-gray-700 dark:text-gray-300' do %>
-                <span class="font-medium">Allow changes</span>
-                <span class="block text-gray-500 dark:text-gray-400">Without this, the token can only read your pages.</span>
-              <% end %>
-            </div>
+            <fieldset>
+              <legend class="text-sm font-medium text-gray-700 dark:text-gray-300">Access</legend>
+              <div class="mt-2 space-y-2" id="api-key-access">
+                <label class="flex items-start text-sm text-gray-700 dark:text-gray-300">
+                  <%= radio_button_tag 'api_key[access]', 'view', !@api_key.allows?(:write), id: 'api_key_access_view', class: 'mt-1 h-4 w-4 border-gray-300 text-notebook-blue focus:ring-notebook-blue' %>
+                  <span class="ml-2"><span class="font-medium">View only</span>
+                    <span class="block text-gray-500 dark:text-gray-400">Can read pages and documents but not change them.</span></span>
+                </label>
+                <label class="flex items-start text-sm text-gray-700 dark:text-gray-300">
+                  <%= radio_button_tag 'api_key[access]', 'edit', @api_key.allows?(:write), id: 'api_key_access_edit', class: 'mt-1 h-4 w-4 border-gray-300 text-notebook-blue focus:ring-notebook-blue' %>
+                  <span class="ml-2"><span class="font-medium">View and edit</span>
+                    <span class="block text-gray-500 dark:text-gray-400">Can also create and edit pages and documents. Deleting is only possible on the website.</span></span>
+                </label>
+              </div>
+            </fieldset>
+            <%= render 'api_tokens/universe_choices', universes: @universes, scope: UniverseScope.everything %>
             <%= f.submit 'Create token', class: 'inline-flex justify-center py-2 px-4 border border-transparent shadow-sm text-sm font-medium rounded-md text-white bg-notebook-blue hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-notebook-blue' %>
           <% end %>
         </div>
@@ -95,10 +113,12 @@
                     <p class="text-sm font-medium text-gray-900 dark:text-white truncate"><%= api_key.name %></p>
                     <p class="text-xs text-gray-500 dark:text-gray-400">
                       <span class="font-mono"><%= ApiKey::TOKEN_PREFIX %>…<%= api_key.token_hint %></span>
-                      · <%= api_key.allows?(:write) ? 'Read and write' : 'Read only' %>
+                      · <%= api_key.allows?(:write) ? 'View and edit' : 'View only' %>
+                      · <%= api_key.universe_scope_object.describe %>
                       · Created <%= time_ago_in_words(api_key.created_at) %> ago
                       · <%= api_key.last_used_at ? "Last used #{time_ago_in_words(api_key.last_used_at)} ago" : 'Never used' %>
                     </p>
+                    <%= render 'api_tokens/activity', activities: @activity_by_token[api_key.id] %>
                   </div>
                   <%= button_to 'Revoke', api_token_path(api_key), method: :delete,
                         data: { confirm: "Revoke \"#{api_key.name}\"? Anything using it will stop working." },

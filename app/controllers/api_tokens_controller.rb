@@ -51,17 +51,31 @@ class ApiTokensController < ApplicationController
   end
 
   def api_key_params
-    permitted = params.require(:api_key).permit(:name, :write_access)
+    permitted = params.require(:api_key).permit(:name, :access, :write_access)
+    write     = permitted[:access] == 'edit' || permitted[:write_access] == '1'
 
     {
-      name:   permitted[:name],
-      scopes: permitted[:write_access] == '1' ? 'read write' : 'read'
+      name:           permitted[:name],
+      scopes:         write ? 'read write' : 'read',
+      universe_scope: UniverseScope.from_form(
+        user:               current_user,
+        mode:               params[:universe_mode] || 'all',
+        universe_ids:       params[:universe_ids],
+        include_unassigned: params.fetch(:include_unassigned, '1')
+      ).to_s
     }
   end
 
   def load_tokens
     @api_keys       = current_user.api_keys.active.order(created_at: :desc)
     @connected_apps = connected_apps.order(:name).to_a
+    @universes      = ApiPagePresenter.readable_scope(Universe, ApiCredential.session(current_user)).order(:name).to_a
+
+    recent = current_user.api_activities.order(created_at: :desc).limit(500).to_a
+    @activity_by_app   = recent.select(&:oauth_application_id).group_by(&:oauth_application_id).transform_values { |a| a.first(10) }
+    @activity_by_token = recent.select(&:api_key_id).group_by(&:api_key_id).transform_values { |a| a.first(10) }
+    @app_tokens        = Doorkeeper::AccessToken.where(resource_owner_id: current_user.id, revoked_at: nil)
+                                                .order(created_at: :desc).group_by(&:application_id)
   end
 
   def set_page_metadata

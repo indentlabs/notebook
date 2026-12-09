@@ -10,7 +10,8 @@ module NotebookMcp
     )
     annotations(**READ_ONLY)
 
-    def self.run(user, type:)
+    def self.run(credential, type:)
+      user = credential.user
       klass      = content_class!(type)
       categories = klass.attribute_categories(user).to_a
       fields     = AttributeField.where(attribute_category_id: categories.map(&:id), hidden: [false, nil])

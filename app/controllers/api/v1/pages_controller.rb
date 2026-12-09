@@ -9,8 +9,9 @@ module Api
     #   GET    /api/v1/pages/:content_type/:id      ?include_blank_fields=true
     #   POST   /api/v1/pages/:content_type          { name, universe_id, fields: { "Label" => value } }
     #   PATCH  /api/v1/pages/:content_type/:id      { name, fields: { "Label" => value } }
-    #   DELETE /api/v1/pages/:content_type/:id
+    #   DELETE /api/v1/pages/:content_type/:id   (signed-in session only: tokens can't delete)
     #
+    # Tokens only see and change pages in the universes they were given (see UniverseScope).
     # Field values are strings, except link fields (a list of page codes like "Location-4")
     # and tag fields (a list of tags).
     class PagesController < ApiController
@@ -30,7 +31,8 @@ module Api
           username:      @current_api_user.username,
           premium:       @current_api_user.on_premium_plan?,
           content_types: content_type_summaries,
-          token_scopes:  @credential&.scopes || ApiKey::SCOPES
+          token_scopes:  @credential.scopes,
+          universes:     @credential.universe_scope.describe
         }
       end
 
@@ -81,9 +83,11 @@ module Api
           user:          @current_api_user,
           name:          params[:name],
           universe_id:   params[:universe_id],
-          fields:        fields_param
+          fields:        fields_param,
+          scope:         @credential.universe_scope
         )
         @updates_used_this_request += 1
+        ApiActivity.record!(@credential, :create_page, content)
 
         render json: page_json(content), status: :created
       end
@@ -91,17 +95,19 @@ module Api
       def update
         raise PageWriter::Forbidden, "You don't have permission to edit that." unless @page.updatable_by?(@current_api_user)
 
-        writer = PageWriter.new(@page, user: @current_api_user)
+        writer = PageWriter.new(@page, user: @current_api_user, scope: @credential.universe_scope)
         values = fields_param
         values[writer.name_field.id] = params[:name] if params[:name].present? && writer.name_field
         values[writer.universe_field.id] = params[:universe_id] if params.key?(:universe_id) && writer.universe_field
         writer.write!(values)
         @updates_used_this_request += values.size
+        ApiActivity.record!(@credential, :update_page, @page)
 
         render json: page_json(@page.reload)
       end
 
       def destroy
+        raise PageWriter::Forbidden, 'Pages can only be deleted on the website.' unless @credential.session?
         raise PageWriter::Forbidden, "Only the page's owner can delete it." unless @current_api_user.can_delete?(@page)
 
         @page.destroy
@@ -119,11 +125,11 @@ module Api
 
       def set_page
         @page = @content_class.find_by(id: params[:id].to_i)
-        render_api_error(:not_found, 'not_found', 'Page not found') unless @page&.readable_by?(@current_api_user)
+        render_api_error(:not_found, 'not_found', 'Page not found') unless @page&.readable_by?(@current_api_user) && @credential.covers?(@page)
       end
 
       def readable_scope
-        ApiPagePresenter.readable_scope(@content_class, @current_api_user)
+        ApiPagePresenter.readable_scope(@content_class, @credential)
       end
 
       def fields_param
@@ -138,7 +144,7 @@ module Api
       end
 
       def page_json(content)
-        ApiPagePresenter.full(content, include_blank_fields: params[:include_blank_fields].to_s == 'true')
+        ApiPagePresenter.full(content, @credential, include_blank_fields: params[:include_blank_fields].to_s == 'true')
       end
 
       def content_type_summaries

@@ -14,8 +14,9 @@ module NotebookMcp
     )
     annotations(**READ_ONLY)
 
-    def self.run(user, universe_id: nil, query: nil, page: 1)
-      scope = ApiPagePresenter.readable_documents(user).where(archived_at: nil)
+    def self.run(credential, universe_id: nil, query: nil, page: 1)
+      user = credential.user
+      scope = ApiPagePresenter.readable_documents(credential).where(archived_at: nil)
       scope = scope.where(universe_id: universe_id.to_i) if universe_id.present?
       scope = scope.where('LOWER(title) LIKE ?', "%#{ActiveRecord::Base.sanitize_sql_like(query.to_s.downcase)}%") if query.present?
 

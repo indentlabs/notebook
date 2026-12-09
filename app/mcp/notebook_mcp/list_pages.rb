@@ -16,9 +16,10 @@ module NotebookMcp
 
     PER_PAGE = 50
 
-    def self.run(user, type:, universe_id: nil, query: nil, page: 1)
+    def self.run(credential, type:, universe_id: nil, query: nil, page: 1)
+      user = credential.user
       klass = content_class!(type)
-      scope = ApiPagePresenter.readable_scope(klass, user)
+      scope = ApiPagePresenter.readable_scope(klass, credential)
       scope = scope.where(universe_id: universe_id.to_i) if universe_id.present? && klass != Universe
       scope = scope.where('LOWER(name) LIKE ?', "%#{ActiveRecord::Base.sanitize_sql_like(query.to_s.downcase)}%") if query.present?
 

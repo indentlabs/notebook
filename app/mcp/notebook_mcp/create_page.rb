@@ -20,15 +20,18 @@ module NotebookMcp
     )
     annotations(**WRITE, title: 'Create page')
 
-    def self.run(user, type:, name:, universe_id: nil, fields: {})
+    def self.run(credential, type:, name:, universe_id: nil, fields: {})
+      user = credential.user
       page = PageWriter.create!(
         content_class: content_class!(type),
         user:          user,
         name:          name,
-        universe_id:   usable_universe_id!(user, universe_id),
-        fields:        fields || {}
+        universe_id:   universe_id.presence && usable_universe_id!(credential, universe_id),
+        fields:        fields || {},
+        scope:         credential.universe_scope
       )
-      ApiPagePresenter.full(page)
+      record!(credential, :create_page, page)
+      ApiPagePresenter.full(page, credential)
     end
   end
 end

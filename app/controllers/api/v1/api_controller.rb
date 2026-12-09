@@ -25,13 +25,14 @@ module Api
           return render_api_error(:unauthorized, 'invalid_token', 'The access token is invalid or has been revoked.') unless @current_api_user
         else
           @current_api_user = current_user
-
           return render_api_error(:unauthorized, 'unauthenticated', 'Send a personal access token as `Authorization: Bearer <token>`.') unless @current_api_user
+
+          @credential = ApiCredential.session(current_user)
         end
       end
 
       def require_write_scope!
-        return if @credential.nil? # signed-in session
+        return if @credential.nil? || @credential.session?
 
         render_api_error(:forbidden, 'insufficient_scope', 'This token is read-only. Create a token with write access to make changes.') unless @credential.allows?('write')
       end
@@ -70,7 +71,7 @@ module Api
       # Content page list endpoints
       Rails.application.config.content_types[:all].each do |content_type|
         define_method(content_type.name.downcase.pluralize) do
-          pages = @current_api_user.send(content_type.name.downcase.pluralize)
+          pages = @credential.apply_scope(@current_api_user.send(content_type.name.downcase.pluralize))
 
           render json: pages.map { |page|
             {
@@ -95,7 +96,7 @@ module Api
         define_method(content_type.name.downcase) do
           page = content_type.find_by(id: params[:id].to_i)
 
-          if page && page.readable_by?(@current_api_user || User.new)
+          if page && page.readable_by?(@current_api_user || User.new) && @credential.covers?(page)
             render json: ApiContentSerializer.new(page, include_blank_fields: params.fetch(:include_blank_fields, false)).data
           else
             render_api_error(:not_found, 'not_found', 'Page not found')
@@ -105,7 +106,7 @@ module Api
 
       def timeline
         timeline = Timeline.find_by(id: params[:id].to_i)
-        return render_api_error(:not_found, 'not_found', 'Page not found') unless timeline&.readable_by?(@current_api_user)
+        return render_api_error(:not_found, 'not_found', 'Page not found') unless timeline&.readable_by?(@current_api_user) && @credential.covers?(timeline)
 
         events = timeline.timeline_events
 

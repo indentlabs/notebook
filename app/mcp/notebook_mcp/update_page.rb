@@ -16,18 +16,20 @@ module NotebookMcp
     )
     annotations(**WRITE, idempotent_hint: true, title: 'Update page')
 
-    def self.run(user, type:, id:, name: nil, universe_id: nil, fields: {})
-      page = readable_page!(user, type, id)
+    def self.run(credential, type:, id:, name: nil, universe_id: nil, fields: {})
+      user = credential.user
+      page = readable_page!(credential, type, id)
       raise UserError, "You can view #{page.name} but not edit it." unless page.updatable_by?(user)
 
-      writer = PageWriter.new(page, user: user)
+      writer = PageWriter.new(page, user: user, scope: credential.universe_scope)
       values = (fields || {}).to_h.transform_keys(&:to_s)
       values[writer.name_field.id] = name if name.present? && writer.name_field
       values[writer.universe_field.id] = universe_id if !universe_id.nil? && writer.universe_field
       raise UserError, 'Nothing to change: pass name, universe_id or fields.' if values.empty?
 
       writer.write!(values)
-      ApiPagePresenter.full(page.reload)
+      record!(credential, :update_page, page)
+      ApiPagePresenter.full(page.reload, credential)
     end
   end
 end

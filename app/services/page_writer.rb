@@ -7,7 +7,7 @@ class PageWriter
   class Forbidden < Error; end
   class InvalidField < Error; end
 
-  attr_reader :page, :user
+  attr_reader :page, :user, :scope
 
   def self.content_class(type_name)
     name = type_name.to_s.singularize.camelize
@@ -15,7 +15,15 @@ class PageWriter
   end
 
   # Creates a page owned by `user`. `fields` is a hash of field label (or id) => value.
-  def self.create!(content_class:, user:, name: nil, universe_id: nil, fields: {})
+  # `scope` (a UniverseScope) limits which universes an API client may put pages in or link to.
+  def self.create!(content_class:, user:, name: nil, universe_id: nil, fields: {}, scope: UniverseScope.everything)
+    if content_class == Universe
+      raise Forbidden, "This connection is limited to some universes, so it can't create new ones." unless scope.all_universes?
+    elsif !scope.covers?(universe_id.presence)
+      raise Forbidden, universe_id.present? ? "This connection can't use universe #{universe_id}." :
+                                              "This connection can only create pages inside its universes. Pass a universe_id."
+    end
+
     unless user.can_create?(content_class) ||
            PermissionService.user_has_active_promotion_for_this_content_type(user: user, content_type: content_class.name)
       raise Forbidden, "Creating #{content_class.name.downcase.pluralize} requires an active Premium subscription."
@@ -29,7 +37,7 @@ class PageWriter
       page.save!
       user.user_content_type_activators.find_or_create_by(content_type: content_class.name)
 
-      writer = new(page, user: user)
+      writer = new(page, user: user, scope: scope)
       fields_to_write = fields.to_h.dup
       fields_to_write[writer.name_field.id] = page.name if writer.name_field && name.present?
       fields_to_write[writer.universe_field.id] = page.universe_id if writer.universe_field && page.try(:universe_id)
@@ -39,9 +47,10 @@ class PageWriter
     page.reload
   end
 
-  def initialize(page, user:)
-    @page = page
-    @user = user
+  def initialize(page, user:, scope: UniverseScope.everything)
+    @page  = page
+    @user  = user
+    @scope = scope
   end
 
   # Visible fields on this page's template, which belongs to the page's owner.
@@ -157,6 +166,7 @@ class PageWriter
     unless page.user_id == user.id && page.try(:can_move_to_universe?, new_universe_id)
       raise Forbidden, "Only the page's owner can move it, and only into one of their universes."
     end
+    raise Forbidden, "This connection can't move pages there." unless scope.covers?(new_universe_id)
 
     attribute_value = save_value!(field, new_universe_id)
     page.update!(universe_id: attribute_value.value)
@@ -170,7 +180,7 @@ class PageWriter
       page_type, page_id = code.split('-', 2)
       linked_class = self.class.content_class(page_type) || ([Timeline, Document].detect { |k| k.name == page_type })
       linked_page  = linked_class&.find_by(id: page_id.to_i)
-      raise InvalidField, "Can't link to #{code}: no such page you can see." unless linked_page&.readable_by?(user)
+      raise InvalidField, "Can't link to #{code}: no such page you can see." unless linked_page&.readable_by?(user) && scope.covers_record?(linked_page)
     end
 
     attribute_value = save_value!(field, codes.to_json)

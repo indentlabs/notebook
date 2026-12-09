@@ -15,8 +15,10 @@ module NotebookMcp
     )
     annotations(**READ_ONLY)
 
-    def self.run(user, id:, offset: 0)
-      document = readable_document!(user, id)
+    def self.run(credential, id:, offset: 0)
+      user = credential.user
+      document = readable_document!(credential, id)
+      record!(credential, :get_document, document) if offset.to_i.zero?
       text     = ApiPagePresenter.document_text(document)
       offset   = offset.to_i.clamp(0, text.length)
       part     = text[offset, MAX_CHARS]

@@ -7,7 +7,7 @@ module NotebookMcp
   ].freeze
 
   WRITE_TOOLS = %w[
-    CreatePage UpdatePage DeletePage CreateDocument UpdateDocument
+    CreatePage UpdatePage CreateDocument UpdateDocument
   ].freeze
 
   INSTRUCTIONS = <<~TEXT.freeze
@@ -19,6 +19,8 @@ module NotebookMcp
       get_page_schema before creating or editing a page type you haven't seen, and set fields by label.
     - Link fields hold page codes like "Location-12"; tag fields hold a list of tags.
     - Only change what the user asked you to change. Pages and documents are the user's creative work.
+    - This connection may be limited to some universes, or to viewing only (see whoami). Pages can't be
+      deleted through this connection; the user can delete them on the website.
   TEXT
 
   module_function
@@ -36,7 +38,7 @@ module NotebookMcp
       website_url:    'https://www.notebook.ai',
       instructions:   INSTRUCTIONS,
       tools:          tools_for(credential),
-      server_context: { user_id: credential.user.id }
+      server_context: { credential: credential }
     )
   end
 end

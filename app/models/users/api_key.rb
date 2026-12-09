@@ -10,6 +10,7 @@ class ApiKey < ApplicationRecord
 
   belongs_to :user
   has_many :api_requests
+  has_many :api_activities, dependent: :delete_all
 
   scope :active, -> { where(revoked_at: nil).where.not(token_digest: nil) }
 
@@ -43,6 +44,10 @@ class ApiKey < ApplicationRecord
 
   def allows?(scope)
     scope_list.include?(scope.to_s)
+  end
+
+  def universe_scope_object
+    UniverseScope.parse(universe_scope)
   end
 
   def revoked?

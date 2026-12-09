@@ -37,14 +37,17 @@ class McpOauthTest < ActionDispatch::IntegrationTest
   end
 
   # Signs in, approves on the consent screen, and returns the authorization code
-  def approve(client_id, challenge, redirect_uri: CLAUDE_CALLBACK)
+  def approve(client_id, challenge, redirect_uri: CLAUDE_CALLBACK, access: 'edit', choices: {})
     sign_in @user
     get '/oauth/authorize', params: authorize_params(client_id, challenge, redirect_uri: redirect_uri)
     assert_response :success
-    assert_select '#oauth-permissions li', 2
+    assert_select '#oauth-permissions input[name=access]', 2
+    assert_select '#oauth-permissions input[name=access][value=view][checked]'
     @consent_html = response.body
 
-    post '/oauth/authorize', params: authorize_params(client_id, challenge, redirect_uri: redirect_uri).except(:resource)
+    form = authorize_params(client_id, challenge, redirect_uri: redirect_uri).except(:resource)
+    form = form.merge(requested_scope: form[:scope], access: access).merge(choices)
+    post '/oauth/authorize', params: form
     location = URI.parse(response.location)
     assert_equal URI.parse(redirect_uri).host, location.host
     query = Rack::Utils.parse_query(location.query)
@@ -218,5 +221,42 @@ class McpOauthTest < ActionDispatch::IntegrationTest
     get '/api/v1/me', headers: { 'Authorization' => "Bearer #{tokens['access_token']}" }
     assert_response :success
     assert_equal @user.id, JSON.parse(response.body)['id']
+  end
+
+  test "view only is the default, and the chosen universes carry through to refreshed tokens" do
+    eldoria   = Universe.create!(user: @user, name: 'Eldoria', privacy: 'private')
+    elsewhere = Universe.create!(user: @user, name: 'Elsewhere', privacy: 'private')
+    outside   = Character.create!(user: @user, name: 'Outside', universe: elsewhere)
+    client    = register
+    verifier, challenge = pkce_pair
+
+    code = approve(client['client_id'], challenge, access: 'view',
+                   choices: { universe_mode: 'some', universe_ids: [eldoria.id.to_s], include_unassigned: '0' })
+    assert_includes @consent_html, 'Eldoria'
+    tokens = exchange(client['client_id'], code, verifier)
+    assert_equal 'read', tokens['scope']
+
+    mcp_tools(tokens['access_token'])
+    refute_includes response.body, 'create_page'
+
+    post '/oauth/token', params: { grant_type: 'refresh_token', refresh_token: tokens['refresh_token'], client_id: client['client_id'] }
+    refreshed = JSON.parse(response.body)
+    assert_equal eldoria.id.to_s, Doorkeeper::AccessToken.by_token(refreshed['access_token']).universe_scope
+
+    get "/api/v1/pages/characters/#{outside.id}", headers: { 'Authorization' => "Bearer #{refreshed['access_token']}" }
+    assert_response :not_found
+  end
+
+  test "a client that only asked to read can't be given edit access" do
+    client = register
+    verifier, challenge = pkce_pair
+    sign_in @user
+    params = authorize_params(client['client_id'], challenge).merge(scope: 'read').except(:resource)
+    get '/oauth/authorize', params: params
+    assert_select '#oauth-permissions input[name=access]', 1
+
+    post '/oauth/authorize', params: params.merge(requested_scope: 'read', access: 'edit')
+    code = Rack::Utils.parse_query(URI.parse(response.location).query).fetch('code')
+    assert_equal 'read', exchange(client['client_id'], code, verifier)['scope']
   end
 end

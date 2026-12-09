@@ -130,4 +130,33 @@ class McpServerTest < ActionDispatch::IntegrationTest
     assert result['isError']
     assert_equal '<p>Hi</p>', theirs.reload.body
   end
+
+  test "a universe-limited token can't reach other universes" do
+    elsewhere = Universe.create!(user: @user, name: 'Elsewhere', privacy: 'private')
+    outside   = Character.create!(user: @user, name: 'Outside', universe: elsewhere)
+    token     = @user.api_keys.create!(name: 'Eldoria only', scopes: 'read write', universe_scope: @universe.id.to_s).plaintext_token
+
+    universes = tool_json('list_universes', token: token)
+    assert_equal [@universe.id], universes['universes'].map { |u| u['id'] }
+
+    assert call_tool('get_page', token: token, type: 'Character', id: outside.id)['isError']
+    assert call_tool('create_page', token: token, type: 'Character', name: 'Stray', universe_id: elsewhere.id)['isError']
+    assert call_tool('create_page', token: token, type: 'Character', name: 'Loose')['isError']
+    refute call_tool('create_page', token: token, type: 'Character', name: 'Welcome', universe_id: @universe.id)['isError']
+  end
+
+  test "there is no delete tool" do
+    names = rpc('tools/list')['result']['tools'].map { |t| t['name'] }
+    refute names.any? { |n| n.start_with?('delete') }
+  end
+
+  test "tool calls are logged in the activity log" do
+    api_key = @user.api_keys.find_by(name: 'Claude')
+
+    tool_json('create_page', type: 'Character', name: 'Mira Voss', universe_id: @universe.id)
+
+    activity = api_key.api_activities.last
+    assert_equal 'create_page', activity.action
+    assert_equal 'Mira Voss', activity.subject_name
+  end
 end

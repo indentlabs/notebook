@@ -39,6 +39,10 @@ Doorkeeper.configure do
   optional_scopes :write
   enforce_configured_scopes
 
+  # Which universes the user allowed on the consent screen (see UniverseScope). Copied from the
+  # grant to every access token and refreshed token.
+  custom_access_token_attributes [:universe_scope]
+
   # Native clients like Claude Code redirect to http://localhost or 127.0.0.1 on any port (RFC 8252)
   force_ssl_in_redirect_uri { |uri| !OauthClientRegistration::LOOPBACK_HOSTS.include?(uri.host) }
   allow_blank_redirect_uri false
