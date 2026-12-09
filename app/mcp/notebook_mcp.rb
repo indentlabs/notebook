@@ -23,20 +23,20 @@ module NotebookMcp
 
   module_function
 
-  def tools_for(api_key)
-    names = READ_TOOLS + (api_key.allows?(:write) ? WRITE_TOOLS : [])
+  def tools_for(credential)
+    names = READ_TOOLS + (credential.allows?(:write) ? WRITE_TOOLS : [])
     names.map { |name| const_get(name) }
   end
 
-  def server(user:, api_key:)
+  def server(credential)
     MCP::Server.new(
       name:           'notebook-ai',
       title:          'Notebook.ai',
       version:        '1.0.0',
       website_url:    'https://www.notebook.ai',
       instructions:   INSTRUCTIONS,
-      tools:          tools_for(api_key),
-      server_context: { user_id: user.id, api_key_id: api_key.id }
+      tools:          tools_for(credential),
+      server_context: { user_id: credential.user.id }
     )
   end
 end

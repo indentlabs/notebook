@@ -1,14 +1,16 @@
 # Serves the Notebook.ai MCP server (NotebookMcp) over Streamable HTTP at /mcp, so AI assistants
 # like Claude and ChatGPT can read and edit the signed-in user's pages and documents.
 #
-# Each request is self-contained (stateless mode) and authenticated with a personal access
-# token from Settings > API tokens, sent as `Authorization: Bearer nbk_...`.
+# Each request is self-contained (stateless mode) and carries a bearer token: either an OAuth
+# access token from a connected app (Claude, ChatGPT; see config/initializers/doorkeeper.rb), or a
+# personal access token from Settings > API tokens. Without one, the 401 points clients at
+# /.well-known/oauth-protected-resource so they can start the OAuth sign-in.
 class McpController < ActionController::API
   before_action :authenticate_token!
   after_action  :log_api_request
 
   def handle
-    server    = NotebookMcp.server(user: @api_key.user, api_key: @api_key)
+    server    = NotebookMcp.server(@credential)
     transport = MCP::Server::Transports::StreamableHTTPTransport.new(
       server,
       stateless:                  true,
@@ -42,20 +44,22 @@ class McpController < ActionController::API
   private
 
   def authenticate_token!
-    token    = request.authorization.to_s[/\ABearer\s+(\S+)\z/i, 1]
-    @api_key = ApiKey.authenticate(token) if token
+    token       = request.authorization.to_s[/\ABearer\s+(\S+)\z/i, 1]
+    @credential = ApiCredential.authenticate(token) if token
+    return if @credential
 
-    return if @api_key
+    challenge = %(Bearer realm="Notebook.ai", resource_metadata="#{OauthMetadataController.protected_resource_metadata_url(request)}", scope="read write")
+    challenge += ', error="invalid_token"' if token
+    response.headers['WWW-Authenticate'] = challenge
 
-    response.headers['WWW-Authenticate'] = 'Bearer realm="Notebook.ai", error="invalid_token"'
     render json: {
-      error: 'Connect with a Notebook.ai API token: create one under Settings > API tokens and send it as `Authorization: Bearer <token>`.'
+      error: 'Sign in to Notebook.ai to connect, or send a token from Settings > API tokens as `Authorization: Bearer <token>`.'
     }, status: :unauthorized
   end
 
   def log_api_request
-    return unless @api_key
+    return unless @credential&.api_key
 
-    ApiRequest.create!(api_key: @api_key, result: response.status < 400 ? :success : :error, ip_address: request.remote_ip)
+    ApiRequest.create!(api_key: @credential.api_key, result: response.status < 400 ? :success : :error, ip_address: request.remote_ip)
   end
 end

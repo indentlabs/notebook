@@ -43,6 +43,10 @@ class Rack::Attack
 
   throttle('api/token', limit: 600, period: API_TOKEN_PERIOD) { |req| api_token_key(req) }
 
+  # OAuth client registration and token requests, per visitor
+  throttle('api/oauth_register', limit: 20, period: 1.hour) { |req| visitor_ip(req) if req.post? && req.path == '/oauth/register' }
+  throttle('api/oauth_token', limit: 60, period: API_TOKEN_PERIOD) { |req| visitor_ip(req) if req.post? && req.path == '/oauth/token' }
+
   self.throttled_responder = lambda do |req|
     if req.env['rack.attack.matched'].to_s.start_with?('api/')
       body = { error: 'Too many requests. Slow down and try again shortly.', code: 'rate_limited' }.to_json

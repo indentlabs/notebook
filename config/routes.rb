@@ -1,5 +1,13 @@
 # rubocop:disable LineLength
 Rails.application.routes.draw do
+  # OAuth sign-in for MCP clients (Claude, ChatGPT, ...): see config/initializers/doorkeeper.rb
+  use_doorkeeper do
+    controllers authorizations: 'oauth/authorizations', tokens: 'oauth/tokens'
+    skip_controllers :applications, :authorized_applications
+  end
+  post '/oauth/register', to: 'oauth/registrations#create', as: :oauth_registration
+  get  '/.well-known/oauth-protected-resource(/*resource_path)', to: 'oauth_metadata#protected_resource', as: :oauth_protected_resource_metadata, format: false
+  get  '/.well-known/oauth-authorization-server(/*issuer_path)',  to: 'oauth_metadata#authorization_server', as: :oauth_authorization_server_metadata, format: false
   # Add password route for devise registrations
   devise_scope :user do
     get 'users/password', to: 'registrations#password', as: 'user_password_edit'
@@ -96,7 +104,9 @@ Rails.application.routes.draw do
   resources :share_comments
 
   get 'customization/content_types'
-  resources :api_tokens, only: [:index, :create, :destroy], path: 'settings/api-tokens'
+  resources :api_tokens, only: [:index, :create, :destroy], path: 'settings/api-tokens' do
+    delete 'apps/:id', on: :collection, action: :disconnect_app, as: :disconnect_app
+  end
   post 'customization/toggle_content_type'
 
   # User-centric stuff

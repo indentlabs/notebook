@@ -31,6 +31,28 @@
         <% end %>
 
         <div>
+          <h2 class="text-lg font-medium text-gray-900 dark:text-white">Connected apps</h2>
+          <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+            AI assistants like Claude and ChatGPT connect by asking you to sign in and approve them. Add Notebook.ai to
+            them with the address <code class="text-xs bg-gray-100 dark:bg-gray-700 px-1 rounded"><%= OauthMetadataController.mcp_url(request) %></code>.
+          </p>
+          <% if @connected_apps.empty? %>
+            <p class="mt-2 text-sm text-gray-500 dark:text-gray-400">No apps are connected.</p>
+          <% else %>
+            <ul class="mt-4 divide-y divide-gray-200 dark:divide-gray-700 border border-gray-200 dark:border-gray-700 rounded-md" id="connected-apps">
+              <% @connected_apps.each do |application| %>
+                <li class="flex items-center justify-between p-4">
+                  <p class="text-sm font-medium text-gray-900 dark:text-white truncate"><%= application.name %></p>
+                  <%= button_to 'Disconnect', disconnect_app_api_tokens_path(id: application.id), method: :delete,
+                        data: { confirm: "Disconnect #{application.name}? It will lose access to your notebook." },
+                        class: 'ml-4 px-3 py-1 text-sm font-medium rounded-md text-red-700 dark:text-red-300 border border-red-300 dark:border-red-700 hover:bg-red-50 dark:hover:bg-red-900' %>
+                </li>
+              <% end %>
+            </ul>
+          <% end %>
+        </div>
+
+        <div>
           <h2 class="text-lg font-medium text-gray-900 dark:text-white">Create a token</h2>
           <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
             Anyone with a token can see everything in your notebook, including private pages, so keep it secret.

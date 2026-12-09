@@ -18,8 +18,9 @@ module Api
       # Tokens are never read from query params, where they'd end up in logs.
       def authenticate_api_user!
         if bearer_token_present?
-          @api_key          = ApiKey.authenticate(bearer_token)
-          @current_api_user = @api_key&.user
+          @credential       = ApiCredential.authenticate(bearer_token)
+          @api_key          = @credential&.api_key
+          @current_api_user = @credential&.user
 
           return render_api_error(:unauthorized, 'invalid_token', 'The access token is invalid or has been revoked.') unless @current_api_user
         else
@@ -30,9 +31,9 @@ module Api
       end
 
       def require_write_scope!
-        return if @api_key.nil? # signed-in session
+        return if @credential.nil? # signed-in session
 
-        render_api_error(:forbidden, 'insufficient_scope', 'This token is read-only. Create a token with write access to make changes.') unless @api_key.allows?('write')
+        render_api_error(:forbidden, 'insufficient_scope', 'This token is read-only. Create a token with write access to make changes.') unless @credential.allows?('write')
       end
 
       def bearer_token

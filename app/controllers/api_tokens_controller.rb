@@ -32,7 +32,23 @@ class ApiTokensController < ApplicationController
     redirect_to api_tokens_path, notice: "Revoked \"#{api_key.name}\". Anything using it will stop working right away."
   end
 
+  # Disconnects an app connected through OAuth (e.g. Claude or ChatGPT) by revoking its tokens.
+  def disconnect_app
+    application = connected_apps.find(params[:id])
+    Doorkeeper::AccessToken.revoke_all_for(application.id, current_user)
+    Doorkeeper::AccessGrant.where(application_id: application.id, resource_owner_id: current_user.id, revoked_at: nil)
+                           .update_all(revoked_at: Time.current)
+
+    redirect_to api_tokens_path, notice: "Disconnected #{application.name}."
+  end
+
   private
+
+  def connected_apps
+    Doorkeeper::Application.where(
+      id: Doorkeeper::AccessToken.where(resource_owner_id: current_user.id, revoked_at: nil).select(:application_id)
+    )
+  end
 
   def api_key_params
     permitted = params.require(:api_key).permit(:name, :write_access)
@@ -44,7 +60,8 @@ class ApiTokensController < ApplicationController
   end
 
   def load_tokens
-    @api_keys = current_user.api_keys.active.order(created_at: :desc)
+    @api_keys       = current_user.api_keys.active.order(created_at: :desc)
+    @connected_apps = connected_apps.order(:name).to_a
   end
 
   def set_page_metadata

@@ -30,7 +30,7 @@ module Api
           username:      @current_api_user.username,
           premium:       @current_api_user.on_premium_plan?,
           content_types: content_type_summaries,
-          token_scopes:  @api_key&.scope_list || ApiKey::SCOPES
+          token_scopes:  @credential&.scopes || ApiKey::SCOPES
         }
       end
 
