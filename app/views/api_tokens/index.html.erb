@@ -45,8 +45,8 @@
 
           <%= form_with model: @api_key, url: api_tokens_path, local: true, class: 'mt-4 space-y-4 max-w-lg' do |f| %>
             <div>
-              <%= f.label :name, 'Name', class: 'block text-sm font-medium text-gray-700 dark:text-gray-300' %>
-              <%= f.text_field :name, required: true, maxlength: 100, placeholder: 'e.g. Claude Code on my laptop',
+              <%= f.label :name, 'Name', for: 'api_key_name', class: 'block text-sm font-medium text-gray-700 dark:text-gray-300' %>
+              <%= f.text_field :name, id: 'api_key_name', required: true, maxlength: 100, placeholder: 'e.g. Claude Code on my laptop',
                     class: 'mt-1 block w-full rounded-md border-gray-300 dark:border-gray-600 dark:bg-gray-700 dark:text-white shadow-sm focus:border-notebook-blue focus:ring-notebook-blue sm:text-sm' %>
             </div>
             <div class="flex items-start">
