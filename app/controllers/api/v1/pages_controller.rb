@@ -1,0 +1,166 @@
+module Api
+  module V1
+    # Read and write worldbuilding pages (characters, locations, universes, ...).
+    #
+    #   GET    /api/v1/me
+    #   GET    /api/v1/content_types
+    #   GET    /api/v1/schema/:content_type
+    #   GET    /api/v1/pages/:content_type          ?universe_id=&q=&page=&per_page=
+    #   GET    /api/v1/pages/:content_type/:id      ?include_blank_fields=true
+    #   POST   /api/v1/pages/:content_type          { name, universe_id, fields: { "Label" => value } }
+    #   PATCH  /api/v1/pages/:content_type/:id      { name, fields: { "Label" => value } }
+    #   DELETE /api/v1/pages/:content_type/:id
+    #
+    # Field values are strings, except link fields (a list of page codes like "Location-4")
+    # and tag fields (a list of tags).
+    class PagesController < ApiController
+      MAX_PER_PAGE = 100
+
+      before_action :set_content_class, except: [:me, :content_types]
+      before_action :set_page, only: [:show, :update, :destroy]
+
+      rescue_from PageWriter::Forbidden,    with: ->(e) { render_api_error(:forbidden, 'forbidden', e.message) }
+      rescue_from PageWriter::InvalidField, with: ->(e) { render_api_error(:unprocessable_entity, 'invalid_field', e.message) }
+      rescue_from ActiveRecord::RecordInvalid, with: ->(e) { render_api_error(:unprocessable_entity, 'invalid', e.record.errors.full_messages.to_sentence) }
+
+      def me
+        render json: {
+          id:            @current_api_user.id,
+          name:          @current_api_user.display_name,
+          username:      @current_api_user.username,
+          premium:       @current_api_user.on_premium_plan?,
+          content_types: content_type_summaries,
+          token_scopes:  @api_key&.scope_list || ApiKey::SCOPES
+        }
+      end
+
+      def content_types
+        render json: { data: content_type_summaries }
+      end
+
+      def schema
+        categories = @content_class.attribute_categories(@current_api_user).to_a
+        fields     = AttributeField.where(attribute_category_id: categories.map(&:id), hidden: [false, nil]).order(:position, :id).group_by(&:attribute_category_id)
+
+        render json: {
+          type: @content_class.name,
+          categories: categories.map { |category|
+            {
+              id:     category.id,
+              label:  category.label,
+              fields: Array(fields[category.id]).map { |field| { id: field.id, label: field.label, type: field.field_type } }
+            }
+          }
+        }
+      end
+
+      def index
+        scope = readable_scope
+        scope = scope.where(universe_id: params[:universe_id].to_i) if params[:universe_id].present? && @content_class != Universe
+        scope = scope.where('LOWER(name) LIKE ?', "%#{ActiveRecord::Base.sanitize_sql_like(params[:q].to_s.downcase)}%") if params[:q].present?
+
+        per_page = params.fetch(:per_page, 50).to_i.clamp(1, MAX_PER_PAGE)
+        page     = [params.fetch(:page, 1).to_i, 1].max
+        total    = scope.count
+        pages    = scope.order(updated_at: :desc, id: :desc).offset((page - 1) * per_page).limit(per_page)
+        pages    = pages.includes(:universe) if @content_class != Universe
+
+        render json: {
+          data: pages.map { |content| summary_for(content) },
+          meta: { page: page, per_page: per_page, total: total }
+        }
+      end
+
+      def show
+        render json: page_json(@page)
+      end
+
+      def create
+        content = PageWriter.create!(
+          content_class: @content_class,
+          user:          @current_api_user,
+          name:          params[:name],
+          universe_id:   params[:universe_id],
+          fields:        fields_param
+        )
+        @updates_used_this_request += 1
+
+        render json: page_json(content), status: :created
+      end
+
+      def update
+        raise PageWriter::Forbidden, "You don't have permission to edit that." unless @page.updatable_by?(@current_api_user)
+
+        writer = PageWriter.new(@page, user: @current_api_user)
+        values = fields_param
+        values[writer.name_field.id] = params[:name] if params[:name].present? && writer.name_field
+        values[writer.universe_field.id] = params[:universe_id] if params.key?(:universe_id) && writer.universe_field
+        writer.write!(values)
+        @updates_used_this_request += values.size
+
+        render json: page_json(@page.reload)
+      end
+
+      def destroy
+        raise PageWriter::Forbidden, "Only the page's owner can delete it." unless @current_api_user.can_delete?(@page)
+
+        @page.destroy
+        @updates_used_this_request += 1
+
+        render json: { deleted: true, id: @page.id, type: @content_class.name }
+      end
+
+      private
+
+      def set_content_class
+        @content_class = PageWriter.content_class(params[:content_type])
+        render_api_error(:not_found, 'unknown_content_type', "Unknown content type \"#{params[:content_type]}\". See /api/v1/content_types.") unless @content_class
+      end
+
+      def set_page
+        @page = @content_class.find_by(id: params[:id].to_i)
+        render_api_error(:not_found, 'not_found', 'Page not found') unless @page&.readable_by?(@current_api_user)
+      end
+
+      # The user's own pages plus pages in universes they contribute to.
+      def readable_scope
+        universe_ids = @current_api_user.contributable_universe_ids
+        own          = @content_class.where(user_id: @current_api_user.id)
+        return own.or(@content_class.where(id: universe_ids)) if @content_class == Universe
+
+        own.or(@content_class.where(universe_id: universe_ids))
+      end
+
+      def fields_param
+        raw = params[:fields]
+        return {} if raw.blank?
+
+        raw.respond_to?(:to_unsafe_h) ? raw.to_unsafe_h : raw.to_h
+      end
+
+      def summary_for(content)
+        universe = content.is_a?(Universe) ? nil : content.try(:universe)
+        {
+          id:          content.id,
+          type:        content.class.name,
+          name:        content.name,
+          description: content.try(:description),
+          universe:    universe && { id: universe.id, name: universe.name },
+          updated_at:  content.updated_at
+        }
+      end
+
+      def page_json(content)
+        ApiContentSerializer.new(content, include_blank_fields: params[:include_blank_fields].to_s == 'true')
+                            .data
+                            .merge(id: content.id, type: content.class.name)
+      end
+
+      def content_type_summaries
+        Rails.application.config.content_types[:all].map do |klass|
+          { type: klass.name, can_create: @current_api_user.can_create?(klass) }
+        end
+      end
+    end
+  end
+end

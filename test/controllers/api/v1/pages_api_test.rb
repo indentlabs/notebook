@@ -1,0 +1,166 @@
+require 'test_helper'
+
+class Api::V1::PagesApiTest < ActionDispatch::IntegrationTest
+  setup do
+    @user     = users(:one)
+    @other    = users(:two)
+    @writer   = @user.api_keys.create!(name: 'Writer', scopes: 'read write').plaintext_token
+    @reader   = @user.api_keys.create!(name: 'Reader').plaintext_token
+    @universe = Universe.create!(user: @user, name: 'Eldoria', privacy: 'private')
+  end
+
+  def headers(token = @writer)
+    { 'Authorization' => "Bearer #{token}", 'Accept' => 'application/json' }
+  end
+
+  def json
+    JSON.parse(response.body)
+  end
+
+  def field_value(body, label)
+    body['categories'].flat_map { |c| c['fields'] }.detect { |f| f['label'] == label }&.fetch('value')
+  end
+
+  test "me describes the token's user" do
+    get '/api/v1/me', headers: headers
+
+    assert_response :success
+    assert_equal @user.id, json['id']
+    assert_equal %w[read write], json['token_scopes']
+    assert json['content_types'].any? { |t| t['type'] == 'Character' && t['can_create'] }
+  end
+
+  test "schema lists the user's fields for a type" do
+    get '/api/v1/schema/characters', headers: headers
+
+    assert_response :success
+    labels = json['categories'].flat_map { |c| c['fields'] }.map { |f| f['label'] }
+    assert_includes labels, 'Name'
+  end
+
+  test "unknown content types are a 404" do
+    get '/api/v1/pages/dragons', headers: headers
+
+    assert_response :not_found
+    assert_equal 'unknown_content_type', json['code']
+  end
+
+  test "creating a page with field values" do
+    post '/api/v1/pages/character', headers: headers, as: :json,
+         params: { name: 'Mira Voss', universe_id: @universe.id, fields: { 'Role' => 'Smuggler', 'Tags' => %w[crew pilot] } }
+
+    assert_response :created
+    character = Character.find(json['id'])
+    assert_equal 'Mira Voss', character.name
+    assert_equal @universe.id, character.universe_id
+    assert_equal @user, character.user
+    assert_equal 'Smuggler', field_value(json, 'Role')
+    assert_equal 'Mira Voss', field_value(json, 'Name')
+    assert_equal %w[crew pilot], character.page_tags.pluck(:tag).sort
+  end
+
+  test "listing pages filters by universe and name, with paging" do
+    Character.create!(user: @user, name: 'Mira Voss', universe: @universe)
+    Character.create!(user: @user, name: 'Tobin Ash', universe: @universe)
+
+    get "/api/v1/pages/characters?universe_id=#{@universe.id}&q=mira", headers: headers
+
+    assert_response :success
+    assert_equal ['Mira Voss'], json['data'].map { |p| p['name'] }
+    assert_equal 1, json['meta']['total']
+    assert_equal({ 'id' => @universe.id, 'name' => 'Eldoria' }, json['data'].first['universe'])
+  end
+
+  test "listing doesn't include other people's pages" do
+    get '/api/v1/pages/characters?per_page=100', headers: headers
+
+    refute_includes json['data'].map { |p| p['id'] }, characters(:two).id
+  end
+
+  test "updating fields by label, and linking pages" do
+    character = Character.create!(user: @user, name: 'Mira Voss')
+    location  = Location.create!(user: @user, name: 'Port Kessel')
+
+    patch "/api/v1/pages/characters/#{character.id}", headers: headers, as: :json,
+          params: { name: 'Mira Voss-Kessel', fields: { 'role' => 'Captain' } }
+    assert_response :success
+    assert_equal 'Mira Voss-Kessel', character.reload.name
+    assert_equal 'Captain', field_value(json, 'Role')
+
+    link_field = PageWriter.new(character, user: @user).fields.detect { |f| f.field_type == 'link' }
+    patch "/api/v1/pages/characters/#{character.id}", headers: headers, as: :json,
+          params: { fields: { link_field.label => ["Location-#{location.id}"] } }
+    assert_response :success
+    assert character.outgoing_page_references.where(referenced_page_type: 'Location', referenced_page_id: location.id).exists?
+  end
+
+  test "an unknown field name is a 422 and saves nothing" do
+    character = Character.create!(user: @user, name: 'Mira Voss')
+
+    patch "/api/v1/pages/characters/#{character.id}", headers: headers, as: :json,
+          params: { fields: { 'Role' => 'Captain', 'Favourite colour' => 'Blue' } }
+
+    assert_response :unprocessable_entity
+    assert_equal 'invalid_field', json['code']
+    assert_nil Attribute.find_by(entity: character, value: 'Captain')
+  end
+
+  test "can't link to a page you can't see" do
+    character = Character.create!(user: @user, name: 'Mira Voss')
+    secret    = Location.create!(user: @other, name: 'Hidden base', privacy: 'private')
+    link_field = PageWriter.new(character, user: @user).fields.detect { |f| f.field_type == 'link' }
+
+    patch "/api/v1/pages/characters/#{character.id}", headers: headers, as: :json,
+          params: { fields: { link_field.label => ["Location-#{secret.id}"] } }
+
+    assert_response :unprocessable_entity
+  end
+
+  test "can't read, edit or delete someone else's private page" do
+    secret = Character.create!(user: @other, name: 'Secret', privacy: 'private')
+
+    get "/api/v1/pages/characters/#{secret.id}", headers: headers
+    assert_response :not_found
+
+    patch "/api/v1/pages/characters/#{secret.id}", headers: headers, as: :json, params: { name: 'Mine now' }
+    assert_response :not_found
+
+    delete "/api/v1/pages/characters/#{secret.id}", headers: headers
+    assert_response :not_found
+    assert_equal 'Secret', secret.reload.name
+  end
+
+  test "can read but not edit someone else's public page" do
+    get "/api/v1/pages/characters/#{characters(:two).id}", headers: headers
+    assert_response :success
+
+    patch "/api/v1/pages/characters/#{characters(:two).id}", headers: headers, as: :json, params: { name: 'Mine now' }
+    assert_response :forbidden
+  end
+
+  test "deleting a page" do
+    character = Character.create!(user: @user, name: 'Mira Voss')
+
+    delete "/api/v1/pages/characters/#{character.id}", headers: headers
+
+    assert_response :success
+    assert_nil Character.find_by(id: character.id)
+  end
+
+  test "a read-only token can't create pages" do
+    assert_no_difference -> { Character.count } do
+      post '/api/v1/pages/characters', headers: headers(@reader), as: :json, params: { name: 'Nope' }
+    end
+    assert_response :forbidden
+  end
+
+  test "can't move a page into someone else's universe" do
+    theirs    = Universe.create!(user: @other, name: 'Theirs', privacy: 'private')
+    character = Character.create!(user: @user, name: 'Mira Voss')
+
+    patch "/api/v1/pages/characters/#{character.id}", headers: headers, as: :json, params: { universe_id: theirs.id }
+
+    assert_response :forbidden
+    assert_nil character.reload.universe_id
+  end
+end

@@ -697,98 +697,46 @@ class ContentController < ApplicationController
 
   # Content update for link-type fields
   def link_field_update
-    @attribute_field = AttributeField.find_by(id: params[:field_id].to_i)
     linked_pages = if params.key?(:attribute_field)
       params.require(:attribute_field).fetch('linked_pages', [])
     else
       []
     end
-    attribute_value = save_attribute_value!(linked_pages)
-
-    # Make sure we create references from the entity to the linked pages
-    referencing_page = @entity
-
-    # TODO: move this into a link mention update job
-    valid_reference_ids = []
-    referenced_page_codes = JSON.parse(attribute_value.value)
-
-    # Preload existing references to avoid N+1 queries in the loop
-    existing_references = referencing_page.outgoing_page_references
-      .where(attribute_field_id: @attribute_field.id, reference_type: 'linked')
-      .index_by { |ref| "#{ref.referenced_page_type}-#{ref.referenced_page_id}" }
-
-    referenced_page_codes.each do |page_code|
-      page_type, page_id = page_code.split('-')
-
-      reference = existing_references[page_code] || referencing_page.outgoing_page_references.build(
-        referenced_page_type: page_type,
-        referenced_page_id: page_id,
-        attribute_field_id: @attribute_field.id,
-        reference_type: 'linked'
-      )
-      reference.cached_relation_title = @attribute_field.label
-      reference.save!
-
-      valid_reference_ids << reference.id
-    end
-
-    # Delete all other references still attached to this field, but not present in this request
-    referencing_page.outgoing_page_references
-      .where(attribute_field_id: @attribute_field.id)
-      .where.not(id: valid_reference_ids)
-      .delete_all
+    write_field_from_params!(linked_pages)
   end
 
   # Content update for name fields
   def name_field_update
-    @attribute_field = AttributeField.find_by(id: params[:field_id].to_i)
-    attribute_value = save_attribute_value!(field_params.fetch('value', ''))
-
-    # We also need to update the cached `name` field on the content page itself
-    @entity.update(name: field_params.fetch('value', ''))
+    attribute_value = write_field_from_params!(field_params.fetch('value', ''))
+    return if performed?
 
     render json: attribute_value.to_json, status: 200
   end
 
   # Content update for text_area fields
   def text_field_update
-    text = field_params.fetch('value', '')
-    @attribute_field = AttributeField.find_by(id: params[:field_id].to_i)
-    attribute_value = save_attribute_value!(text)
-
-    begin
-      UpdateTextAttributeReferencesJob.perform_later(attribute_value.id)
-    rescue RedisClient::CannotConnectError, Redis::CannotConnectError => e
-      Rails.logger.error "[Mentions] Redis unavailable - mention jobs not enqueued for Attribute##{attribute_value.id}: #{e.message}"
-    end
+    attribute_value = write_field_from_params!(field_params.fetch('value', ''))
+    return if performed?
 
     respond_to do |format|
-      format.html { redirect_back(fallback_location: root_path, notice: "#{attribute_value.entity.name}'s #{@attribute_field.label.downcase} updated!") }
+      format.html { redirect_back(fallback_location: root_path, notice: "#{attribute_value.entity.name}'s #{attribute_value.attribute_field.label.downcase} updated!") }
       format.json { render json: attribute_value.to_json, status: 200 }
     end
   end
 
   def tags_field_update
-    @attribute_field = AttributeField.find_by(id: params[:field_id].to_i)
-    attribute_value = save_attribute_value!(field_params.fetch('value', ''))
-
-    # Create the actual page_tag models too
-    @content = @entity
-    @content.update_tags(field_params.fetch('value', ''))
+    attribute_value = write_field_from_params!(field_params.fetch('value', ''))
+    return if performed?
 
     respond_to do |format|
-      format.html { redirect_back(fallback_location: root_path, notice: "#{attribute_value.entity.name}'s #{@attribute_field.label.downcase} updated!") }
+      format.html { redirect_back(fallback_location: root_path, notice: "#{attribute_value.entity.name}'s #{attribute_value.attribute_field.label.downcase} updated!") }
       format.json { render json: attribute_value.to_json, status: 200 }
     end
   end
 
   def universe_field_update
-    @attribute_field = AttributeField.find_by(id: params[:field_id].to_i)
-    new_universe_id = field_params.fetch('value', nil).to_i
-    new_universe_id = nil if new_universe_id == 0
-    attribute_value = save_attribute_value!(new_universe_id)
-
-    @entity.update!(universe_id: attribute_value.value)
+    attribute_value = write_field_from_params!(field_params.fetch('value', nil))
+    return if performed?
 
     render json: attribute_value.to_json, status: 200
   end
@@ -814,29 +762,16 @@ class ContentController < ApplicationController
     end
   end
 
-  # Finds or creates the Attribute for @attribute_field on the current entity and saves `value` to it.
-  # Concurrent autosaves on a field with no value yet can both miss the existing-row lookup and try to
-  # create it. The loser fails either the uniqueness validation or, if both passed validation at once,
-  # the unique index on live attributes; either way we retry once and update the winner's row.
-  def save_attribute_value!(value)
-    retried = false
-    begin
-      attribute_value = @attribute_field.attribute_values.find_or_initialize_by(
-        entity_params.merge(attribute_field_id: @attribute_field.id)
-      )
-      attribute_value.user_id ||= current_user.id
-      attribute_value.value = value
-      attribute_value.save!
-      attribute_value
-    rescue ActiveRecord::RecordInvalid => e
-      raise if retried || !attribute_value.new_record? || !e.record.errors.of_kind?(:attribute_field_id, :taken)
-      retried = true
-      retry
-    rescue ActiveRecord::RecordNotUnique
-      raise if retried || !attribute_value.new_record?
-      retried = true
-      retry
-    end
+  # Saves the field named in the URL on the page named in the params, through the same
+  # PageWriter the API uses. Renders an error and returns nil if the field isn't on the page.
+  def write_field_from_params!(value)
+    PageWriter.new(@entity, user: current_user).write_field!(params[:field_id], value)
+  rescue PageWriter::InvalidField => e
+    render json: { error: e.message }, status: :unprocessable_entity
+    nil
+  rescue PageWriter::Forbidden
+    deny_field_update
+    nil
   end
 
   def group_events_by_date(events)

@@ -37,16 +37,9 @@ class ContentControllerFieldUpdateRaceTest < ActionDispatch::IntegrationTest
     end
     @field.define_singleton_method(:attribute_values) { racing_values }
 
-    AttributeField.stub(:find_by, @field) do
-      patch text_field_update_path(@field.id),
-            params: {
-              entity: { entity_id: @character.id, entity_type: 'Character' },
-              field:  { name: @field.id.to_s, value: 'Son of Mikhail' }
-            },
-            headers: { 'Accept' => 'application/json' }
-    end
+    # Field autosaves (and the API) save values through PageWriter#save_value!
+    PageWriter.new(@character, user: @user).save_value!(@field, 'Son of Mikhail')
 
-    assert_response :success
     assert_equal 2, lookups
     values = Attribute.where(attribute_field_id: @field.id, entity: @character)
     assert_equal 1, values.count
@@ -68,16 +61,9 @@ class ContentControllerFieldUpdateRaceTest < ActionDispatch::IntegrationTest
     end
     @field.define_singleton_method(:attribute_values) { racing_values }
 
-    AttributeField.stub(:find_by, @field) do
-      patch text_field_update_path(@field.id),
-            params: {
-              entity: { entity_id: @character.id, entity_type: 'Character' },
-              field:  { name: @field.id.to_s, value: 'Son of Mikhail' }
-            },
-            headers: { 'Accept' => 'application/json' }
-    end
+    # Field autosaves (and the API) save values through PageWriter#save_value!
+    PageWriter.new(@character, user: @user).save_value!(@field, 'Son of Mikhail')
 
-    assert_response :success
     assert_equal 2, lookups
     values = Attribute.where(attribute_field_id: @field.id, entity: @character)
     assert_equal 1, values.count

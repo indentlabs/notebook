@@ -291,6 +291,7 @@ class RouteSmokeTest < ActionDispatch::IntegrationTest
     when 'attribute_fields', 'api/v1/attribute_fields'         then d.field.id
     when 'api/v1/attributes'
       smoke_route.action == 'category_edit' ? d.category.id : d.field.id
+    when 'api/v1/pages'                  then d.page('Character').id
     when 'api/v1/api'
       action == 'timeline' ? d.timeline.id : d.page(action.classify)&.id
     end

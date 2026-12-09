@@ -553,6 +553,16 @@ Rails.application.routes.draw do
       # Page name lookup
       get '/page_name', to: 'page_names#show'
 
+      # Reading and writing pages with a personal access token (see Api::V1::PagesController)
+      get    '/me',                         to: 'pages#me'
+      get    '/content_types',              to: 'pages#content_types'
+      get    '/schema/:content_type',       to: 'pages#schema'
+      get    '/pages/:content_type',        to: 'pages#index'
+      post   '/pages/:content_type',        to: 'pages#create'
+      get    '/pages/:content_type/:id',    to: 'pages#show'
+      patch  '/pages/:content_type/:id',    to: 'pages#update'
+      delete '/pages/:content_type/:id',    to: 'pages#destroy'
+
       # Content index path
       Rails.application.config.content_types[:all].each do |content_type|
         get "#{content_type.name.downcase.pluralize}", to: "api##{content_type.name.downcase.pluralize}"
