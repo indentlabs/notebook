@@ -59,6 +59,38 @@ Pages that reach for Stripe or other outside HTTP (blocked by WebMock), or for
 Redis (not running in CI), aren't counted as failures; they need their own
 tests with stubs.
 
+## Updating gems and JS packages
+
+Dependency updates rarely crash a page; more often they quietly change what
+users see. Two checks cover that:
+
+- **`test/lint/html_output_snapshot_test.rb`** runs a corpus of user content
+  (markdown, raw HTML, XSS attempts, entities, malformed tags) through
+  `sanitize`, `strip_tags`, `ContentFormatterService`, the forum pipeline and
+  Nokogiri, and compares the output with
+  `test/fixtures/files/html_output_snapshot.yml`. An update to nokogiri,
+  loofah, rails-html-sanitizer, sanitize or redcarpet that changes output
+  fails CI with a was/now diff. If the change is fine, regenerate with
+  `UPDATE_HTML_SNAPSHOT=1 bin/rails test test/lint/html_output_snapshot_test.rb`
+  and commit the snapshot with the lockfile, so the PR shows what changed.
+- **Before/after page snapshots.** The route smoke test saves every page it
+  serves when `SMOKE_SNAPSHOT_DIR` is set:
+
+      # On master's lockfile, twice (the second run finds pages with random content)
+      SMOKE_SNAPSHOT_DIR=tmp/smoke/before  bin/rails test test/smoke/route_smoke_test.rb
+      SMOKE_SNAPSHOT_DIR=tmp/smoke/before2 bin/rails test test/smoke/route_smoke_test.rb
+      # On the updated lockfile
+      SMOKE_SNAPSHOT_DIR=tmp/smoke/after   bin/rails test test/smoke/route_smoke_test.rb
+
+      ruby script/compare_smoke_snapshots.rb tmp/smoke/before tmp/smoke/after tmp/smoke/before2
+
+  It lists every page whose status, redirect or HTML changed, with a diff.
+  The generators and the dashboard's random "Create" button differ on every
+  run, so expect a handful of those.
+
+Batch patch-level security updates together; give each major-version update
+its own PR so a regression points at one gem.
+
 ## Branch protection (set once, in GitHub)
 
 CI only helps if a red build can't be merged. In **Settings → Branches → Add
