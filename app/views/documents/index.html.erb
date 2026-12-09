@@ -394,11 +394,11 @@
             <!-- Compact Filters Dropdown (shown when very tight on space) -->
             <div class="relative lg:hidden" x-data="{ open: false }" @click.away="open = false">
               <button @click="open = !open"
-                      class="inline-flex items-center px-2.5 py-1.5 border border-gray-300 dark:border-gray-600 text-sm font-medium rounded-lg bg-white dark:bg-gray-700 hover:bg-gray-50 dark:hover:bg-gray-600 <%= (params[:tag].present? || params[:favorite_only].present? || params[:statuses].present?) ? 'text-blue-700 dark:text-blue-400 border-blue-300 dark:border-blue-500 bg-blue-50 dark:bg-blue-900' : 'text-gray-700 dark:text-gray-300' %>">
+                      class="inline-flex items-center px-2.5 py-1.5 border border-gray-300 dark:border-gray-600 text-sm font-medium rounded-lg bg-white dark:bg-gray-700 hover:bg-gray-50 dark:hover:bg-gray-600 <%= (selected_tag_slugs.any? || params[:favorite_only].present? || params[:statuses].present?) ? 'text-blue-700 dark:text-blue-400 border-blue-300 dark:border-blue-500 bg-blue-50 dark:bg-blue-900' : 'text-gray-700 dark:text-gray-300' %>">
                 <i class="material-icons text-sm">filter_list</i>
                 <span class="ml-1.5">Filters</span>
                 <% active_filters = 0 %>
-                <% active_filters += 1 if params[:tag].present? %>
+                <% active_filters += 1 if selected_tag_slugs.any? %>
                 <% active_filters += 1 if params[:favorite_only].present? %>
                 <% active_filters += 1 if params[:statuses].present? %>
                 <% if active_filters > 0 %>
@@ -415,11 +415,11 @@
                 <div class="px-3 py-2 border-b border-gray-100 dark:border-gray-700">
                   <div class="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1">Tag</div>
                   <select onchange="window.location.href = this.value" class="w-full text-sm border-gray-300 dark:border-gray-600 rounded-md bg-white dark:bg-gray-700 text-gray-900 dark:text-white">
-                    <option value="<%= documents_path(params.permit(:favorite_only, statuses: [])) %>" <%= !params[:tag].present? ? 'selected' : '' %>>
+                    <option value="<%= documents_path(params.permit(:favorite_only, statuses: [])) %>" <%= selected_tag_slugs.none? ? 'selected' : '' %>>
                       All Tags
                     </option>
                     <% @page_tags.each do |page_tag| %>
-                      <option value="<%= documents_path(params.permit(:favorite_only, statuses: []).merge(tag: page_tag.slug)) %>" <%= params[:tag] == page_tag.slug ? 'selected' : '' %>>
+                      <option value="<%= documents_path(params.permit(:favorite_only, statuses: []).merge(tag_filter_params([page_tag.slug]))) %>" <%= selected_tag_slugs.include?(page_tag.slug) ? 'selected' : '' %>>
                         <%= page_tag.tag %>
                       </option>
                     <% end %>
@@ -434,7 +434,7 @@
                         current_statuses = Array(params[:statuses])
                         is_selected = current_statuses.include?(value)
                         new_statuses = is_selected ? current_statuses - [value] : current_statuses + [value]
-                        new_params = params.permit(:favorite_only, :tag).to_h
+                        new_params = params.permit(:favorite_only).to_h.merge(tag_filter_params)
                         new_params[:statuses] = new_statuses if new_statuses.any?
                       %>
                       <%= link_to documents_path(new_params),
@@ -448,13 +448,13 @@
                 <!-- Favorites Toggle in Dropdown -->
                 <div class="px-3 py-2">
                   <% if params[:favorite_only].present? %>
-                    <%= link_to documents_path(params.permit(:tag, statuses: [])),
+                    <%= link_to documents_path(params.permit(statuses: []).merge(tag_filter_params)),
                                 class: "block w-full text-center px-3 py-2 bg-yellow-50 dark:bg-yellow-900 text-yellow-700 dark:text-yellow-400 rounded-md hover:bg-yellow-100 dark:hover:bg-yellow-800 text-sm font-medium" do %>
                       <i class="material-icons text-sm align-middle">star</i>
                       <span class="ml-1">Showing Favorites</span>
                     <% end %>
                   <% else %>
-                    <%= link_to documents_path(params.permit(:tag, statuses: []).merge(favorite_only: true)),
+                    <%= link_to documents_path(params.permit(statuses: []).merge(tag_filter_params).merge(favorite_only: true)),
                                 class: "block w-full text-center px-3 py-2 bg-gray-50 dark:bg-gray-700 hover:bg-gray-100 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-300 rounded-md text-sm font-medium" do %>
                       <i class="material-icons text-sm align-middle">star_outline</i>
                       <span class="ml-1">Show Favorites</span>
@@ -469,12 +469,12 @@
               <!-- Tag Filter Dropdown -->
               <div class="relative" x-data="{ open: false }" @click.away="open = false">
                 <button @click="open = !open"
-                        class="inline-flex items-center px-2.5 py-1.5 border border-gray-300 dark:border-gray-600 text-xs font-medium rounded-lg bg-white dark:bg-gray-700 hover:bg-gray-50 dark:hover:bg-gray-600 <%= params[:tag].present? ? 'text-blue-700 dark:text-blue-400 border-blue-300 dark:border-blue-500 bg-blue-50 dark:bg-blue-900' : 'text-gray-700 dark:text-gray-300' %>"
+                        class="inline-flex items-center px-2.5 py-1.5 border border-gray-300 dark:border-gray-600 text-xs font-medium rounded-lg bg-white dark:bg-gray-700 hover:bg-gray-50 dark:hover:bg-gray-600 <%= selected_tag_slugs.any? ? 'text-blue-700 dark:text-blue-400 border-blue-300 dark:border-blue-500 bg-blue-50 dark:bg-blue-900' : 'text-gray-700 dark:text-gray-300' %>"
                         title="Filter by tag">
                   <i class="material-icons text-sm">label</i>
                   <span class="hidden xl:inline ml-1 max-w-[120px] truncate">
-                    <% if params[:tag].present? %>
-                      <%= @page_tags.find { |t| t.slug == params[:tag] }&.tag || 'Tag' %>
+                    <% if selected_tag_slugs.any? %>
+                      <%= @filtered_page_tags.first&.tag || 'Tag' %>
                     <% else %>
                       All Tags
                     <% end %>
@@ -488,8 +488,8 @@
                      class="absolute right-0 mt-2 w-56 rounded-lg shadow-lg py-1 bg-white dark:bg-gray-800 ring-1 ring-black ring-opacity-5 z-10 max-h-64 overflow-y-auto"
                      style="display: none;">
                   <%= link_to documents_path(params.permit(:favorite_only, statuses: [])),
-                              class: "block px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 #{!params[:tag].present? ? 'font-medium bg-gray-50 dark:bg-gray-700' : ''}" do %>
-                    <% if !params[:tag].present? %>
+                              class: "block px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 #{selected_tag_slugs.none? ? 'font-medium bg-gray-50 dark:bg-gray-700' : ''}" do %>
+                    <% if selected_tag_slugs.none? %>
                       <i class="material-icons text-xs mr-1 align-middle">check</i>
                     <% end %>
                     All Tags
@@ -497,9 +497,9 @@
                   <% if @page_tags.any? %>
                     <div class="border-t border-gray-100"></div>
                     <% @page_tags.each do |page_tag| %>
-                      <%= link_to documents_path(params.permit(:favorite_only, statuses: []).merge(tag: page_tag.slug)),
-                                  class: "block px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 #{params[:tag] == page_tag.slug ? 'font-medium bg-gray-50 dark:bg-gray-700' : ''}" do %>
-                        <% if params[:tag] == page_tag.slug %>
+                      <%= link_to documents_path(params.permit(:favorite_only, statuses: []).merge(tag_filter_params([page_tag.slug]))),
+                                  class: "block px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 #{selected_tag_slugs.include?(page_tag.slug) ? 'font-medium bg-gray-50 dark:bg-gray-700' : ''}" do %>
+                        <% if selected_tag_slugs.include?(page_tag.slug) %>
                           <i class="material-icons text-xs mr-1 align-middle">check</i>
                         <% end %>
                         <%= page_tag.tag %>
@@ -534,7 +534,7 @@
                      x-transition:enter-end="opacity-100 transform scale-100"
                      class="absolute right-0 mt-2 w-56 rounded-lg shadow-lg py-1 bg-white dark:bg-gray-800 ring-1 ring-black ring-opacity-5 z-10 max-h-64 overflow-y-auto"
                      style="display: none;">
-                  <%= link_to documents_path(params.permit(:favorite_only, :tag)),
+                  <%= link_to documents_path(params.permit(:favorite_only).merge(tag_filter_params)),
                               class: "block px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 #{!params[:statuses].present? ? 'font-medium bg-gray-50 dark:bg-gray-700' : ''}" do %>
                     <% if !params[:statuses].present? %>
                       <i class="material-icons text-xs mr-1 align-middle">check</i>
@@ -547,7 +547,7 @@
                       current_statuses = Array(params[:statuses])
                       is_selected = current_statuses.include?(value)
                       new_statuses = is_selected ? current_statuses - [value] : current_statuses + [value]
-                      new_params = params.permit(:favorite_only, :tag).to_h
+                      new_params = params.permit(:favorite_only).to_h.merge(tag_filter_params)
                       new_params[:statuses] = new_statuses if new_statuses.any?
                     %>
                     <%= link_to documents_path(new_params),
@@ -561,14 +561,14 @@
 
               <!-- Favorite Toggle -->
               <% if params[:favorite_only].present? %>
-                <%= link_to documents_path(params.permit(:tag, statuses: [])),
+                <%= link_to documents_path(params.permit(statuses: []).merge(tag_filter_params)),
                             class: "inline-flex items-center px-2.5 py-1.5 border border-yellow-300 dark:border-yellow-600 text-xs font-medium rounded-lg text-yellow-700 dark:text-yellow-400 bg-yellow-50 dark:bg-yellow-900 hover:bg-yellow-100 dark:hover:bg-yellow-800",
                             title: "Showing favorites only. Click to show all." do %>
                   <i class="material-icons text-sm">star</i>
                   <span class="hidden 2xl:inline ml-1">Favorites</span>
                 <% end %>
               <% else %>
-                <%= link_to documents_path(params.permit(:tag, statuses: []).merge(favorite_only: true)),
+                <%= link_to documents_path(params.permit(statuses: []).merge(tag_filter_params).merge(favorite_only: true)),
                             class: "inline-flex items-center px-2.5 py-1.5 border border-gray-300 dark:border-gray-600 text-xs font-medium rounded-lg text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-700 hover:bg-gray-50 dark:hover:bg-gray-600",
                             title: "Show favorites only" do %>
                   <i class="material-icons text-sm">star_outline</i>

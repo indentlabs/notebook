@@ -10,7 +10,9 @@ Fixes #
 <!-- One bullet per thing a user would notice, written the way it'd read in the
      release notes: plain language, no file or class names. These get lifted
      straight into the GitHub release, which is our changelog.
-     Write "None (internal only)" for refactors, dependency bumps, and infra work. -->
+     Start a bullet with "**Bug fix:**" to list it under Bug fixes.
+     Write "None (internal only)" for refactors, dependency bumps, and infra work.
+     A check fails until this is filled in. See docs/releases.md. -->
 
  -
 
