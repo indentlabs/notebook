@@ -206,7 +206,7 @@ async function checkPullRequest({ github, context, core }) {
   else core.setFailed(result.message);
 }
 
-async function updateDraft({ github, context, core, since, dryRun = false }) {
+async function updateDraft({ github, context, core, dryRun = false }) {
   const { owner, repo } = context.repo;
 
   const releases = await github.paginate(github.rest.repos.listReleases, { owner, repo, per_page: 100 });
@@ -216,10 +216,8 @@ async function updateDraft({ github, context, core, since, dryRun = false }) {
   const last = published[0];
   const draft = releases.find((r) => r.draft && (r.body || '').includes(MARKER));
 
-  // Only PRs merged after the latest published release, and never before
-  // `since`, so the first draft doesn't reach back years.
-  let from = new Date(since);
-  if (last && new Date(last.published_at) > from) from = new Date(last.published_at);
+  // Everything merged since the latest published release.
+  const from = new Date(last ? last.published_at : 0);
 
   const prs = [];
   for await (const page of github.paginate.iterator(github.rest.pulls.list, {

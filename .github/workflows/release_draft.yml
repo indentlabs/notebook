@@ -22,11 +22,6 @@ concurrency:
   group: release-draft
   cancel-in-progress: false
 
-env:
-  # The first draft starts here rather than at the last published release
-  # (end of 2021), so it doesn't reach back years.
-  NOTES_SINCE: '2026-12-01T00:00:00Z'
-
 jobs:
   update-draft:
     # A label change on an open PR doesn't affect the draft.
@@ -41,4 +36,4 @@ jobs:
       with:
         script: |
           const notes = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/release_notes.js`);
-          await notes.updateDraft({ github, context, core, since: process.env.NOTES_SINCE });
+          await notes.updateDraft({ github, context, core });
