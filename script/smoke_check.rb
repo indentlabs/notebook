@@ -83,8 +83,10 @@ class SmokeCheck
 
   def initialize(base_url, email: nil, password: nil, max_pages: 300, delay: 0.2)
     @base      = URI(base_url.chomp('/'))
-    @email     = email
-    @password  = password
+    # CI passes unset secrets as empty strings: treat those as "no account"
+    # and check the public pages, rather than trying to sign in with them.
+    @email     = blank?(email) ? nil : email.strip
+    @password  = blank?(password) ? nil : password
     @max_pages = max_pages
     @delay     = delay
     @cookies   = {}
@@ -94,7 +96,11 @@ class SmokeCheck
   end
 
   def run
-    sign_in if @email && @password
+    if @email && @password
+      sign_in
+    elsif @email || @password
+      puts "Only one of SMOKE_EMAIL / SMOKE_PASSWORD is set; checking public pages only."
+    end
 
     start = START_PATHS + (@signed_in ? SIGNED_IN_START_PATHS : [])
     start.each { |path| enqueue(path, from: '(start)') }
@@ -109,6 +115,10 @@ class SmokeCheck
   end
 
   private
+
+  def blank?(value)
+    value.to_s.strip.empty?
+  end
 
   def sign_in
     page = request(:get, '/users/sign_in')
