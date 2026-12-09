@@ -40,6 +40,8 @@ jobs:
       uses: actions/setup-node@v1
       with:
         node-version: 20.19.5 # keep in step with the production server
+    - name: Test the release-notes scripts
+      run: node --test .github/scripts/release_notes.test.js
     - name: Compile JS
       run: RAILS_ENV=test bundle exec rake assets:precompile
     - name: Set up database

@@ -1,0 +1,44 @@
+# Keeps a draft GitHub release up to date with everything merged to master
+# since the last published release. On release day: open the draft under
+# Releases, edit, and press Publish (which creates the tag). See
+# docs/releases.md.
+
+name: Release draft
+
+on:
+  push:
+    branches: [ master ]
+  pull_request_target:
+    # Catches label or description edits made after a PR merged.
+    types: [ closed, labeled, unlabeled, edited ]
+    branches: [ master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: read
+
+concurrency:
+  group: release-draft
+  cancel-in-progress: false
+
+env:
+  # The first draft starts here rather than at the last published release
+  # (end of 2021), so it doesn't reach back years.
+  NOTES_SINCE: '2026-12-01T00:00:00Z'
+
+jobs:
+  update-draft:
+    # A label change on an open PR doesn't affect the draft.
+    if: github.event_name != 'pull_request_target' || github.event.pull_request.merged
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        ref: ${{ github.event.repository.default_branch }}
+        sparse-checkout: .github/scripts
+    - uses: actions/github-script@v7
+      with:
+        script: |
+          const notes = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/release_notes.js`);
+          await notes.updateDraft({ github, context, core, since: process.env.NOTES_SINCE });
