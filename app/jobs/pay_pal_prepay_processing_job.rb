@@ -16,18 +16,35 @@ class PayPalPrepayProcessingJob < ApplicationJob
       end
 
     elsif info[:status] == 'APPROVED'
-      # Once a user has approved a payment, we need to capture that payment
-      unless invoice.status == 'APPROVED'
-        invoice.update(status: 'APPROVED')
+      # Once a user has approved a payment, we need to capture that payment.
+      # Move the invoice to APPROVED in one statement so only one request or
+      # job captures it, even if several run at once.
+      if invoice.claim_status!('APPROVED', from_not: %w[APPROVED COMPLETED])
         invoice.capture_funds!
       end
 
     elsif info[:status] == 'COMPLETED'
       # Once a payment has been captured, generate the code for use!
-      unless invoice.status == 'COMPLETED'
-        invoice.update(status: 'COMPLETED')
-        invoice.generate_promo_code!
+      # The row lock makes concurrent runs wait, and the status check inside it
+      # means only the first one generates a code.
+      completed_now = false
+      invoice.with_lock do
+        next if invoice.status == 'COMPLETED' || invoice.page_unlock_promo_code_id.present?
 
+        unless info[:captured_cents].to_i >= invoice.amount_cents.to_i
+          invoice.update!(status: 'CAPTURE_AMOUNT_MISMATCH')
+          SlackService.post('#subscriptions',
+            "Prepaid Paypal invoice #{invoice.id} needs a look: captured #{info[:captured_cents].to_i} cents, expected #{invoice.amount_cents}"
+          )
+          next
+        end
+
+        invoice.update!(status: 'COMPLETED')
+        invoice.generate_promo_code!
+        completed_now = true
+      end
+
+      if completed_now
         # Add the extra Premium space
         SubscriptionService.add_any_referral_bonuses(invoice.user, 'premium')
         PremiumDowngradeJob.set(wait: (invoice.months).months).perform_later(invoice.user_id)

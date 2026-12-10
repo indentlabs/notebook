@@ -23,8 +23,19 @@ class PaypalInvoice < ApplicationRecord
     PayPalPrepayProcessingJob.perform_now(self.paypal_id)
   end
 
+  # Sets the status only if no other request has moved it to one of from_not
+  # first. Returns true if this call made the change.
+  def claim_status!(new_status, from_not:)
+    claimed = self.class
+      .where(id: id)
+      .where('status IS NULL OR status NOT IN (?)', from_not)
+      .update_all(status: new_status, updated_at: Time.current)
+    reload
+    claimed == 1
+  end
+
   def generate_promo_code!
-    self.page_unlock_promo_code = PageUnlockPromoCode.create(
+    self.page_unlock_promo_code = PageUnlockPromoCode.create!(
       code: 'PP-' + (0...8).map { (65 + rand(26)).chr }.join + '-' + (0...8).map { (65 + rand(26)).chr }.join,
       page_types: Rails.application.config.content_types[:premium].map(&:name),
       uses_remaining: 1,

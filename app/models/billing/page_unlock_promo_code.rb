@@ -9,26 +9,36 @@ class PageUnlockPromoCode < ApplicationRecord
     self.page_types = page_types & Rails.application.config.content_types[:all].map(&:name)
   end
 
+  # Redeems one use of this code for the user. Returns true if the user now has
+  # the code's promotions, false if the code is used up or they already had it.
   def activate!(user)
-    return false unless uses_remaining > 0
-
-    # Make sure this user hasn't activated this promo code before
     return false unless user.present?
-    return false if users.pluck(:id).include?(user.id)
+    return false if promotions.where(user_id: user.id).exists?
 
-    # Activate!
-    # technically two requests at the same time could still double-activate at 
-    # 1 use left, but this seems not worth it to fix
-    update(uses_remaining: uses_remaining - 1)
-  
-    page_types.each do |page_type|
-      promotions.create(
-        user:         user,
-        content_type: page_type,
-        expires_at:   DateTime.current + days_active.days,
-      )
+    activated = transaction do
+      # Take a use in the database, only if one is left, so concurrent
+      # redemptions can't take more uses than the code has.
+      claimed = self.class
+        .where(id: id)
+        .where('uses_remaining > 0')
+        .update_all(['uses_remaining = uses_remaining - 1, updated_at = ?', Time.current])
+
+      if claimed == 1
+        expires_at = DateTime.current + days_active.days
+        page_types.each do |page_type|
+          promotions.create!(user: user, content_type: page_type, expires_at: expires_at)
+        end
+      end
+
+      claimed == 1
     end
 
-    return true
+    reload
+    activated
+  rescue ActiveRecord::RecordNotUnique
+    # The same user redeemed this code in a concurrent request; the transaction
+    # rolled back, so this attempt took no use.
+    reload
+    false
   end
 end
