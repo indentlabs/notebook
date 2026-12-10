@@ -270,7 +270,7 @@
           <h4 class="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-4"><%= @document.title %></h4>
           <div class="leading-loose">
             <% @document.sentences_with_newlines.each_with_index do |sentence, i| %>
-              <span class="sentence" data-sentence-id="<%= i + 1 %>" title=""><%= sentence.gsub("\n", "<br />").html_safe %></span>
+              <span class="sentence" data-sentence-id="<%= i + 1 %>" title=""><%= safe_join(sentence.split("\n", -1), tag.br) %></span>
             <% end %>
           </div>
         </div>
