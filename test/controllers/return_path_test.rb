@@ -63,4 +63,33 @@ class ReturnPathTest < ActionDispatch::IntegrationTest
     patch character_path(character), params: { character: { name: 'Renamed' }, override: 'not-a-hash' }
     assert_equal 'www.example.com', URI(response.location).host
   end
+
+  test "saving settings returns to the settings page it came from, only on this site" do
+    put user_registration_path, params: { user: { bio: 'Hi' } }, headers: { 'HTTP_REFERER' => 'http://www.example.com/users/edit?tab=profile' }
+    assert_redirected_to '/users/edit?tab=profile'
+
+    OFFSITE_TARGETS.each do |target|
+      put user_registration_path, params: { user: { bio: 'Hi' } }, headers: { 'HTTP_REFERER' => target }
+      assert_equal 'www.example.com', URI(response.location).host, "followed #{target.inspect}"
+    end
+  end
+
+  test "starting a forum topic follows a local next page but never an offsite one" do
+    @user.update_columns(created_at: 2.days.ago)
+    messageboard = Thredded::Messageboard.create!(name: 'General')
+
+    post thredded.messageboard_topics_path(messageboard), params: { topic: { title: 'Local', content: 'Hi' }, next_page: '/forum' }
+    assert_redirected_to '/forum'
+
+    OFFSITE_TARGETS.each_with_index do |target, i|
+      begin
+        post thredded.messageboard_topics_path(messageboard), params: { topic: { title: "Offsite #{i}", content: 'Hi' }, next_page: target }
+      rescue RuntimeError => e
+        # Thredded refuses next_page values it doesn't recognise outright.
+        assert_match 'Unexpected value for next page', e.message
+        next
+      end
+      assert_equal 'www.example.com', URI(response.location).host, "followed #{target.inspect}"
+    end
+  end
 end
