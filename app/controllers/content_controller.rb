@@ -914,7 +914,7 @@ class ContentController < ApplicationController
   end
 
   def content_creation_redirect_url
-    params[:redirect_override].presence || @content
+    local_return_path(params[:redirect_override]) || @content
   end
 
   def content_symbol
@@ -924,11 +924,9 @@ class ContentController < ApplicationController
   def successful_response(url, notice)
     respond_to do |format|
       format.html {
-        if params.key?(:override) && params[:override].key?(:redirect_path)
-          redirect_to params[:override][:redirect_path], notice: notice
-        else
-          redirect_to url, notice: notice
-        end
+        override = params[:override]
+        override_path = local_return_path(override[:redirect_path]) if override.respond_to?(:key?)
+        redirect_to override_path || url, notice: notice
       }
       format.json { render json: @content || {}, status: :ok }
     end
