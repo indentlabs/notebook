@@ -6,7 +6,8 @@ class User < ApplicationRecord
   # Include default devise modules. Others available are:
   # :confirmable, :lockable, :timeoutable and :omniauthable
   devise :database_authenticatable, :registerable,
-         :recoverable, :rememberable, :trackable, :validatable
+         :recoverable, :rememberable, :trackable, :validatable,
+         :confirmable
 
   include HasContent
   include Authority::UserAbilities
@@ -132,11 +133,12 @@ class User < ApplicationRecord
   end
 
   def contributable_universe_ids
-    # TODO: email confirmation needs to happen for data safety / privacy (only verified emails)
-    @contributable_universe_ids ||= Contributor.where('email = ? OR user_id = ?', self.email, self.id).pluck(:universe_id)
-    @contributable_universe_ids +=  Contributor.where(universe_id: my_universe_ids).pluck(:universe_id)
-
-    @contributable_universe_ids.uniq
+    # Only invites this account has accepted count; a pending invite to an
+    # address grants nothing until its link is opened (see ContributorInvitesController).
+    @contributable_universe_ids ||= (
+      Contributor.where(user_id: self.id).pluck(:universe_id) +
+      Contributor.where(universe_id: my_universe_ids).pluck(:universe_id)
+    ).uniq
   end
 
   # TODO: rename this to #{content_type}_shared_with_me
@@ -332,6 +334,14 @@ class User < ApplicationRecord
 
     followed_users << andrew
     save
+  end
+
+  # Confirmable is only used so that a new email address has to be confirmed
+  # before it replaces the old one (config.reconfirmable). Sign-up stays as it
+  # was: no confirmation email, and unconfirmed accounts can always sign in
+  # (config.allow_unconfirmed_access_for = nil).
+  def send_confirmation_notification?
+    false
   end
 
   def update_without_password(params, *options)

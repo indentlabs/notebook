@@ -1,0 +1,21 @@
+<% universe = @invite.universe %>
+<div class="max-w-lg mx-auto my-12 px-4">
+  <div class="bg-white dark:bg-gray-800 rounded-lg shadow-sm border border-gray-200 dark:border-gray-700 p-6 text-center">
+    <i class="material-icons text-4xl text-purple-500 dark:text-purple-400 mb-2">group_add</i>
+    <h1 class="text-xl font-semibold text-gray-900 dark:text-white">Join a universe</h1>
+    <p class="mt-3 text-gray-600 dark:text-gray-300">
+      <span class="font-medium"><%= universe.user&.display_name %></span> invited you to collaborate on the
+      <span class="font-medium"><%= universe.name %></span> universe.
+    </p>
+    <p class="mt-2 text-sm text-gray-500 dark:text-gray-400">
+      Contributors can view and edit all content in this universe.
+    </p>
+    <div class="mt-6 flex justify-center gap-3">
+      <%= button_to 'Accept invitation', accept_contributor_invite_path(token: params[:token]),
+                    method: :post,
+                    class: "px-4 py-2 rounded-md bg-purple-600 text-white text-sm font-medium hover:bg-purple-700",
+                    data: { turbo: false } %>
+      <%= link_to 'Not now', root_path, class: "px-4 py-2 rounded-md border border-gray-300 dark:border-gray-600 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700" %>
+    </div>
+  </div>
+</div>
