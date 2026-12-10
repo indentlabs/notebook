@@ -121,6 +121,8 @@ class SubscriptionsControllerTest < ActionDispatch::IntegrationTest
     %w[premium premium-annual].each do |plan_id|
       assert_select "form[action=?][method=post] button", change_subscription_path(plan_id)
       assert_select "a[href=?]", change_subscription_path(plan_id), count: 0
+      assert_select "form[action=?][data-plan-confirm=?]", change_subscription_path(plan_id), plan_id
     end
+    assert_select "#plan-confirm-modal.hidden"
   end
 end
