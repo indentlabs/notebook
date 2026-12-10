@@ -1,0 +1,34 @@
+<% content_for :title, "Change your plan - Notebook.ai" %>
+
+<div class="max-w-xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+  <div class="bg-white dark:bg-gray-800 shadow-lg rounded-xl overflow-hidden">
+    <div class="px-6 py-5 border-b border-gray-200 dark:border-gray-700">
+      <h1 class="text-xl font-bold text-gray-900 dark:text-white">Switch to <%= @selected_plan.name %>?</h1>
+    </div>
+
+    <div class="px-6 py-5 space-y-3 text-sm text-gray-600 dark:text-gray-300">
+      <% if @current_plan == @selected_plan %>
+        <p>You're already on the <%= @selected_plan.name %> plan.</p>
+      <% else %>
+        <% if @current_plan %>
+          <p>You're currently on the <%= @current_plan.name %> plan.</p>
+        <% end %>
+        <% if @selected_plan.stripe_plan_id == 'starter' %>
+          <p>Switching to Starter ends your paid plan and its Premium features.</p>
+        <% else %>
+          <p>Switching plans charges the card you have on file. If you don't have one yet, we'll ask for it next.</p>
+        <% end %>
+      <% end %>
+    </div>
+
+    <div class="px-6 py-4 bg-gray-50 dark:bg-gray-700 flex flex-col sm:flex-row sm:justify-end gap-3">
+      <%= link_to 'Back to plans', subscription_path, class: 'inline-flex items-center justify-center px-4 py-2.5 border border-gray-300 dark:border-gray-600 rounded-lg text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-600' %>
+      <% unless @current_plan == @selected_plan %>
+        <%= button_to "Switch to #{@selected_plan.name}", change_subscription_path(@selected_plan.stripe_plan_id),
+              data: { disable_with: 'Switching...' },
+              form: { class: 'flex' },
+              class: 'w-full inline-flex items-center justify-center px-4 py-2.5 rounded-lg text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700' %>
+      <% end %>
+    </div>
+  </div>
+</div>

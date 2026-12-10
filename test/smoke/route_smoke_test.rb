@@ -32,9 +32,7 @@ class RouteSmokeTest < ActionDispatch::IntegrationTest
   SKIPPED_ROUTES = {
     'sessions#destroy'                      => 'signs the visitor out, which would end the run for that role',
     'admin#masquerade'                      => 'signs the admin in as another user',
-    'subscriptions#change'                  => 'changes the Stripe subscription; covered by subscriptions_controller_test',
     'subscriptions#prepay_redirect_to_paypal' => 'redirects to PayPal with a live invoice',
-    'subscriptions#delete_payment_method'   => 'calls Stripe; covered by subscriptions_controller_test',
     'turbo/native/navigation#recede'        => 'Turbo Native bridge page, not part of the site',
     'turbo/native/navigation#resume'        => 'Turbo Native bridge page, not part of the site',
     'turbo/native/navigation#refresh'       => 'Turbo Native bridge page, not part of the site',
@@ -246,6 +244,7 @@ class RouteSmokeTest < ActionDispatch::IntegrationTest
     when :matchlist        then 'hate'
     when :reference_code   then d.notification.reference_code
     when :jobid            then d.basil_commission.job_id
+    when :stripe_plan_id   then 'premium'
     when :code
       controller == 'emails' ? d.owner.secure_code : d.promo_code.code
     end
