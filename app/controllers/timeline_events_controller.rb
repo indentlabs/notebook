@@ -60,7 +60,16 @@ class TimelineEventsController < ApplicationController
   end
 
   def link_entity
-    entity = @timeline_event.timeline_event_entities.find_or_create_by(timeline_event_entity_params)
+    # Linking a page shows its name and image on the timeline, so writers can only link pages they can read
+    linked_page = linkable_page(timeline_event_entity_params[:entity_type], timeline_event_entity_params[:entity_id])
+    unless linked_page&.readable_by?(current_user)
+      return render json: {
+        status: 'error',
+        message: "You don't have permission to link that page."
+      }, status: :forbidden
+    end
+
+    entity = @timeline_event.timeline_event_entities.find_or_create_by(entity: linked_page)
     
     if entity.persisted?
       # Reload the timeline event to get the latest linked content
@@ -240,5 +249,15 @@ class TimelineEventsController < ApplicationController
 
   def timeline_event_entity_params
     params.permit(:entity_type, :entity_id)
+  end
+
+  LINKABLE_EXTRA_TYPES = [Timeline.name, Document.name].freeze
+
+  # The page a writer asked to link, or nil if the type isn't one that can be linked or the page doesn't exist
+  def linkable_page(entity_type, entity_id)
+    linkable_types = Rails.application.config.content_types[:all].map(&:name) + LINKABLE_EXTRA_TYPES
+    return nil unless linkable_types.include?(entity_type)
+
+    entity_type.constantize.find_by(id: entity_id)
   end
 end

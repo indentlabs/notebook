@@ -22,12 +22,24 @@
           <% next if te_entity.entity.nil? %>
           <% entity = te_entity.entity %>
           <% klass = content_class_from_name(te_entity.entity_type) %>
+          <%
+            # Like link fields on other pages: a linked page the viewer can't read shows only its type,
+            # and private images only show to the page's owner.
+            viewer = current_user || User.new
+            entity_readable = entity.readable_by?(viewer)
+            show_private_images = user_signed_in? && entity.respond_to?(:user_id) && entity.user_id == current_user.id
+            entity_label = if entity_readable
+              entity.name.presence || "Untitled #{te_entity.entity_type}"
+            else
+              "#{te_entity.entity_type} ##{entity.id}"
+            end
+          %>
           
           <div class="group/card flex-shrink-0 w-40 h-24 rounded-lg overflow-hidden linked-content-card relative bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700">
             <!-- Background Image -->
             <div class="absolute inset-0">
-              <% if content_cover_image?(entity, include_private: true) %>
-                <%= content_image_tag entity, :card, include_private: true, alt: entity.name, class: 'w-full h-full object-cover' %>
+              <% if entity_readable && content_cover_image?(entity, include_private: show_private_images) %>
+                <%= content_image_tag entity, :card, include_private: show_private_images, alt: entity_label, class: 'w-full h-full object-cover' %>
               <% else %>
                 <!-- Fallback Icon Background -->
                 <div class="w-full h-full image-placeholder bg-gray-100 dark:bg-gray-700 flex items-center justify-center">
@@ -43,7 +55,7 @@
             <div class="absolute top-2 left-2">
               <span class="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium type-badge bg-white bg-opacity-90 dark:bg-gray-800 dark:bg-opacity-90 backdrop-blur-sm text-gray-900 dark:text-gray-100">
                 <i class="material-icons text-xs mr-1 <%= klass.text_color %>"><%= klass.icon %></i>
-                <%= link_to entity.name.presence || "Untitled #{te_entity.entity_type}", entity %>
+                <%= link_to entity_label, entity %>
               </span>
             </div>
             
