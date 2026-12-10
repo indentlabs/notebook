@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema.define(version: 2026_10_30_130000) do
+ActiveRecord::Schema.define(version: 2026_12_10_090000) do
 
   create_table "active_storage_attachments", force: :cascade do |t|
     t.string "name", null: false
@@ -40,11 +40,34 @@ ActiveRecord::Schema.define(version: 2026_10_30_130000) do
     t.index ["blob_id", "variation_digest"], name: "index_active_storage_variant_records_uniqueness", unique: true
   end
 
+  create_table "api_activities", force: :cascade do |t|
+    t.integer "user_id", null: false
+    t.integer "api_key_id"
+    t.integer "oauth_application_id"
+    t.string "action", null: false
+    t.string "subject_type"
+    t.integer "subject_id"
+    t.string "subject_name"
+    t.datetime "created_at", null: false
+    t.index ["api_key_id"], name: "index_api_activities_on_api_key_id"
+    t.index ["oauth_application_id"], name: "index_api_activities_on_oauth_application_id"
+    t.index ["user_id", "created_at"], name: "index_api_activities_on_user_id_and_created_at"
+    t.index ["user_id"], name: "index_api_activities_on_user_id"
+  end
+
   create_table "api_keys", force: :cascade do |t|
     t.integer "user_id"
     t.string "key"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.string "name"
+    t.string "token_digest"
+    t.string "token_hint"
+    t.string "scopes", default: "read", null: false
+    t.datetime "last_used_at"
+    t.datetime "revoked_at"
+    t.string "universe_scope"
+    t.index ["token_digest"], name: "index_api_keys_on_token_digest", unique: true
     t.index ["user_id"], name: "index_api_keys_on_user_id"
   end
 
@@ -56,8 +79,24 @@ ActiveRecord::Schema.define(version: 2026_10_30_130000) do
     t.string "ip_address"
     t.datetime "created_at", precision: 6, null: false
     t.datetime "updated_at", precision: 6, null: false
+    t.integer "api_key_id"
+    t.index ["api_key_id"], name: "index_api_requests_on_api_key_id"
     t.index ["application_integration_id"], name: "index_api_requests_on_application_integration_id"
     t.index ["integration_authorization_id"], name: "index_api_requests_on_integration_authorization_id"
+  end
+
+  create_table "api_usage_days", force: :cascade do |t|
+    t.integer "user_id", null: false
+    t.integer "api_key_id"
+    t.integer "oauth_application_id"
+    t.string "connection_key", null: false
+    t.date "day", null: false
+    t.integer "requests", default: 0, null: false
+    t.integer "writes", default: 0, null: false
+    t.index ["api_key_id"], name: "index_api_usage_days_on_api_key_id"
+    t.index ["connection_key", "user_id", "day"], name: "index_api_usage_days_on_connection_key_and_user_id_and_day", unique: true
+    t.index ["oauth_application_id"], name: "index_api_usage_days_on_oauth_application_id"
+    t.index ["user_id"], name: "index_api_usage_days_on_user_id"
   end
 
   create_table "application_integrations", force: :cascade do |t|
@@ -2494,6 +2533,55 @@ ActiveRecord::Schema.define(version: 2026_10_30_130000) do
     t.index ["viewed_at"], name: "index_notifications_on_viewed_at"
   end
 
+  create_table "oauth_access_grants", force: :cascade do |t|
+    t.integer "resource_owner_id", null: false
+    t.integer "application_id", null: false
+    t.string "token", null: false
+    t.integer "expires_in", null: false
+    t.text "redirect_uri", null: false
+    t.string "scopes", default: "", null: false
+    t.string "code_challenge"
+    t.string "code_challenge_method"
+    t.string "universe_scope"
+    t.datetime "created_at", null: false
+    t.datetime "revoked_at"
+    t.index ["application_id"], name: "index_oauth_access_grants_on_application_id"
+    t.index ["resource_owner_id"], name: "index_oauth_access_grants_on_resource_owner_id"
+    t.index ["token"], name: "index_oauth_access_grants_on_token", unique: true
+  end
+
+  create_table "oauth_access_tokens", force: :cascade do |t|
+    t.integer "resource_owner_id"
+    t.integer "application_id", null: false
+    t.string "token", null: false
+    t.string "refresh_token"
+    t.integer "expires_in"
+    t.string "scopes"
+    t.datetime "created_at", null: false
+    t.datetime "revoked_at"
+    t.string "previous_refresh_token", default: "", null: false
+    t.string "universe_scope"
+    t.index ["application_id"], name: "index_oauth_access_tokens_on_application_id"
+    t.index ["refresh_token"], name: "index_oauth_access_tokens_on_refresh_token", unique: true
+    t.index ["resource_owner_id"], name: "index_oauth_access_tokens_on_resource_owner_id"
+    t.index ["token"], name: "index_oauth_access_tokens_on_token", unique: true
+  end
+
+  create_table "oauth_applications", force: :cascade do |t|
+    t.string "name", null: false
+    t.string "uid", null: false
+    t.string "secret", null: false
+    t.text "redirect_uri", null: false
+    t.string "scopes", default: "", null: false
+    t.boolean "confidential", default: true, null: false
+    t.string "registration_type", default: "manual", null: false
+    t.string "client_uri"
+    t.datetime "metadata_fetched_at"
+    t.datetime "created_at", precision: 6, null: false
+    t.datetime "updated_at", precision: 6, null: false
+    t.index ["uid"], name: "index_oauth_applications_on_uid", unique: true
+  end
+
   create_table "officeships", force: :cascade do |t|
     t.integer "user_id"
     t.integer "group_id"
@@ -3896,9 +3984,15 @@ ActiveRecord::Schema.define(version: 2026_10_30_130000) do
 
   add_foreign_key "active_storage_attachments", "active_storage_blobs", column: "blob_id"
   add_foreign_key "active_storage_variant_records", "active_storage_blobs", column: "blob_id"
+  add_foreign_key "api_activities", "api_keys"
+  add_foreign_key "api_activities", "oauth_applications"
+  add_foreign_key "api_activities", "users"
   add_foreign_key "api_keys", "users"
   add_foreign_key "api_requests", "application_integrations"
   add_foreign_key "api_requests", "integration_authorizations"
+  add_foreign_key "api_usage_days", "api_keys"
+  add_foreign_key "api_usage_days", "oauth_applications"
+  add_foreign_key "api_usage_days", "users"
   add_foreign_key "application_integrations", "users"
   add_foreign_key "basil_commissions", "users"
   add_foreign_key "basil_feedbacks", "basil_commissions"
@@ -4182,6 +4276,10 @@ ActiveRecord::Schema.define(version: 2026_10_30_130000) do
   add_foreign_key "lores", "universes"
   add_foreign_key "lores", "users"
   add_foreign_key "notice_dismissals", "users"
+  add_foreign_key "oauth_access_grants", "oauth_applications", column: "application_id"
+  add_foreign_key "oauth_access_grants", "users", column: "resource_owner_id"
+  add_foreign_key "oauth_access_tokens", "oauth_applications", column: "application_id"
+  add_foreign_key "oauth_access_tokens", "users", column: "resource_owner_id"
   add_foreign_key "page_collection_followings", "page_collections"
   add_foreign_key "page_collection_followings", "users"
   add_foreign_key "page_collection_reports", "page_collections"

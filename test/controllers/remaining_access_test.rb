@@ -25,7 +25,6 @@ class RemainingAccessTest < ActionDispatch::IntegrationTest
   end
 
   test "the API doesn't show a private timeline to other people" do
-    ApplicationIntegration.create!(user: @owner, name: 'Integration')
     timeline = Timeline.create!(user: @owner, name: SECRET, privacy: 'private')
     timeline.timeline_events.first.update!(title: SECRET)
     sign_in @stranger
@@ -36,7 +35,6 @@ class RemainingAccessTest < ActionDispatch::IntegrationTest
   end
 
   test "the API still shows a timeline to its owner and handles a missing one" do
-    ApplicationIntegration.create!(user: @owner, name: 'Integration')
     timeline = Timeline.create!(user: @owner, name: SECRET, privacy: 'private')
     sign_in @owner
 
@@ -44,7 +42,7 @@ class RemainingAccessTest < ActionDispatch::IntegrationTest
     assert_includes response.body, SECRET
 
     get '/api/v1/timeline/0'
-    assert_response :success
+    assert_response :not_found
   end
 
   test "a private universe's page lists are only for people who can read the universe" do

@@ -1,0 +1,21 @@
+<% if activities.present? %>
+  <details class="mt-2">
+    <summary class="text-xs text-notebook-blue cursor-pointer">Recent activity</summary>
+    <ul class="mt-1 space-y-1 text-xs text-gray-600 dark:text-gray-400">
+      <% activities.each do |activity| %>
+        <li>
+          <%= activity.label %>
+          <% if activity.subject_name.present? %>
+            <span class="font-medium text-gray-800 dark:text-gray-200"><%= activity.subject_name %></span>
+          <% end %>
+          <% if activity.subject_type.present? && !%w[Document Universe].include?(activity.subject_type) %>
+            (<%= activity.subject_type.downcase %>)
+          <% end %>
+          · <%= time_ago_in_words(activity.created_at) %> ago
+        </li>
+      <% end %>
+    </ul>
+  </details>
+<% else %>
+  <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">No activity yet.</p>
+<% end %>

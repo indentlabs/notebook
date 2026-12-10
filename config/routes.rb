@@ -1,5 +1,13 @@
 # rubocop:disable LineLength
 Rails.application.routes.draw do
+  # OAuth sign-in for MCP clients (Claude, ChatGPT, ...): see config/initializers/doorkeeper.rb
+  use_doorkeeper do
+    controllers authorizations: 'oauth/authorizations', tokens: 'oauth/tokens'
+    skip_controllers :applications, :authorized_applications
+  end
+  post '/oauth/register', to: 'oauth/registrations#create', as: :oauth_registration
+  get  '/.well-known/oauth-protected-resource(/*resource_path)', to: 'oauth_metadata#protected_resource', as: :oauth_protected_resource_metadata, format: false
+  get  '/.well-known/oauth-authorization-server(/*issuer_path)',  to: 'oauth_metadata#authorization_server', as: :oauth_authorization_server_metadata, format: false
   # Add password route for devise registrations
   devise_scope :user do
     get 'users/password', to: 'registrations#password', as: 'user_password_edit'
@@ -96,6 +104,9 @@ Rails.application.routes.draw do
   resources :share_comments
 
   get 'customization/content_types'
+  resources :api_tokens, only: [:index, :create, :destroy], path: 'settings/api-tokens' do
+    delete 'apps/:id', on: :collection, action: :disconnect_app, as: :disconnect_app
+  end
   post 'customization/toggle_content_type'
 
   # User-centric stuff
@@ -332,7 +343,11 @@ Rails.application.routes.draw do
   scope '/for' do
     get '/writers',     to: 'main#for_writers',     as: :writers_landing
     get '/roleplayers', to: 'main#for_roleplayers', as: :roleplayers_landing
+    get '/ai',          to: 'main#for_ai_assistants', as: :ai_assistants_landing
   end
+
+  # Public reference for the API, OAuth and MCP server (see docs/mcp.md)
+  get '/developers', to: 'main#developers', as: :developers
 
   # Public, anonymous community-wide writing stats
   get '/community', to: 'community#index', as: :community
@@ -502,8 +517,12 @@ Rails.application.routes.draw do
     get 'editor', to: 'write#editor'
   end
 
+  # MCP server for AI assistants (Claude, ChatGPT, ...); see McpController
+  match '/mcp', to: 'mcp#handle', via: [:get, :post, :delete], as: :mcp
+
   # API Endpoints
-  get '/platform', to: 'api_docs#index'
+  # The 2020 API docs described the retired application-integration flow; /developers replaces them
+  get '/platform', to: redirect('/developers')
   namespace :api do
     resources :application_integrations, path: :applications, as: :applications do
       get '/authorize',    action: :authorize,    on: :member
@@ -513,16 +532,16 @@ Rails.application.routes.draw do
       post '/create', to: 'integration_authorizations#create', as: :integration_authorizations
     end
       
-    get '/',             to: 'api_docs#index'
-    get '/docs',         to: 'api_docs#docs', as: :documentation
+    get '/',             to: redirect('/developers')
+    get '/docs',         to: redirect('/developers'), as: :documentation
     # get '/applications', to: 'api_docs#applications'
     get '/approvals',    to: 'api_docs#approvals'
     get '/integrations', to: 'api_docs#integrations'
     get '/pricing',      to: 'api_docs#pricing'
     
     scope 'docs' do
-      get '/',           to: 'api_docs#index'
-      get '/references', to: 'api_docs#references'
+      get '/',           to: redirect('/developers')
+      get '/references', to: redirect('/developers#rest')
     end
 
     # API requests we don't want to officially make public -- free to break!
@@ -551,6 +570,16 @@ Rails.application.routes.draw do
       
       # Page name lookup
       get '/page_name', to: 'page_names#show'
+
+      # Reading and writing pages with a personal access token (see Api::V1::PagesController)
+      get    '/me',                         to: 'pages#me'
+      get    '/content_types',              to: 'pages#content_types'
+      get    '/schema/:content_type',       to: 'pages#schema'
+      get    '/pages/:content_type',        to: 'pages#index'
+      post   '/pages/:content_type',        to: 'pages#create'
+      get    '/pages/:content_type/:id',    to: 'pages#show'
+      patch  '/pages/:content_type/:id',    to: 'pages#update'
+      delete '/pages/:content_type/:id',    to: 'pages#destroy'
 
       # Content index path
       Rails.application.config.content_types[:all].each do |content_type|

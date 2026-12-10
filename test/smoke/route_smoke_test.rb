@@ -169,7 +169,7 @@ class RouteSmokeTest < ActionDispatch::IntegrationTest
     ActiveRecord::Base.transaction(requires_new: true) do
       begin
         get path
-        @rendered += 1 if response.successful?
+        @rendered += 1 if response.successful? || api_answered?(path)
         failure = "responded #{response.status}" if response.status >= 500
       rescue StandardError, WebMock::NetConnectNotAllowedError => e # WebMock's error isn't a StandardError
         failure = describe_failure(e)
@@ -177,6 +177,12 @@ class RouteSmokeTest < ActionDispatch::IntegrationTest
       raise ActiveRecord::Rollback
     end
     failure
+  end
+
+  # The JSON API answers a visitor without a token (or a missing page) with a
+  # JSON 401/403/404 instead of a sign-in redirect. That's still a real answer.
+  def api_answered?(path)
+    path.start_with?('/api/v1/') && response.media_type == 'application/json' && response.status < 500
   end
 
   # The test environment raises exceptions instead of rendering error pages.
@@ -285,6 +291,7 @@ class RouteSmokeTest < ActionDispatch::IntegrationTest
     when 'attribute_fields', 'api/v1/attribute_fields'         then d.field.id
     when 'api/v1/attributes'
       smoke_route.action == 'category_edit' ? d.category.id : d.field.id
+    when 'api/v1/pages'                  then d.page('Character').id
     when 'api/v1/api'
       action == 'timeline' ? d.timeline.id : d.page(action.classify)&.id
     end

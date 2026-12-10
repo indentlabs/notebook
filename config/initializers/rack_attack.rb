@@ -30,8 +30,40 @@ class Rack::Attack
   # spread across many documents from taking the site down.
   throttle('document_unlock/site', limit: 300, period: 1.minute) { |req| 'all' if document_unlock_id(req) }
 
-  # Back to the lock screen, which explains what happened
+  # Requests made with a personal access token (scripts, AI agents), counted per token.
+  # Only requests that carry a bearer token match, so the site's own pages never touch Redis here.
+  API_TOKEN_PERIOD = 5.minutes
+  API_TOKEN_LIMIT  = 600 # shown to users via ApiUsageDay::BURST_LIMIT
+
+  def self.api_token_key(req)
+    return unless req.path.start_with?('/api/', '/mcp')
+
+    token = req.get_header('HTTP_AUTHORIZATION').to_s[/\ABearer\s+(\S+)\z/i, 1]
+    Digest::SHA256.hexdigest(token) if token
+  end
+
+  throttle('api/token', limit: API_TOKEN_LIMIT, period: API_TOKEN_PERIOD) { |req| api_token_key(req) }
+
+  # OAuth client registration and token requests, per visitor
+  throttle('api/oauth_register', limit: 20, period: 1.hour) { |req| visitor_ip(req) if req.post? && req.path == '/oauth/register' }
+  throttle('api/oauth_token', limit: 60, period: API_TOKEN_PERIOD) { |req| visitor_ip(req) if req.post? && req.path == '/oauth/token' }
+
   self.throttled_responder = lambda do |req|
-    [302, { 'Location' => "/documents/#{document_unlock_id(req)}?too_many_attempts=1" }, []]
+    if req.env['rack.attack.matched'].to_s.start_with?('api/')
+      match       = req.env['rack.attack.match_data'] || {}
+      period      = (match[:period] || API_TOKEN_PERIOD).to_i
+      retry_after = match[:epoch_time] ? period - (match[:epoch_time] % period) : period
+      message     = "Too many requests: this token is limited to #{match[:limit] || 'a few'} requests every #{period / 60} minutes. " \
+                    "Wait #{retry_after} seconds and try again, and spread requests out."
+      body = if req.path.start_with?('/mcp')
+               { jsonrpc: '2.0', id: nil, error: { code: -32000, message: message } }
+             else
+               { error: message, code: 'rate_limited', retry_after: retry_after }
+             end
+      [429, { 'Content-Type' => 'application/json', 'Retry-After' => retry_after.to_s }, [body.to_json]]
+    else
+      # Back to the lock screen, which explains what happened
+      [302, { 'Location' => "/documents/#{document_unlock_id(req)}?too_many_attempts=1" }, []]
+    end
   end
 end

@@ -102,6 +102,11 @@ gem 'sidekiq', '~> 7.3.9'
 gem 'redis', '~> 5.1.0'
 gem 'rack-attack', '~> 6.8'
 
+# Model Context Protocol server, so AI assistants (Claude, ChatGPT) can use a user's notebook
+gem 'mcp', '~> 1.13'
+# OAuth 2.1 authorization server, so Claude and ChatGPT connectors can sign users in
+gem 'doorkeeper', '~> 5.9'
+
 # Exports
 gem 'csv'
 

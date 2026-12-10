@@ -235,6 +235,22 @@ class MainController < ApplicationController
     @view_mode = 'grid' unless %w[grid list timeline].include?(@view_mode)
   end
 
+  def for_ai_assistants
+    @page_title = "Use your notebook with Claude, ChatGPT and other AI assistants"
+    set_meta_tags(title: 'Connect Notebook.ai to Claude and ChatGPT',
+                  description: 'Let Claude, ChatGPT and other AI assistants look up and edit your characters, ' \
+                               'locations and documents, with you in control of what they can see.')
+  end
+
+  def developers
+    @page_title = "Notebook.ai for developers"
+    set_meta_tags(title: 'Notebook.ai API and MCP server',
+                  description: 'Reference for the Notebook.ai REST API, personal access tokens, OAuth and MCP server.')
+    @read_tools  = NotebookMcp::READ_TOOLS.map { |name| NotebookMcp.const_get(name) }
+    @write_tools = NotebookMcp::WRITE_TOOLS.map { |name| NotebookMcp.const_get(name) }
+    @prompts     = NotebookMcp.prompts
+  end
+
   private
 
   def apply_content_filters
