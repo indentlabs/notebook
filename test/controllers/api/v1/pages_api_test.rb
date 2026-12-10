@@ -215,4 +215,42 @@ class Api::V1::PagesApiTest < ActionDispatch::IntegrationTest
     assert_equal 'update_page', activity.action
     assert_equal 'Mira Vale', activity.subject_name
   end
+
+  test "daily limits return 429 with a message and Retry-After" do
+    api_key = @user.api_keys.find_by(name: 'Writer')
+    character = Character.create!(user: @user, name: 'Mira Voss')
+    ApiUsageDay.create!(user: @user, api_key: api_key, connection_key: "key:#{api_key.id}", day: ApiUsageDay.today,
+                        writes: ApiUsageDay::DAILY_WRITES)
+
+    patch "/api/v1/pages/characters/#{character.id}", headers: headers, as: :json, params: { name: 'Mira Vale' }
+    assert_response :too_many_requests
+    assert_equal 'rate_limited', json['code']
+    assert_match(/midnight UTC/, json['error'])
+    assert response.headers['Retry-After'].to_i.positive?
+
+    get "/api/v1/pages/characters/#{character.id}", headers: headers
+    assert_response :success
+
+    ApiUsageDay.find_by(connection_key: "key:#{api_key.id}").update!(requests: ApiUsageDay::DAILY_REQUESTS)
+    get "/api/v1/pages/characters/#{character.id}", headers: headers
+    assert_response :too_many_requests
+  end
+
+  test "each token request is counted once" do
+    get '/api/v1/me', headers: headers
+    get '/api/v1/me', headers: headers
+
+    assert_equal 2, ApiUsageDay.find_by(connection_key: "key:#{@user.api_keys.find_by(name: 'Writer').id}").requests
+  end
+
+  test "bursts get a JSON 429 that says how long to wait" do
+    req = Rack::Attack::Request.new(Rack::MockRequest.env_for('/mcp', method: 'POST'))
+    req.env['rack.attack.matched']    = 'api/token'
+    req.env['rack.attack.match_data'] = { limit: 600, period: 300, epoch_time: 1_000_000_100 }
+
+    status, headers, body = Rack::Attack.throttled_responder.call(req)
+    assert_equal 429, status
+    assert_equal '100', headers['Retry-After']
+    assert_match(/600 requests every 5 minutes/, JSON.parse(body.first).dig('error', 'message'))
+  end
 end

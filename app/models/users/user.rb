@@ -97,6 +97,7 @@ class User < ApplicationRecord
   has_many :user_content_type_activators,  dependent: :destroy
 
   has_many :api_activities,                dependent: :delete_all
+  has_many :api_usage_days,                dependent: :delete_all
   has_many :api_keys,                      dependent: :destroy
   has_many :oauth_access_grants, class_name: 'Doorkeeper::AccessGrant', foreign_key: :resource_owner_id, dependent: :delete_all
   has_many :oauth_access_tokens, class_name: 'Doorkeeper::AccessToken', foreign_key: :resource_owner_id, dependent: :delete_all

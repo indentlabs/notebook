@@ -68,6 +68,22 @@
         </div>
       <% end %>
     </div>
+
+    <div class="mt-12 rounded-xl bg-purple-50 dark:bg-gray-800 p-6">
+      <div class="flex items-center">
+        <i class="material-icons text-purple-600 mr-2">auto_awesome</i>
+        <h3 class="text-lg font-semibold text-gray-900 dark:text-white">Not sure where to start? Use a starter prompt.</h3>
+      </div>
+      <p class="mt-2 text-gray-600 dark:text-gray-300">
+        Notebook.ai comes with ready-made prompts. Apps that support them show them as starters: in Claude, look in the
+        <strong>+</strong> menu by the message box; in Claude Code, type <code>/</code>. Pick one, type a name, and your assistant takes it from there.
+      </p>
+      <div class="mt-4 flex flex-wrap gap-2">
+        <% NotebookMcp.prompts.each do |prompt| %>
+          <span class="px-3 py-1 rounded-full bg-white dark:bg-gray-900 border border-purple-200 dark:border-gray-700 text-sm text-gray-800 dark:text-gray-200" title="<%= prompt.description %>"><%= prompt.title %></span>
+        <% end %>
+      </div>
+    </div>
   </section>
 
   <%# How to connect: three steps, then per-app instructions %>
@@ -167,6 +183,10 @@
         </div>
       <% end %>
     </div>
+    <p class="mt-10 text-center text-sm text-gray-500 dark:text-gray-400">
+      Each connected app can make up to <%= number_with_delimiter(ApiUsageDay::DAILY_REQUESTS) %> requests and
+      <%= number_with_delimiter(ApiUsageDay::DAILY_WRITES) %> changes a day, so a runaway assistant can't flood your notebook.
+    </p>
   </section>
 
   <%# FAQ %>

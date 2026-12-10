@@ -11,6 +11,7 @@ class ApiKey < ApplicationRecord
   belongs_to :user
   has_many :api_requests
   has_many :api_activities, dependent: :delete_all
+  has_many :api_usage_days, dependent: :delete_all
 
   scope :active, -> { where(revoked_at: nil).where.not(token_digest: nil) }
 

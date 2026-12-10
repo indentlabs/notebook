@@ -76,4 +76,21 @@ class ApiCredential
   def oauth_application
     oauth_token&.application
   end
+
+  # Identifies the token or connected app for usage counting (ApiUsageDay). OAuth tokens rotate
+  # every hour, so a connected app is counted by application (and user), not by token.
+  def connection_key
+    return "key:#{api_key.id}" if api_key
+    return "app:#{oauth_token.application_id}" if oauth_token
+
+    nil
+  end
+
+  def track_request!
+    ApiUsageDay.track_request!(self) if connection_key
+  end
+
+  def track_write!
+    ApiUsageDay.track_write!(self) if connection_key
+  end
 end

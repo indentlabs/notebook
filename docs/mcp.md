@@ -54,6 +54,24 @@ Both the OAuth consent screen and the token form let users choose:
 Reads of single pages, documents and universe overviews, and every write, are recorded in
 `ApiActivity` and shown per app and per token on `/settings/api-tokens`.
 
+## Starter prompts
+
+`NotebookMcp::Prompts` (`app/mcp/notebook_mcp/prompts/`) are offered to every connection via
+`prompts/list`: catch_me_up, continuity_check, interview_character, expand_location,
+fill_in_the_gaps and brainstorm_page. They only produce instructions that use the tools, and say
+"ask before saving" or "view only" depending on the connection. `NotebookMcp::Completions`
+suggests universe, character, location, page and type names for their arguments.
+
+## Limits and usage
+
+- Bursts: 600 requests per 5 minutes per token (rack-attack, `Rack::Attack::API_TOKEN_LIMIT`).
+- Daily, per token or connected app (OAuth tokens rotate, so apps are counted per application and
+  user): 10,000 requests and 1,000 changes (`ApiUsageDay::DAILY_*`). Counted in `api_usage_days`,
+  shown on the settings page, reset at midnight UTC.
+- Over a limit: 429 with `Retry-After` and a message (JSON-RPC error on `/mcp`); a write tool over
+  the change limit returns an `isError` tool result instead. The site's own session requests are
+  never counted or limited.
+
 ## OAuth details that clients depend on
 
 - Authorization code flow only, with PKCE `S256` required. Scopes: `read` (default) and `write`.

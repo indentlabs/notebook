@@ -12,9 +12,10 @@ module NotebookMcp
         credential = server_context[:credential]
         return error('Your Notebook.ai account could not be found.') unless credential&.user
 
+        credential.track_write! if NotebookMcp::WRITE_TOOLS.include?(name.demodulize)
         result = run(credential, **args)
         result.is_a?(MCP::Tool::Response) ? result : ok(result)
-      rescue UserError, PageWriter::Error => e
+      rescue UserError, PageWriter::Error, ApiUsageDay::LimitReached => e
         error(e.message)
       rescue ActiveRecord::RecordInvalid => e
         error(e.record.errors.full_messages.to_sentence)

@@ -10,6 +10,11 @@ module NotebookMcp
     CreatePage UpdatePage CreateDocument UpdateDocument
   ].freeze
 
+  # Starter prompts (NotebookMcp::Prompts) offered to every connection
+  PROMPTS = %w[
+    CatchMeUp ContinuityCheck InterviewCharacter ExpandLocation FillInTheGaps BrainstormPage
+  ].freeze
+
   INSTRUCTIONS = <<~TEXT.freeze
     Notebook.ai is a worldbuilding notebook. A user's universes contain pages of many types
     (Character, Location, Item, Creature, Religion, ...) and documents (manuscripts, notes).
@@ -30,15 +35,23 @@ module NotebookMcp
     names.map { |name| const_get(name) }
   end
 
+  def prompts
+    PROMPTS.map { |name| NotebookMcp::Prompts.const_get(name) }
+  end
+
   def server(credential)
-    MCP::Server.new(
+    server = MCP::Server.new(
       name:           'notebook-ai',
       title:          'Notebook.ai',
       version:        '1.0.0',
       website_url:    'https://www.notebook.ai',
       instructions:   INSTRUCTIONS,
       tools:          tools_for(credential),
+      prompts:        prompts,
+      capabilities:   { tools: {}, prompts: {}, completions: {} },
       server_context: { credential: credential }
     )
+    server.completion_handler { |params| NotebookMcp::Completions.complete(params, credential) }
+    server
   end
 end

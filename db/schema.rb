@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema.define(version: 2026_12_09_090000) do
+ActiveRecord::Schema.define(version: 2026_12_10_090000) do
 
   create_table "active_storage_attachments", force: :cascade do |t|
     t.string "name", null: false
@@ -83,6 +83,20 @@ ActiveRecord::Schema.define(version: 2026_12_09_090000) do
     t.index ["api_key_id"], name: "index_api_requests_on_api_key_id"
     t.index ["application_integration_id"], name: "index_api_requests_on_application_integration_id"
     t.index ["integration_authorization_id"], name: "index_api_requests_on_integration_authorization_id"
+  end
+
+  create_table "api_usage_days", force: :cascade do |t|
+    t.integer "user_id", null: false
+    t.integer "api_key_id"
+    t.integer "oauth_application_id"
+    t.string "connection_key", null: false
+    t.date "day", null: false
+    t.integer "requests", default: 0, null: false
+    t.integer "writes", default: 0, null: false
+    t.index ["api_key_id"], name: "index_api_usage_days_on_api_key_id"
+    t.index ["connection_key", "user_id", "day"], name: "index_api_usage_days_on_connection_key_and_user_id_and_day", unique: true
+    t.index ["oauth_application_id"], name: "index_api_usage_days_on_oauth_application_id"
+    t.index ["user_id"], name: "index_api_usage_days_on_user_id"
   end
 
   create_table "application_integrations", force: :cascade do |t|
@@ -3976,6 +3990,9 @@ ActiveRecord::Schema.define(version: 2026_12_09_090000) do
   add_foreign_key "api_keys", "users"
   add_foreign_key "api_requests", "application_integrations"
   add_foreign_key "api_requests", "integration_authorizations"
+  add_foreign_key "api_usage_days", "api_keys"
+  add_foreign_key "api_usage_days", "oauth_applications"
+  add_foreign_key "api_usage_days", "users"
   add_foreign_key "application_integrations", "users"
   add_foreign_key "basil_commissions", "users"
   add_foreign_key "basil_feedbacks", "basil_commissions"

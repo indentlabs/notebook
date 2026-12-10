@@ -11,6 +11,7 @@ class AiLandingPagesTest < ActionDispatch::IntegrationTest
     assert_select '#mcp-address', text: 'http://www.example.com/mcp'
     assert_includes response.body, 'View only'
     assert_includes response.body, 'Nothing gets deleted'
+    assert_includes response.body, 'Check a universe for contradictions'
   end
 
   test "the developer page lists every MCP tool from the server itself" do
@@ -21,6 +22,8 @@ class AiLandingPagesTest < ActionDispatch::IntegrationTest
       assert_select '#mcp-tools code', text: NotebookMcp.const_get(name).tool_name
     end
     assert_select '#rest-endpoints code', text: 'GET /api/v1/me'
+    assert_select '#mcp-prompts', text: /continuity_check/
+    assert_includes response.body, '10,000'
   end
 
   test "both pages work signed in" do

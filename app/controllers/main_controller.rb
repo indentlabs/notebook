@@ -248,6 +248,7 @@ class MainController < ApplicationController
                   description: 'Reference for the Notebook.ai REST API, personal access tokens, OAuth and MCP server.')
     @read_tools  = NotebookMcp::READ_TOOLS.map { |name| NotebookMcp.const_get(name) }
     @write_tools = NotebookMcp::WRITE_TOOLS.map { |name| NotebookMcp.const_get(name) }
+    @prompts     = NotebookMcp.prompts
   end
 
   private

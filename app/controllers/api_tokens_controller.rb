@@ -74,6 +74,7 @@ class ApiTokensController < ApplicationController
     recent = current_user.api_activities.order(created_at: :desc).limit(500).to_a
     @activity_by_app   = recent.select(&:oauth_application_id).group_by(&:oauth_application_id).transform_values { |a| a.first(10) }
     @activity_by_token = recent.select(&:api_key_id).group_by(&:api_key_id).transform_values { |a| a.first(10) }
+    @usage             = ApiUsageDay.summary_for(current_user)
     @app_tokens        = Doorkeeper::AccessToken.where(resource_owner_id: current_user.id, revoked_at: nil)
                                                 .order(created_at: :desc).group_by(&:application_id)
   end

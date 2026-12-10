@@ -164,4 +164,46 @@ class McpServerTest < ActionDispatch::IntegrationTest
     assert_equal 'create_page', activity.action
     assert_equal 'Mira Voss', activity.subject_name
   end
+
+  test "offers starter prompts that fill in the user's choices" do
+    names = rpc('prompts/list')['result']['prompts'].map { |p| p['name'] }
+    assert_equal NotebookMcp.prompts.map(&:name_value), names
+    assert_includes names, 'continuity_check'
+
+    prompt = rpc('prompts/get', { name: 'continuity_check', arguments: { universe: 'Eldoria' } })['result']
+    text = prompt['messages'].first.dig('content', 'text')
+    assert_includes text, '"Eldoria"'
+    assert_includes text, 'wait for my OK'
+
+    read_only = rpc('prompts/get', { name: 'interview_character', arguments: { character: 'Mira' } }, token: @reader)['result']
+    assert_includes read_only['messages'].first.dig('content', 'text'), 'view only'
+  end
+
+  test "completes prompt arguments with names this connection can see" do
+    Universe.create!(user: @user, name: 'Elsewhere', privacy: 'private')
+    token = @user.api_keys.create!(name: 'Eldoria only', universe_scope: @universe.id.to_s).plaintext_token
+
+    result = rpc('completion/complete', { ref: { type: 'ref/prompt', name: 'catch_me_up' }, argument: { name: 'universe', value: 'el' } }, token: token)
+    assert_equal ['Eldoria'], result.dig('result', 'completion', 'values')
+  end
+
+  test "counts requests and changes, and stops at the daily limits with a clear message" do
+    api_key = @user.api_keys.find_by(name: 'Claude')
+    tool_json('create_page', type: 'Character', name: 'Mira Voss', universe_id: @universe.id)
+    usage = ApiUsageDay.find_by(connection_key: "key:#{api_key.id}")
+    assert_equal 1, usage.requests
+    assert_equal 1, usage.writes
+
+    usage.update!(writes: ApiUsageDay::DAILY_WRITES)
+    result = call_tool('create_page', type: 'Character', name: 'One too many')
+    assert result['isError']
+    assert_match(/daily limit for changes/, result.dig('content', 0, 'text'))
+    refute call_tool('list_universes')['isError'], 'reading still works'
+
+    usage.update!(requests: ApiUsageDay::DAILY_REQUESTS)
+    result = rpc('tools/list')
+    assert_response :too_many_requests
+    assert response.headers['Retry-After'].to_i.positive?
+    assert_match(/daily limit/, result.dig('error', 'message'))
+  end
 end

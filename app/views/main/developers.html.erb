@@ -157,6 +157,31 @@
             </div>
           <% end %>
         </div>
+
+        <h3 class="mt-8 text-lg font-semibold text-gray-900 dark:text-white">Starter prompts</h3>
+        <p class="<%= para %>">
+          The server also offers ready-made prompts (<code class="<%= code %>">prompts/list</code>), which clients like Claude show as starters
+          or slash commands. Each turns a few arguments into instructions that use the tools above, and adapts to view-only connections.
+          Arguments named <code class="<%= code %>">universe</code>, <code class="<%= code %>">character</code>, <code class="<%= code %>">location</code>,
+          <code class="<%= code %>">page</code> and <code class="<%= code %>">type</code> support <code class="<%= code %>">completion/complete</code>.
+        </p>
+        <div class="mt-4 grid gap-3 md:grid-cols-2" id="mcp-prompts">
+          <% @prompts.each do |prompt| %>
+            <div class="<%= card %> p-4">
+              <div class="flex items-center">
+                <i class="material-icons text-purple-600 mr-2">auto_awesome</i>
+                <span class="font-semibold text-gray-900 dark:text-white"><%= prompt.title %></span>
+              </div>
+              <p class="mt-1 text-sm text-gray-600 dark:text-gray-300"><%= prompt.description %></p>
+              <p class="mt-2 text-xs text-gray-500 dark:text-gray-400">
+                <code class="<%= code %>"><%= prompt.name_value %></code>
+                <% prompt.arguments_value.each do |argument| %>
+                  · <%= argument.name %><%= '?' unless argument.required %>
+                <% end %>
+              </p>
+            </div>
+          <% end %>
+        </div>
       </section>
 
       <section id="rest" class="scroll-mt-24">
@@ -214,18 +239,31 @@
       <section id="limits" class="scroll-mt-24">
         <h2 class="<%= h2 %>">Limits and errors</h2>
         <div class="mt-4 grid gap-4 md:grid-cols-3">
-          <div class="<%= card %> p-5">
-            <p class="text-3xl font-bold text-gray-900 dark:text-white">600</p>
-            <p class="mt-1 text-sm text-gray-700 dark:text-gray-300">requests per 5 minutes per token, across the API and MCP server. Over that you get a 429.</p>
-          </div>
-          <div class="<%= card %> p-5 md:col-span-2">
-            <p class="text-sm text-gray-700 dark:text-gray-300">Errors are JSON:</p>
-            <code class="mt-2 block <%= code %> p-2">{ "error": "message", "code": "forbidden" }</code>
-            <p class="mt-2 text-sm text-gray-700 dark:text-gray-300">
-              401 bad or missing token · 403 not allowed · 404 not found or out of scope · 422 invalid field or value.
-              In MCP, tool failures come back as results with <code class="<%= code %>">isError: true</code> and a message the model can act on.
-            </p>
-          </div>
+          <% [
+               [ApiUsageDay::BURST_LIMIT, "requests every #{ApiUsageDay::BURST_PERIOD.inspect} per token"],
+               [ApiUsageDay::DAILY_REQUESTS, 'requests a day per token or connected app'],
+               [ApiUsageDay::DAILY_WRITES, 'changes (creates and updates) a day per token or connected app; reading keeps working']
+             ].each do |number, label| %>
+            <div class="<%= card %> p-5">
+              <p class="text-3xl font-bold text-gray-900 dark:text-white"><%= number_with_delimiter(number) %></p>
+              <p class="mt-1 text-sm text-gray-700 dark:text-gray-300"><%= label %></p>
+            </div>
+          <% end %>
+        </div>
+        <p class="<%= para %>">
+          Daily counts reset at midnight UTC, and users see them next to each token and app in Settings &gt; API tokens.
+          Over a limit you get a 429 with a <code class="<%= code %>">Retry-After</code> header and a message saying how long to wait.
+          On <code class="<%= code %>">/mcp</code> it's a JSON-RPC error; a change over the daily limit comes back as a tool result with
+          <code class="<%= code %>">isError: true</code>, so the assistant can tell the user.
+        </p>
+        <div class="mt-4 <%= card %> p-5">
+          <p class="text-sm text-gray-700 dark:text-gray-300">Errors are JSON:</p>
+          <code class="mt-2 block <%= code %> p-2">{ "error": "message", "code": "forbidden" }</code>
+          <p class="mt-2 text-sm text-gray-700 dark:text-gray-300">
+            401 bad or missing token · 403 not allowed · 404 not found or out of scope · 422 invalid field or value ·
+            429 rate limited (<code class="<%= code %>">"code": "rate_limited"</code>, plus <code class="<%= code %>">retry_after</code> in seconds).
+            In MCP, tool failures come back as results with <code class="<%= code %>">isError: true</code> and a message the model can act on.
+          </p>
         </div>
         <p class="<%= para %>">
           Notebook.ai is open source. Implementation notes are in

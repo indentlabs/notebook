@@ -7,6 +7,7 @@ module Api
 
       before_action :initialize_updates_used_tracker
       before_action :authenticate_api_user!
+      before_action :track_usage!
       before_action :require_write_scope!, unless: -> { request.get? || request.head? }
 
       after_action  :log_api_request
@@ -34,7 +35,24 @@ module Api
       def require_write_scope!
         return if @credential.nil? || @credential.session?
 
-        render_api_error(:forbidden, 'insufficient_scope', 'This token is read-only. Create a token with write access to make changes.') unless @credential.allows?('write')
+        return render_api_error(:forbidden, 'insufficient_scope', 'This token is read-only. Create a token with write access to make changes.') unless @credential.allows?('write')
+
+        @credential.track_write!
+      rescue ApiUsageDay::LimitReached => e
+        render_rate_limited(e)
+      end
+
+      # Daily request count and limit for tokens and connected apps (not the site's own pages)
+      def track_usage!
+        @credential.track_request! if @credential && !@credential.session?
+      rescue ApiUsageDay::LimitReached => e
+        render_rate_limited(e)
+      end
+
+      def render_rate_limited(error)
+        response.headers['Retry-After'] = error.retry_after.to_s
+        @request_success = :error
+        render json: { error: error.message, code: 'rate_limited', retry_after: error.retry_after }, status: :too_many_requests
       end
 
       def bearer_token

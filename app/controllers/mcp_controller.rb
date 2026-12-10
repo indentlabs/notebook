@@ -7,6 +7,7 @@
 # /.well-known/oauth-protected-resource so they can start the OAuth sign-in.
 class McpController < ActionController::API
   before_action :authenticate_token!
+  before_action :track_usage!
   after_action  :log_api_request
 
   def handle
@@ -55,6 +56,22 @@ class McpController < ActionController::API
     render json: {
       error: 'Sign in to Notebook.ai to connect, or send a token from Settings > API tokens as `Authorization: Bearer <token>`.'
     }, status: :unauthorized
+  end
+
+  def track_usage!
+    @credential.track_request!
+  rescue ApiUsageDay::LimitReached => e
+    response.headers['Retry-After'] = e.retry_after.to_s
+    render json: self.class.json_rpc_error(e.message, request_id), status: :too_many_requests
+  end
+
+  # A JSON-RPC error body, so MCP clients show the message instead of a bare HTTP status
+  def self.json_rpc_error(message, id = nil)
+    { jsonrpc: '2.0', id: id, error: { code: -32000, message: message } }
+  end
+
+  def request_id
+    JSON.parse(request.raw_post)['id'] rescue nil
   end
 
   def log_api_request

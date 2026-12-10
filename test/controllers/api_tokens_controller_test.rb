@@ -110,4 +110,15 @@ class ApiTokensControllerTest < ActionDispatch::IntegrationTest
     assert_includes response.body, 'Edited'
     assert_includes response.body, 'Mira Voss'
   end
+
+  test "shows each token's usage against the daily limits" do
+    sign_in @user
+    api_key = @user.api_keys.create!(name: 'Laptop')
+    ApiUsageDay.create!(user: @user, api_key: api_key, connection_key: "key:#{api_key.id}", day: ApiUsageDay.today, requests: 42, writes: 3)
+
+    get api_tokens_path
+
+    assert_select '.api-usage', text: /Today: 42 of 10,000 requests,\s+3 of 1,000 changes/
+    assert_select '#api-limits', text: /600 requests every 5 minutes/
+  end
 end
