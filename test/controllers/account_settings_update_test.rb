@@ -69,4 +69,38 @@ class AccountSettingsUpdateTest < ActionDispatch::IntegrationTest
     assert ActionMailer::Base.deliveries.none? { |m| m.subject =~ /confirm/i }
     assert User.find_by(email: 'brand-new@example.com').active_for_authentication?
   end
+
+  test "a wrong current password changes nothing and keeps the user on the page they were on" do
+    update_account(email: 'new@example.com', current_password: 'wrong')
+    assert_response :unprocessable_entity
+    assert_includes response.body, 'settings-form'
+    assert_nil @user.reload.unconfirmed_email
+
+    update_account(password: 'newpassword', password_confirmation: 'newpassword', current_password: 'wrong')
+    assert_response :unprocessable_entity
+    assert_includes response.body, 'Change Password'
+    assert @user.reload.valid_password?('password')
+  end
+
+  test "a password change signs the user back in and tells them by email" do
+    update_account(password: 'newpassword', password_confirmation: 'newpassword', current_password: 'password')
+
+    assert_response :redirect
+    assert @user.reload.valid_password?('newpassword')
+    assert_includes ActionMailer::Base.deliveries.map(&:to).flatten, 'user.one@example.com'
+    get edit_user_registration_path
+    assert_response :success
+  end
+
+  test "forgotten-password resets still work for accounts that never confirmed an email" do
+    sign_out @user
+    assert_nil @user.confirmed_at
+
+    post user_password_path, params: { user: { email: 'user.one@example.com' } }
+    token = ActionMailer::Base.deliveries.last.body.to_s[/reset_password_token=([^"&]+)/, 1]
+    assert token, 'expected a reset email'
+
+    put user_password_path, params: { user: { reset_password_token: token, password: 'resetpass', password_confirmation: 'resetpass' } }
+    assert @user.reload.valid_password?('resetpass')
+  end
 end

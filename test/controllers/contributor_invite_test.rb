@@ -115,4 +115,38 @@ class ContributorInviteTest < ActionDispatch::IntegrationTest
 
     assert_includes mail.text_part.body.to_s, 'universe_invite?token='
   end
+
+  test "someone new can open the link, sign up, and come back to accept it" do
+    token = @invite.invite_token
+    get contributor_invite_path(token: token)
+    assert_redirected_to new_user_session_path
+
+    post user_registration_path, params: { user: { email: 'brand-new@example.com', password: 'password', password_confirmation: 'password' } }
+    assert_redirected_to contributor_invite_path(token: token)
+
+    follow_redirect!
+    assert_response :success
+    post accept_contributor_invite_path(token: token)
+
+    newcomer = User.find_by!(email: 'brand-new@example.com')
+    assert_equal newcomer.id, @invite.reload.user_id
+    get character_path(@secret)
+    assert_includes response.body, SECRET
+  end
+
+  test "a link stops working when its invite is removed or readdressed" do
+    sign_in new_user('someone@example.com')
+
+    readdressed = Contributor.create!(universe: @universe, email: 'first-address@example.com')
+    token = readdressed.invite_token
+    readdressed.update!(email: 'second-address@example.com')
+    post accept_contributor_invite_path(token: token)
+    assert_redirected_to root_path
+    assert_nil readdressed.reload.user_id
+
+    token = @invite.invite_token
+    @invite.destroy!
+    post accept_contributor_invite_path(token: token)
+    assert_redirected_to root_path
+  end
 end
