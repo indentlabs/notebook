@@ -78,7 +78,7 @@ curl -H "Authorization: Bearer nbk_..." "<%= base %>/api/v1/pages/characters?q=m
         <p class="<%= para %>">Every token carries the limits the user chose when creating or approving it:</p>
         <ul class="mt-4 space-y-2 text-gray-700 dark:text-gray-300 list-disc list-inside">
           <li><strong>Scopes:</strong> <code class="<%= code %>">read</code> (View only, the default) or <code class="<%= code %>">read write</code> (View and edit). Without <code class="<%= code %>">write</code>, writes return 403 and the MCP server hides its write tools.</li>
-          <li><strong>Universes:</strong> all of the user's universes, or a chosen few, with or without pages that aren't in a universe. Anything outside them behaves as if it doesn't exist (404). Creating universes needs access to all universes.</li>
+          <li><strong>Universes:</strong> all of the user's universes, or a chosen few, with or without pages that aren't in a universe. Anything outside them behaves as if it doesn't exist (404). A universe created through the token is added to its universes automatically.</li>
           <li><strong>No deleting:</strong> pages and documents can only be deleted on the website.</li>
           <li><strong>The user's own permissions still apply:</strong> a token can read what the user can read (including other people's public pages and shared universes) and edit what the user can edit.</li>
         </ul>

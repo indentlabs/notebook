@@ -143,6 +143,11 @@ class McpServerTest < ActionDispatch::IntegrationTest
     assert call_tool('create_page', token: token, type: 'Character', name: 'Stray', universe_id: elsewhere.id)['isError']
     assert call_tool('create_page', token: token, type: 'Character', name: 'Loose')['isError']
     refute call_tool('create_page', token: token, type: 'Character', name: 'Welcome', universe_id: @universe.id)['isError']
+
+    @user.update!(selected_billing_plan_id: 4) # Premium, which creating universes needs
+    created = tool_json('create_page', token: token, type: 'Universe', name: 'New world')
+    refute call_tool('create_page', token: token, type: 'Character', name: 'Settler', universe_id: created['id'])['isError']
+    assert call_tool('get_page', token: token, type: 'Character', id: outside.id)['isError']
   end
 
   test "there is no delete tool" do

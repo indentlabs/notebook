@@ -17,9 +17,9 @@ class PageWriter
   # Creates a page owned by `user`. `fields` is a hash of field label (or id) => value.
   # `scope` (a UniverseScope) limits which universes an API client may put pages in or link to.
   def self.create!(content_class:, user:, name: nil, universe_id: nil, fields: {}, scope: UniverseScope.everything)
-    if content_class == Universe
-      raise Forbidden, "This connection is limited to some universes, so it can't create new ones." unless scope.all_universes?
-    elsif !scope.covers?(universe_id.presence)
+    # A new universe is always allowed; the caller adds it to a limited connection's universes
+    # (ApiCredential#grant_universe!).
+    if content_class != Universe && !scope.covers?(universe_id.presence)
       raise Forbidden, universe_id.present? ? "This connection can't use universe #{universe_id}." :
                                               "This connection can only create pages inside its universes. Pass a universe_id."
     end

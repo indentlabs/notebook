@@ -64,6 +64,15 @@ class ApiCredential
     universe_scope.apply(relation)
   end
 
+  # A connection limited to some universes keeps access to the universes it creates, so an
+  # assistant can start a new world and keep working in it without seeing the user's others.
+  def grant_universe!(universe)
+    return if session? || universe_scope.covers_record?(universe)
+
+    @universe_scope = universe_scope.with_universe(universe.id)
+    (api_key || oauth_token)&.update_column(:universe_scope, @universe_scope.to_s)
+  end
+
   def oauth_application
     oauth_token&.application
   end

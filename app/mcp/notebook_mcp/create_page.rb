@@ -30,6 +30,7 @@ module NotebookMcp
         fields:        fields || {},
         scope:         credential.universe_scope
       )
+      credential.grant_universe!(page) if page.is_a?(Universe)
       record!(credential, :create_page, page)
       ApiPagePresenter.full(page, credential)
     end

@@ -188,13 +188,20 @@ class Api::V1::PagesApiTest < ActionDispatch::IntegrationTest
 
     post '/api/v1/pages/characters', headers: headers(token), as: :json, params: { name: 'Stray' }
     assert_response :forbidden
+    @user.update!(selected_billing_plan_id: 4) # Premium, which creating universes needs
     post '/api/v1/pages/universes', headers: headers(token), as: :json, params: { name: 'New world' }
-    assert_response :forbidden
+    assert_response :created
+    new_world = json['id']
+    assert_equal [@universe.id, new_world].sort.join(' '), ApiKey.find_by(name: 'Eldoria only').universe_scope
+    post '/api/v1/pages/characters', headers: headers(token), as: :json, params: { name: 'Settler', universe_id: new_world }
+    assert_response :created
+    get '/api/v1/pages/universes', headers: headers(token)
+    assert_equal [@universe.id, new_world].sort, json['data'].map { |u| u['id'] }.sort
     post '/api/v1/pages/characters', headers: headers(token), as: :json, params: { name: 'Welcome', universe_id: @universe.id }
     assert_response :created
 
     get '/api/v1/me', headers: headers(token)
-    assert_equal 'Eldoria', json['universes']
+    assert_equal 'Eldoria and New world', json['universes']
   end
 
   test "writes are logged in the activity log" do

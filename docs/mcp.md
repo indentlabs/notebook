@@ -48,7 +48,8 @@ Both the OAuth consent screen and the token form let users choose:
   `oauth_access_grants` and `oauth_access_tokens` (Doorkeeper's `custom_access_token_attributes`
   copies it from the grant to tokens and refreshed tokens). `ApiCredential#covers?` and
   `#apply_scope` enforce it in REST, MCP and `PageWriter` (creating, moving and linking pages).
-  Creating a universe needs "all universes".
+  A universe created through a limited connection is added to that connection's universes
+  (`ApiCredential#grant_universe!`), so it can keep working there.
 
 Reads of single pages, documents and universe overviews, and every write, are recorded in
 `ApiActivity` and shown per app and per token on `/settings/api-tokens`.

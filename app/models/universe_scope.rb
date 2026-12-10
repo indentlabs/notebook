@@ -81,6 +81,15 @@ class UniverseScope
     include_unassigned? ? in_universes.or(relation.where(universe_id: nil)) : in_universes
   end
 
+  # This scope plus one more universe (e.g. one the connection just created)
+  def with_universe(universe_id)
+    return self if all_universes?
+
+    parts = (universe_ids + [universe_id.to_i]).uniq.sort.map(&:to_s)
+    parts << UNASSIGNED if include_unassigned?
+    self.class.new(parts.join(' '))
+  end
+
   def to_s
     return nil if everything?
 

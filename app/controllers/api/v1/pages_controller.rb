@@ -87,6 +87,7 @@ module Api
           scope:         @credential.universe_scope
         )
         @updates_used_this_request += 1
+        @credential.grant_universe!(content) if content.is_a?(Universe)
         ApiActivity.record!(@credential, :create_page, content)
 
         render json: page_json(content), status: :created
