@@ -29,7 +29,7 @@
             <div id="editor"
                  class="editable js-can-mention-pages prose prose-lg dark:prose-invert max-w-none min-h-[60vh] focus:outline-none text-gray-900 dark:text-gray-100"
                  data-save-url="<%= document_url(@document) %>"
-                 x-ref="editor"><%= @document.body.try(:html_safe) %></div>
+                 x-ref="editor"><%= DocumentHtmlSanitizer.sanitize(@document.body).html_safe %></div>
 
             <!-- Include shared dropdown template for @mentions -->
             <%= render partial: 'javascripts/content_linking_dropdown' %>
