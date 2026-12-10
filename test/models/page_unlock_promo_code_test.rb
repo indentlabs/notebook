@@ -49,4 +49,35 @@ class PageUnlockPromoCodeTest < ActiveSupport::TestCase
     assert_equal 0, @code.reload.uses_remaining
     assert_empty @code.promotions
   end
+
+  test "promotions from a code last the code's days_active" do
+    @code.update!(days_active: 31)
+    travel_to Time.zone.local(2026, 12, 1, 12) do
+      assert @code.activate!(users(:one))
+    end
+
+    @code.promotions.each do |promotion|
+      assert_in_delta Time.zone.local(2027, 1, 1, 12).to_i, promotion.expires_at.to_i, 1
+    end
+  end
+
+  test "two redemptions by the same user at once take only one use" do
+    @code.update!(uses_remaining: 5)
+    first_copy  = PageUnlockPromoCode.find(@code.id)
+    second_copy = PageUnlockPromoCode.find(@code.id)
+
+    assert first_copy.activate!(users(:one))
+
+    # The second request checked for an earlier redemption before the first
+    # one saved its promotions, so it gets as far as creating its own.
+    not_redeemed_yet = Struct.new(:exists?).new(false)
+    promotions = SimpleDelegator.new(second_copy.promotions)
+    promotions.define_singleton_method(:where) { |*| not_redeemed_yet }
+    second_copy.define_singleton_method(:promotions) { promotions }
+
+    refute second_copy.activate!(users(:one))
+
+    assert_equal 4, @code.reload.uses_remaining
+    assert_equal %w[Creature Flora], @code.promotions.where(user: users(:one)).pluck(:content_type).sort
+  end
 end
