@@ -10,7 +10,7 @@ class AiLandingPagesTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_select '#mcp-address', text: 'http://www.example.com/mcp'
     assert_includes response.body, 'View only'
-    assert_includes response.body, 'never delete'
+    assert_includes response.body, 'Nothing gets deleted'
   end
 
   test "the developer page lists every MCP tool from the server itself" do

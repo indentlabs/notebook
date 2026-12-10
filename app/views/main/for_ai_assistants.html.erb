@@ -1,169 +1,215 @@
 <% mcp_url = OauthMetadataController.mcp_url(request) %>
 <div class="bg-white dark:bg-gray-900">
-  <section class="bg-gradient-to-br from-blue-600 to-indigo-700 text-white">
-    <div class="max-w-5xl mx-auto px-6 py-20 text-center">
-      <p class="text-sm font-semibold uppercase tracking-wider text-blue-200">Notebook.ai + AI assistants</p>
-      <h1 class="mt-3 text-4xl md:text-5xl font-bold">Bring your worlds into your AI conversations</h1>
-      <p class="mt-6 text-xl text-blue-100 max-w-3xl mx-auto">
-        Connect your notebook to Claude, ChatGPT or another AI assistant, and it can look up your characters,
-        locations and chapters while you brainstorm, instead of you copying and pasting them in.
-      </p>
-      <div class="mt-10 flex flex-col sm:flex-row justify-center gap-4">
-        <a href="#connect" class="px-6 py-3 rounded-md bg-white text-blue-700 font-semibold shadow hover:bg-blue-50">How to connect</a>
-        <a href="#control" class="px-6 py-3 rounded-md border border-white text-white font-semibold hover:bg-white hover:bg-opacity-10">What it can and can't do</a>
+  <%# Hero: the pitch on the left, an illustrated conversation on the right %>
+  <section class="bg-gradient-to-br from-blue-600 to-indigo-700 text-white overflow-hidden">
+    <div class="max-w-6xl mx-auto px-6 py-16 lg:py-20 grid gap-12 lg:grid-cols-2 items-center">
+      <div>
+        <p class="text-sm font-semibold uppercase tracking-wider text-blue-200">Notebook.ai + Claude, ChatGPT and more</p>
+        <h1 class="mt-3 text-4xl md:text-5xl font-bold leading-tight">Bring your worlds into your AI conversations</h1>
+        <p class="mt-6 text-lg text-blue-100">
+          Connect your notebook once, and your assistant can look up your characters, locations and chapters while you
+          brainstorm. No more copying and pasting your notes into every chat.
+        </p>
+        <div class="mt-8 flex flex-col sm:flex-row gap-3">
+          <a href="#connect" class="px-6 py-3 rounded-md bg-white text-blue-700 font-semibold shadow hover:bg-blue-50 text-center">Connect in 2 minutes</a>
+          <a href="#control" class="px-6 py-3 rounded-md border border-white text-white font-semibold hover:bg-blue-700 text-center">See what it can and can't do</a>
+        </div>
+      </div>
+
+      <div aria-label="An example conversation">
+        <div class="rounded-xl bg-white text-gray-800 shadow-2xl overflow-hidden">
+          <div class="flex items-center px-4 py-2 bg-gray-100 border-b border-gray-200">
+            <span class="w-3 h-3 rounded-full bg-red-400 mr-1"></span>
+            <span class="w-3 h-3 rounded-full bg-yellow-400 mr-1"></span>
+            <span class="w-3 h-3 rounded-full bg-green-400 mr-3"></span>
+            <span class="text-xs text-gray-500">Your AI assistant</span>
+          </div>
+          <div class="p-5 space-y-4 text-sm">
+            <div class="flex justify-end">
+              <div class="max-w-xs rounded-2xl bg-blue-600 text-white px-4 py-2">
+                What do I already have on Captain Mira Voss? Anything that clashes with chapter 12?
+              </div>
+            </div>
+            <div class="flex items-center text-xs text-gray-500">
+              <i class="material-icons text-base text-blue-600 mr-1">menu_book</i>
+              Read <span class="font-medium text-gray-700 mx-1">Mira Voss</span> and <span class="font-medium text-gray-700 mx-1">Chapter 12</span> from Notebook.ai
+            </div>
+            <div class="max-w-sm rounded-2xl bg-gray-100 px-4 py-3 space-y-2">
+              <p>From your notebook, Mira is a smuggler captain in <strong>Kessel Reach</strong>, best friends with <strong>Tobin Hale</strong>, and afraid of deep water.</p>
+              <p>One clash: chapter 12 has her diving into the harbor without hesitating. Want me to add a note about how she got past that fear?</p>
+            </div>
+          </div>
+        </div>
+        <p class="mt-3 text-center text-xs text-blue-200">Illustration. Your assistant's look and wording will differ.</p>
       </div>
     </div>
   </section>
 
-  <section class="max-w-5xl mx-auto px-6 py-16">
+  <%# Example uses %>
+  <section class="max-w-6xl mx-auto px-6 py-16">
     <h2 class="text-3xl font-bold text-gray-900 dark:text-white text-center">What you can ask for</h2>
     <p class="mt-3 text-center text-gray-600 dark:text-gray-400 max-w-2xl mx-auto">
-      Once connected, your assistant can read the pages you've already written and, if you let it, add to them.
-      A few things writers use it for:
+      Your assistant reads the pages you've already written and, if you let it, adds to them. It knows every page type
+      (characters, locations, creatures, religions and the rest), your universes and your documents.
     </p>
-    <div class="mt-10 grid gap-6 md:grid-cols-2">
+    <div class="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
       <% [
-           ['search', 'Remember what you wrote', '"What do I already have on Captain Mira Voss? Summarize her backstory and who she\'s linked to."'],
-           ['fact_check', 'Check for continuity', '"Here\'s chapter 12. Does anything in it contradict my notes on the Drowned Isles?"'],
-           ['add_circle', 'Turn brainstorms into pages', '"We just came up with three rival smuggling guilds. Make a page for each one in my Kessel Reach universe."'],
-           ['edit_note', 'Fill in the gaps', '"Look at my characters in Eldoria and suggest what to put in the fields I left empty. Add the ones I like."']
-         ].each do |icon, title, example| %>
-        <div class="rounded-lg border border-gray-200 dark:border-gray-700 p-6">
-          <div class="flex items-center">
-            <i class="material-icons text-blue-600 dark:text-blue-400 mr-3"><%= icon %></i>
-            <h3 class="text-lg font-semibold text-gray-900 dark:text-white"><%= title %></h3>
+           ['search', 'bg-blue-100 text-blue-600', 'Remember what you wrote', '"Summarize Mira\'s backstory and who she\'s linked to."'],
+           ['fact_check', 'bg-green-100 text-green-600', 'Check continuity', '"Does chapter 12 contradict my notes on the Drowned Isles?"'],
+           ['add_circle', 'bg-purple-100 text-purple-600', 'Turn ideas into pages', '"Make a page for each of the three smuggling guilds we just invented."'],
+           ['edit_note', 'bg-yellow-100 text-yellow-700', 'Fill in the gaps', '"Suggest what to put in the fields I left empty, and add the ones I like."']
+         ].each do |icon, colors, title, example| %>
+        <div class="rounded-xl border border-gray-200 dark:border-gray-700 p-6 hover:shadow-md transition-shadow">
+          <div class="w-12 h-12 rounded-full flex items-center justify-center <%= colors %>">
+            <i class="material-icons"><%= icon %></i>
           </div>
-          <p class="mt-3 text-gray-600 dark:text-gray-300 italic"><%= example %></p>
+          <h3 class="mt-4 text-lg font-semibold text-gray-900 dark:text-white"><%= title %></h3>
+          <p class="mt-2 text-gray-600 dark:text-gray-300 italic"><%= example %></p>
         </div>
       <% end %>
     </div>
-    <p class="mt-8 text-center text-gray-600 dark:text-gray-400">
-      It works with your universes, every kind of page (characters, locations, creatures, religions and the rest),
-      and your documents.
-    </p>
   </section>
 
+  <%# How to connect: three steps, then per-app instructions %>
   <section id="connect" class="bg-gray-50 dark:bg-gray-800">
-    <div class="max-w-5xl mx-auto px-6 py-16">
+    <div class="max-w-6xl mx-auto px-6 py-16">
       <h2 class="text-3xl font-bold text-gray-900 dark:text-white text-center">How to connect</h2>
-      <p class="mt-3 text-center text-gray-600 dark:text-gray-400 max-w-2xl mx-auto">
-        Your assistant needs one address. You'll be asked to sign in to Notebook.ai and choose what it can reach.
-      </p>
-      <div class="mt-6 max-w-xl mx-auto rounded-md bg-white dark:bg-gray-900 border border-gray-300 dark:border-gray-600 p-4 text-center">
-        <code class="text-lg font-mono text-gray-900 dark:text-white" id="mcp-address"><%= mcp_url %></code>
-      </div>
+      <p class="mt-3 text-center text-gray-600 dark:text-gray-400">Three steps, about two minutes. You only do it once.</p>
 
-      <div class="mt-10 grid gap-6 md:grid-cols-3">
-        <div class="rounded-lg bg-white dark:bg-gray-900 p-6 shadow-sm">
-          <h3 class="text-lg font-semibold text-gray-900 dark:text-white">Claude</h3>
-          <ol class="mt-3 list-decimal list-inside space-y-2 text-gray-600 dark:text-gray-300">
-            <li>In Claude, open <strong>Customize &gt; Connectors</strong>.</li>
-            <li>Choose <strong>Add</strong>, then <strong>Add custom connector</strong>.</li>
-            <li>Paste the address above and continue.</li>
-            <li>Sign in to Notebook.ai and approve.</li>
-          </ol>
-          <p class="mt-3 text-sm text-gray-500 dark:text-gray-400">On Team and Enterprise plans, an organization owner adds the connector first.</p>
+      <ol class="mt-10 grid gap-6 md:grid-cols-3">
+        <li class="rounded-xl bg-white dark:bg-gray-900 p-6 shadow-sm">
+          <span class="inline-flex w-8 h-8 rounded-full bg-blue-600 text-white font-bold items-center justify-center">1</span>
+          <h3 class="mt-3 font-semibold text-gray-900 dark:text-white">Copy your notebook's address</h3>
+          <div class="mt-3 flex items-center rounded-md border border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-800">
+            <code class="flex-1 px-3 py-2 text-sm font-mono text-gray-900 dark:text-white truncate" id="mcp-address"><%= mcp_url %></code>
+            <button type="button" class="px-3 py-2 text-sm font-medium text-blue-600 hover:text-blue-800 border-l border-gray-300 dark:border-gray-600"
+                    onclick="navigator.clipboard.writeText(document.getElementById('mcp-address').textContent); this.textContent = 'Copied';">Copy</button>
+          </div>
+        </li>
+        <li class="rounded-xl bg-white dark:bg-gray-900 p-6 shadow-sm">
+          <span class="inline-flex w-8 h-8 rounded-full bg-blue-600 text-white font-bold items-center justify-center">2</span>
+          <h3 class="mt-3 font-semibold text-gray-900 dark:text-white">Add it to your assistant</h3>
+          <p class="mt-3 text-gray-600 dark:text-gray-300">Paste it as a new connector. The steps for each app are just below.</p>
+        </li>
+        <li class="rounded-xl bg-white dark:bg-gray-900 p-6 shadow-sm">
+          <span class="inline-flex w-8 h-8 rounded-full bg-blue-600 text-white font-bold items-center justify-center">3</span>
+          <h3 class="mt-3 font-semibold text-gray-900 dark:text-white">Sign in and choose what it can reach</h3>
+          <div class="mt-3 rounded-md border border-gray-200 dark:border-gray-700 p-3 text-sm text-gray-700 dark:text-gray-300 space-y-1" aria-hidden="true">
+            <div class="flex items-center"><span class="w-3 h-3 rounded-full border-4 border-blue-600 mr-2"></span>View only</div>
+            <div class="flex items-center"><span class="w-3 h-3 rounded-full border border-gray-400 mr-2"></span>View and edit</div>
+            <div class="flex items-center pt-1 border-t border-gray-100 dark:border-gray-800"><i class="material-icons text-sm text-blue-600 mr-1">check_box</i>Eldoria <i class="material-icons text-sm text-gray-400 ml-3 mr-1">check_box_outline_blank</i>Kessel Reach</div>
+          </div>
+        </li>
+      </ol>
+
+      <div class="mt-10 rounded-xl bg-white dark:bg-gray-900 shadow-sm" x-data="{ app: 'claude' }">
+        <div class="flex border-b border-gray-200 dark:border-gray-700 overflow-x-auto" role="tablist">
+          <% [['claude', 'Claude'], ['chatgpt', 'ChatGPT'], ['code', 'Claude Code and other tools']].each do |key, label| %>
+            <button type="button" role="tab" @click="app = '<%= key %>'"
+                    :class="app === '<%= key %>' ? 'border-blue-600 text-blue-700' : 'border-transparent text-gray-500'"
+                    class="px-5 py-3 text-sm font-semibold border-b-2 whitespace-nowrap hover:text-blue-700 <%= key == 'claude' ? 'border-blue-600 text-blue-700' : 'border-transparent text-gray-500' %>"><%= label %></button>
+          <% end %>
         </div>
-        <div class="rounded-lg bg-white dark:bg-gray-900 p-6 shadow-sm">
-          <h3 class="text-lg font-semibold text-gray-900 dark:text-white">ChatGPT</h3>
-          <ol class="mt-3 list-decimal list-inside space-y-2 text-gray-600 dark:text-gray-300">
-            <li>Open ChatGPT's <strong>Plugins</strong> page.</li>
-            <li>Choose <strong>+</strong>, then <strong>Add custom MCP server</strong>.</li>
-            <li>Paste the address above and pick <strong>OAuth</strong> for sign-in.</li>
-            <li>Install it, then sign in to Notebook.ai and approve.</li>
-          </ol>
-          <p class="mt-3 text-sm text-gray-500 dark:text-gray-400">ChatGPT asks you to confirm before each change it makes.</p>
-        </div>
-        <div class="rounded-lg bg-white dark:bg-gray-900 p-6 shadow-sm">
-          <h3 class="text-lg font-semibold text-gray-900 dark:text-white">Claude Code and other tools</h3>
-          <p class="mt-3 text-gray-600 dark:text-gray-300">Run this in a terminal, then type <code>/mcp</code> in Claude Code to sign in:</p>
-          <pre class="mt-3 text-xs bg-gray-100 dark:bg-gray-800 rounded p-3 whitespace-pre-wrap break-all"><code>claude mcp add --transport http notebook <%= mcp_url %></code></pre>
-          <p class="mt-3 text-sm text-gray-500 dark:text-gray-400">
-            Any app that supports remote MCP servers works the same way. See the <%= link_to 'developer guide', developers_path, class: 'text-blue-600 dark:text-blue-400 underline' %>.
-          </p>
+        <div class="p-6">
+          <div x-show="app === 'claude'">
+            <ol class="list-decimal list-inside space-y-2 text-gray-700 dark:text-gray-300">
+              <li>In Claude, open <strong>Customize &gt; Connectors</strong>.</li>
+              <li>Choose <strong>Add</strong>, then <strong>Add custom connector</strong>.</li>
+              <li>Paste the address and continue.</li>
+              <li>Sign in to Notebook.ai and approve.</li>
+            </ol>
+            <p class="mt-4 text-sm text-gray-500 dark:text-gray-400">On Team and Enterprise plans, an organization owner adds the connector first, then members choose Connect.</p>
+          </div>
+          <div x-show="app === 'chatgpt'" x-cloak>
+            <ol class="list-decimal list-inside space-y-2 text-gray-700 dark:text-gray-300">
+              <li>Open ChatGPT's <strong>Plugins</strong> page.</li>
+              <li>Choose <strong>+</strong>, then <strong>Add custom MCP server</strong>.</li>
+              <li>Paste the address and pick <strong>OAuth</strong> for sign-in.</li>
+              <li>Install it, then sign in to Notebook.ai and approve.</li>
+            </ol>
+            <p class="mt-4 text-sm text-gray-500 dark:text-gray-400">ChatGPT asks you to confirm before each change it makes.</p>
+          </div>
+          <div x-show="app === 'code'" x-cloak>
+            <p class="text-gray-700 dark:text-gray-300">Run this in a terminal, then type <code>/mcp</code> in Claude Code to sign in:</p>
+            <pre class="mt-3 text-sm bg-gray-900 text-gray-100 rounded-md p-4 whitespace-pre-wrap break-all"><code>claude mcp add --transport http notebook <%= mcp_url %></code></pre>
+            <p class="mt-4 text-sm text-gray-500 dark:text-gray-400">
+              Any app that supports remote MCP servers connects the same way. The <%= link_to 'developer guide', developers_path, class: 'text-blue-600 dark:text-blue-400 underline' %> has the details.
+            </p>
+          </div>
         </div>
       </div>
-      <p class="mt-6 text-center text-sm text-gray-500 dark:text-gray-400">
-        These menus are named by Claude and ChatGPT and sometimes change. If you can't find them, look for "connectors" or "MCP" in your assistant's settings.
+      <p class="mt-4 text-center text-sm text-gray-500 dark:text-gray-400">
+        Claude and ChatGPT name these menus and sometimes rename them. If you can't find them, look for "connectors" or "MCP" in your assistant's settings.
       </p>
     </div>
   </section>
 
-  <section id="control" class="max-w-5xl mx-auto px-6 py-16">
+  <%# Control %>
+  <section id="control" class="max-w-6xl mx-auto px-6 py-16">
     <h2 class="text-3xl font-bold text-gray-900 dark:text-white text-center">You stay in control</h2>
-    <div class="mt-10 grid gap-8 md:grid-cols-2">
-      <div>
-        <h3 class="text-lg font-semibold text-gray-900 dark:text-white">View only, or view and edit</h3>
-        <p class="mt-2 text-gray-600 dark:text-gray-300">
-          When you approve an assistant, it starts as <strong>View only</strong>: it can read your pages and documents but not change them.
-          Pick <strong>View and edit</strong> if you want it to create and update pages for you.
-        </p>
-      </div>
-      <div>
-        <h3 class="text-lg font-semibold text-gray-900 dark:text-white">Only the universes you choose</h3>
-        <p class="mt-2 text-gray-600 dark:text-gray-300">
-          Let it see all your universes, or tick just the ones you're working on. Everything else in your notebook stays out of reach.
-        </p>
-      </div>
-      <div>
-        <h3 class="text-lg font-semibold text-gray-900 dark:text-white">It can never delete anything</h3>
-        <p class="mt-2 text-gray-600 dark:text-gray-300">
-          Assistants can't delete pages or documents, even with edit access. Deleting only happens on the website, by you.
-        </p>
-      </div>
-      <div>
-        <h3 class="text-lg font-semibold text-gray-900 dark:text-white">See what it did, and disconnect any time</h3>
-        <p class="mt-2 text-gray-600 dark:text-gray-300">
-          <strong>Settings &gt; API tokens</strong> lists every connected app with a log of the pages it read and changed.
-          One click on <strong>Disconnect</strong> cuts off its access.
-        </p>
-      </div>
+    <div class="mt-10 grid gap-8 sm:grid-cols-2 lg:grid-cols-4">
+      <% [
+           ['visibility', 'View only, unless you say so',
+            'Assistants start as <strong>View only</strong>: they read your pages but can\'t change them. Choose <strong>View and edit</strong> to let them create and update pages.'],
+           ['folder_special', 'Only the universes you pick',
+            'Share all your universes, or tick just the ones you\'re working on. If it creates a new universe for you, it can keep working there too.'],
+           ['delete_forever', 'Nothing gets deleted',
+            'Even with edit access, assistants can\'t delete pages or documents. Deleting only happens on the website, by you.'],
+           ['history', 'See what it did, disconnect any time',
+            '<strong>Settings &gt; API tokens</strong> shows each app\'s recent reads and edits, with a <strong>Disconnect</strong> button.']
+         ].each do |icon, title, body| %>
+        <div class="text-center">
+          <div class="mx-auto w-14 h-14 rounded-2xl bg-blue-50 dark:bg-gray-800 flex items-center justify-center">
+            <i class="material-icons text-3xl text-blue-600 dark:text-blue-400"><%= icon %></i>
+          </div>
+          <h3 class="mt-4 font-semibold text-gray-900 dark:text-white"><%= title %></h3>
+          <p class="mt-2 text-sm text-gray-600 dark:text-gray-300"><%= body.html_safe %></p>
+        </div>
+      <% end %>
     </div>
   </section>
 
+  <%# FAQ %>
   <section class="bg-gray-50 dark:bg-gray-800">
     <div class="max-w-3xl mx-auto px-6 py-16">
       <h2 class="text-3xl font-bold text-gray-900 dark:text-white text-center">Questions</h2>
-      <dl class="mt-8 space-y-6">
-        <div>
-          <dt class="font-semibold text-gray-900 dark:text-white">What is "MCP"?</dt>
-          <dd class="mt-1 text-gray-600 dark:text-gray-300">
-            The Model Context Protocol is a standard way for AI assistants to use other apps. Claude, ChatGPT and many other
-            assistants support it, so Notebook.ai only needs one connection that works with all of them.
-          </dd>
-        </div>
-        <div>
-          <dt class="font-semibold text-gray-900 dark:text-white">Does the assistant see my private pages?</dt>
-          <dd class="mt-1 text-gray-600 dark:text-gray-300">
-            Yes, within the universes you chose, because they're yours. Your privacy settings for other people don't change:
-            nobody else can see private pages because you connected an assistant.
-          </dd>
-        </div>
-        <div>
-          <dt class="font-semibold text-gray-900 dark:text-white">What does Claude or ChatGPT do with what it reads?</dt>
-          <dd class="mt-1 text-gray-600 dark:text-gray-300">
-            The assistant only reads from your notebook when a conversation needs it. What it reads becomes part of that conversation,
-            which your assistant's own privacy and data settings cover.
-          </dd>
-        </div>
-        <div>
-          <dt class="font-semibold text-gray-900 dark:text-white">Do I need a password or code from Notebook.ai?</dt>
-          <dd class="mt-1 text-gray-600 dark:text-gray-300">
-            No. You sign in to Notebook.ai as usual when your assistant asks. If you write your own scripts, you can create a personal
-            access token under Settings &gt; API tokens instead.
-          </dd>
-        </div>
-      </dl>
-      <div class="mt-12 text-center">
-        <% if user_signed_in? %>
-          <%= link_to 'Manage connected apps', api_tokens_path, class: 'inline-block px-6 py-3 rounded-md bg-blue-600 text-white font-semibold shadow hover:bg-blue-700' %>
-        <% else %>
-          <%= link_to 'Create your free notebook', new_user_registration_path, class: 'inline-block px-6 py-3 rounded-md bg-blue-600 text-white font-semibold shadow hover:bg-blue-700' %>
+      <div class="mt-8 space-y-3">
+        <% [
+             ['What is "MCP"?',
+              'The Model Context Protocol is a standard way for AI assistants to use other apps. Claude, ChatGPT and many other assistants support it, so Notebook.ai only needs one connection that works with all of them.'],
+             ['Does the assistant see my private pages?',
+              'Yes, within the universes you chose, because they\'re yours. Your privacy settings for other people don\'t change: nobody else can see private pages because you connected an assistant.'],
+             ['What does Claude or ChatGPT do with what it reads?',
+              'The assistant only reads from your notebook when a conversation needs it. What it reads becomes part of that conversation, which your assistant\'s own privacy and data settings cover.'],
+             ['Do I need a password or code from Notebook.ai?',
+              'No. You sign in to Notebook.ai as usual when your assistant asks. If you write your own scripts, you can create a personal access token under Settings > API tokens instead.'],
+             ['How do I stop it?',
+              'Open Settings > API tokens and choose Disconnect next to the app. It loses access right away. You can also remove the connector in your assistant.']
+           ].each do |question, answer| %>
+          <details class="group rounded-lg bg-white dark:bg-gray-900 shadow-sm">
+            <summary class="flex items-center justify-between cursor-pointer px-5 py-4 font-semibold text-gray-900 dark:text-white">
+              <%= question %>
+              <i class="material-icons text-gray-400 transition-transform group-open:rotate-180">expand_more</i>
+            </summary>
+            <p class="px-5 pb-4 text-gray-600 dark:text-gray-300"><%= answer %></p>
+          </details>
         <% end %>
-        <p class="mt-4 text-sm text-gray-500 dark:text-gray-400">
-          Building something? Read the <%= link_to 'developer guide', developers_path, class: 'text-blue-600 dark:text-blue-400 underline' %>.
-        </p>
       </div>
     </div>
+  </section>
+
+  <section class="max-w-4xl mx-auto px-6 py-16 text-center">
+    <h2 class="text-2xl font-bold text-gray-900 dark:text-white">Ready to bring your notebook along?</h2>
+    <div class="mt-6 flex flex-col sm:flex-row justify-center gap-3">
+      <% if user_signed_in? %>
+        <%= link_to 'Manage connected apps', api_tokens_path, class: 'px-6 py-3 rounded-md bg-blue-600 text-white font-semibold shadow hover:bg-blue-700' %>
+      <% else %>
+        <%= link_to 'Create your free notebook', new_user_registration_path, class: 'px-6 py-3 rounded-md bg-blue-600 text-white font-semibold shadow hover:bg-blue-700' %>
+      <% end %>
+      <a href="#connect" class="px-6 py-3 rounded-md border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 font-semibold hover:bg-gray-50 dark:hover:bg-gray-800">How to connect</a>
+    </div>
+    <p class="mt-6 text-sm text-gray-500 dark:text-gray-400">
+      Building something? Read the <%= link_to 'developer guide', developers_path, class: 'text-blue-600 dark:text-blue-400 underline' %>.
+    </p>
   </section>
 </div>
