@@ -10,10 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema.define(version: 2026_12_10_180000) do
-
-  # These are extensions that must be enabled in order to support this database
-  enable_extension "plpgsql"
+ActiveRecord::Schema.define(version: 2026_12_10_190000) do
 
   create_table "active_storage_attachments", force: :cascade do |t|
     t.string "name", null: false
@@ -178,7 +175,7 @@ ActiveRecord::Schema.define(version: 2026_12_10_180000) do
     t.integer "word_count_cache"
     t.index ["attribute_field_id", "deleted_at", "entity_id", "entity_type"], name: "attributes_afi_deleted_at_entity_id_entity_type"
     t.index ["attribute_field_id", "deleted_at"], name: "index_attributes_on_attribute_field_id_and_deleted_at"
-    t.index ["attribute_field_id", "entity_id", "entity_type"], name: "index_attributes_unique_live_value", unique: true, where: "(deleted_at IS NULL)"
+    t.index ["attribute_field_id", "entity_id", "entity_type"], name: "index_attributes_unique_live_value", unique: true, where: "deleted_at IS NULL"
     t.index ["attribute_field_id", "user_id", "entity_type", "entity_id", "deleted_at"], name: "attributes_afi_ui_et_ei_da"
     t.index ["deleted_at", "attribute_field_id", "entity_type", "entity_id"], name: "deleted_at__attribute_field_id__entity_type_and_id"
     t.index ["deleted_at", "user_id", "attribute_field_id", "entity_type", "entity_id", "id"], name: "all_the_export_fields_with_sort"
@@ -2551,7 +2548,7 @@ ActiveRecord::Schema.define(version: 2026_12_10_180000) do
     t.datetime "deleted_at"
     t.integer "editor_pick_position"
     t.index ["content_type", "content_id"], name: "polycontent_collection_index"
-    t.index ["page_collection_id", "editor_pick_position"], name: "index_page_collection_submissions_on_editor_pick_position", unique: true, where: "(editor_pick_position IS NOT NULL)"
+    t.index ["page_collection_id", "editor_pick_position"], name: "index_page_collection_submissions_on_editor_pick_position", unique: true, where: "editor_pick_position IS NOT NULL"
     t.index ["page_collection_id"], name: "index_page_collection_submissions_on_page_collection_id"
     t.index ["user_id", "accepted_at"], name: "index_page_collection_submissions_on_user_accepted"
     t.index ["user_id"], name: "index_page_collection_submissions_on_user_id"
@@ -3343,7 +3340,7 @@ ActiveRecord::Schema.define(version: 2026_12_10_180000) do
   create_table "thredded_post_moderation_records", force: :cascade do |t|
     t.integer "post_id"
     t.integer "messageboard_id"
-    t.text "post_content"
+    t.text "post_content", limit: 65535
     t.integer "post_user_id"
     t.text "post_user_name"
     t.integer "moderator_id"
@@ -3355,7 +3352,7 @@ ActiveRecord::Schema.define(version: 2026_12_10_180000) do
 
   create_table "thredded_posts", force: :cascade do |t|
     t.integer "user_id"
-    t.text "content"
+    t.text "content", limit: 65535
     t.string "source", limit: 191, default: "web"
     t.integer "postable_id", null: false
     t.integer "messageboard_id", null: false
@@ -3380,7 +3377,7 @@ ActiveRecord::Schema.define(version: 2026_12_10_180000) do
 
   create_table "thredded_private_posts", force: :cascade do |t|
     t.integer "user_id"
-    t.text "content"
+    t.text "content", limit: 65535
     t.integer "postable_id", null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
@@ -3499,7 +3496,7 @@ ActiveRecord::Schema.define(version: 2026_12_10_180000) do
     t.integer "user_id", null: false
     t.integer "topic_id", null: false
     t.datetime "created_at", null: false
-    t.integer "reason", limit: 2
+    t.integer "reason", limit: 1
     t.index ["user_id", "topic_id"], name: "thredded_user_topic_follows_user_topic", unique: true
   end
 
