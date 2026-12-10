@@ -78,7 +78,7 @@ class AccountSettingsUpdateTest < ActionDispatch::IntegrationTest
 
     update_account(password: 'newpassword', password_confirmation: 'newpassword', current_password: 'wrong')
     assert_response :unprocessable_entity
-    assert_includes response.body, 'Change Password'
+    assert_select '#user_password_confirmation' # the password page, not the main settings page
     assert @user.reload.valid_password?('password')
   end
 
