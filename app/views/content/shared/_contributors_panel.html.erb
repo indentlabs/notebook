@@ -54,12 +54,23 @@
                     <% if contributor.user.present? %>
                       Can edit all content in this universe
                     <% else %>
-                      Invitation pending
+                      Invitation pending until they open the link in their email
                     <% end %>
                   </div>
                 </div>
               </div>
               
+              <div class="flex items-center">
+              <% if contributor.user.nil? %>
+                <%= button_to resend_contributor_invite_path(contributor.id),
+                            method: :post,
+                            form: { class: "inline-block" },
+                            title: "Send the invitation email again",
+                            class: "text-purple-500 hover:bg-purple-50 dark:hover:bg-purple-900 p-2 rounded transition-colors",
+                            data: { turbo: false } do %>
+                  <i class="material-icons text-sm">forward_to_inbox</i>
+                <% end %>
+              <% end %>
               <%= button_to remove_contributor_path(contributor.id),
                           method: :delete,
                           form: { 
@@ -70,6 +81,7 @@
                           data: { turbo: false } do %>
                 <i class="material-icons text-sm">remove_circle</i>
               <% end %>
+              </div>
             </div>
           <% end %>
         </div>

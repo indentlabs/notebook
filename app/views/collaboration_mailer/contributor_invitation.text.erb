@@ -2,9 +2,17 @@ Hello!
 
 <%= @inviter.name %> is creating their own universes on Notebook.ai and has invited you to collaborate on their <%= @universe.name %> universe.
 
-To get started, simply sign up or sign in to https://www.notebook.ai/ with this email address and look for <%= @universe.name %> under your Universes tab. You can also navigate directly to the universe at <%= universe_url(@universe) %> and get started from there.
+<% if @invite_token -%>
+To get started, open your invitation at the link below. If you don't have a Notebook.ai account yet, you'll be able to sign up first.
 
-If you are signing up for an account for the first time, you can use the following link to credit <%= @universe.user.name %> with a referral: <%= "https://www.notebook.ai/?referral_code=#{@universe.user.referral_code.code}" %>
+<%= contributor_invite_url(token: @invite_token) %>
+
+This link works once and expires in 30 days. If it stops working, ask <%= @inviter.name %> to send a new invitation.
+
+If you are signing up for an account for the first time, you can use the following link to credit <%= @universe.user.name %> with a referral: <%= "https://www.notebook.ai/?referral_code=#{@universe.user.referral_code&.code}" %>
+<% else -%>
+You've already been added. To get started, simply sign in to https://www.notebook.ai/ and look for <%= @universe.name %> under your Universes tab. You can also navigate directly to the universe at <%= universe_url(@universe) %> and get started from there.
+<% end -%>
 
 Happy worldbuilding!
 

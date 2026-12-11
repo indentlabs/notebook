@@ -298,6 +298,10 @@ Rails.application.routes.draw do
   delete 'delete_my_account', to: 'users#delete_my_account'
   delete 'contributor/:id/remove', to: 'contributors#destroy', as: :remove_contributor
   post 'universes/:universe_id/contributors', to: 'contributors#create', as: :universe_contributors
+  post 'contributor/:id/resend', to: 'contributors#resend', as: :resend_contributor_invite
+  # The token rides in the query string: it's base64 and can contain slashes
+  get  'universe_invite',        to: 'contributor_invites#show',   as: :contributor_invite
+  post 'universe_invite/accept', to: 'contributor_invites#accept', as: :accept_contributor_invite
   get '/unsubscribe/emails/:code', to: 'emails#one_click_unsubscribe'
 
   get '/universes/:id/contents', to: 'main#table_of_contents', as: :universe_contents

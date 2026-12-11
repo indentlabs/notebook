@@ -102,7 +102,10 @@ Devise.setup do |config|
   # config.pepper = '663d2a93a1c348ef0c540729701ce6767ea5b3f6f68543ddd16549d8dd2f63022af9c7f54c429e5b247566b1b099c1c0d05ac64fdc1c6898dd7495c52b10862d'
 
   # Send a notification email when the user's password is changed
-  # config.send_password_change_notification = false # todo enable this?
+  config.send_password_change_notification = true
+
+  # Send a notification email to the old address when the user's email is changed
+  config.send_email_changed_notification = true
 
   # ==> Configuration for :confirmable
   # A period that the user is allowed to access the website even without
@@ -110,7 +113,9 @@ Devise.setup do |config|
   # able to access the website for two days without confirming their account,
   # access will be blocked just in the third day. Default is 0.days, meaning
   # the user cannot access the website without confirming their account.
-  # config.allow_unconfirmed_access_for = 2.days
+  # nil: accounts are never locked out for being unconfirmed. Confirmable is
+  # only used for email changes (reconfirmable, below).
+  config.allow_unconfirmed_access_for = nil
 
   # A period that the user is allowed to confirm their account before their
   # token becomes invalid. For example, if set to 3.days, the user can confirm

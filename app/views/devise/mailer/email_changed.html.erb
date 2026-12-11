@@ -1,0 +1,9 @@
+<p>Hello <%= @email %>!</p>
+
+<% if @resource.try(:unconfirmed_email?) %>
+  <p>We're contacting you to let you know that your Notebook.ai account's email is being changed to <%= @resource.unconfirmed_email %>. It will switch over once the new address is confirmed.</p>
+<% else %>
+  <p>We're contacting you to let you know that your Notebook.ai account's email has been changed to <%= @resource.email %>.</p>
+<% end %>
+
+<p>If you didn't make this change, reset your password from the sign-in page right away and reply to this email so we can help.</p>
