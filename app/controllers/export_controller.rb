@@ -7,6 +7,32 @@ class ExportController < ApplicationController
 
   def index
     @sidenav_expansion = 'my account'
+    @full_export = current_user.notebook_exports.recent_first.first
+  end
+
+  # Starts a full-notebook zip export in the background (see
+  # docs/notebook_export_format.md). Only one runs at a time per user.
+  def create_full
+    latest = current_user.notebook_exports.recent_first.first
+    if latest&.in_progress? && !latest.stale?
+      redirect_to notebook_export_path, notice: "Your export is already being prepared."
+      return
+    end
+
+    export = current_user.notebook_exports.create!(include_images: params[:include_images] != '0')
+    current_user.notebook_exports.where.not(id: export.id).destroy_all
+    NotebookExportJob.perform_later(export.id)
+    redirect_to notebook_export_path, notice: "We're preparing your export. We'll let you know when it's ready to download."
+  end
+
+  def download_full
+    export = current_user.notebook_exports.recent_first.first
+    unless export&.ready?
+      redirect_to notebook_export_path, notice: "That export isn't available anymore. You can start a new one below."
+      return
+    end
+
+    redirect_to rails_blob_path(export.archive, disposition: 'attachment')
   end
 
   def csv # params[:model] needed
