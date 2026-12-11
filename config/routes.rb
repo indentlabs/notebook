@@ -291,6 +291,8 @@ Rails.application.routes.draw do
         get '/notebook.json', to: 'export#notebook_json', as: :notebook_json
         get '/notebook.xml',  to: 'export#notebook_xml',  as: :notebook_xml
         get '/notebook.yml',  to: 'export#notebook_yml',  as: :notebook_yml
+        post '/full',         to: 'export#create_full',   as: :notebook_full_export
+        get '/full/download', to: 'export#download_full', as: :notebook_full_export_download
         get '/:model.csv',    to: 'export#csv',           as: :notebook_csv
       end
     end

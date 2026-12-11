@@ -52,6 +52,7 @@ gem 'react-rails'
 
 # Form enhancements
 gem 'redcarpet' #markdown formatting
+gem 'rubyzip', '~> 2.3' # full notebook export (NotebookExportService)
 gem 'acts_as_list' #sortables
 # gem 'tribute' # @mentions - Replaced with Alpine.js implementation
 

@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema.define(version: 2026_10_30_130000) do
+ActiveRecord::Schema.define(version: 2026_12_11_090000) do
 
   create_table "active_storage_attachments", force: :cascade do |t|
     t.string "name", null: false
@@ -2466,6 +2466,19 @@ ActiveRecord::Schema.define(version: 2026_10_30_130000) do
     t.integer "user_id"
     t.integer "location_id"
     t.integer "notable_city_id"
+  end
+
+  create_table "notebook_exports", force: :cascade do |t|
+    t.integer "user_id", null: false
+    t.string "status", default: "queued", null: false
+    t.boolean "include_images", default: true, null: false
+    t.json "counts"
+    t.text "error_message"
+    t.datetime "started_at"
+    t.datetime "finished_at"
+    t.datetime "created_at", precision: 6, null: false
+    t.datetime "updated_at", precision: 6, null: false
+    t.index ["user_id", "created_at"], name: "index_notebook_exports_on_user_id_and_created_at"
   end
 
   create_table "notice_dismissals", force: :cascade do |t|

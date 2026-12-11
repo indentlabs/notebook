@@ -1,0 +1,53 @@
+<div class="bg-white dark:bg-gray-800 rounded-lg shadow-sm border border-gray-100 dark:border-gray-700 mb-8 overflow-hidden" id="full-notebook-export">
+  <div class="border-b border-gray-100 dark:border-gray-700 bg-gray-50 dark:bg-gray-700 px-6 py-4 flex justify-between items-center">
+    <h2 class="font-medium text-gray-800 dark:text-white">Full notebook (for backups and Notebook 2)</h2>
+    <span class="bg-green-100 dark:bg-green-900 text-green-800 dark:text-green-200 text-xs px-2 py-1 rounded">ZIP</span>
+  </div>
+  <div class="p-6">
+    <p class="text-gray-600 dark:text-gray-300 text-sm mb-4">
+      Everything in your notebook in one download: every page with all of its fields and links, your
+      templates, documents, folders, books, timelines and tags, plus your uploaded images. Notebook 2,
+      the desktop app, can import this file directly. Large notebooks can take a few minutes to
+      prepare, and we'll send you a notification when it's ready.
+    </p>
+
+    <% if export&.in_progress? && !export.stale? %>
+      <div class="flex items-center text-sm text-gray-700 dark:text-gray-200">
+        <i class="material-icons text-blue-500 mr-2 animate-spin">autorenew</i>
+        Preparing your export (started <%= time_ago_in_words(export.created_at) %> ago). You can leave this page;
+        we'll notify you when it's ready.
+      </div>
+    <% else %>
+      <% if export&.ready? %>
+        <div class="flex flex-wrap items-center justify-between gap-3 mb-4 p-3 rounded-md bg-green-50 dark:bg-green-900 dark:bg-opacity-30">
+          <div class="text-sm text-gray-700 dark:text-gray-200">
+            <i class="material-icons text-xs align-text-bottom text-green-600">check_circle</i>
+            Your export from <%= l(export.finished_at.in_time_zone(current_user.time_zone), format: :long) %> is ready.
+            It stays available until <%= l((export.finished_at + NotebookExport::KEEP_FOR).in_time_zone(current_user.time_zone).to_date, format: :long) %>.
+          </div>
+          <%= link_to notebook_full_export_download_path, class: "inline-flex items-center px-3 py-1.5 border border-transparent shadow-sm text-sm font-medium rounded-md text-white bg-green-600 hover:bg-green-700" do %>
+            <i class="material-icons text-xs mr-1">file_download</i>
+            Download <%= export.filename %>
+          <% end %>
+        </div>
+      <% elsif export&.status == 'failed' || export&.stale? %>
+        <div class="mb-4 p-3 rounded-md bg-red-50 dark:bg-red-900 dark:bg-opacity-30 text-sm text-red-700 dark:text-red-200">
+          <i class="material-icons text-xs align-text-bottom">error_outline</i>
+          Your last export didn't finish. Please try again, and contact us if it keeps happening.
+        </div>
+      <% end %>
+
+      <%= form_with url: notebook_full_export_path, method: :post, local: true, class: "flex flex-wrap items-center justify-between gap-3" do %>
+        <label class="inline-flex items-center text-sm text-gray-700 dark:text-gray-200">
+          <%= hidden_field_tag :include_images, '0', id: nil %>
+          <%= check_box_tag :include_images, '1', true, class: "mr-2 rounded border-gray-300" %>
+          Include images (makes the file much larger)
+        </label>
+        <%= button_tag type: 'submit', class: "inline-flex items-center px-3 py-1.5 border border-gray-300 dark:border-gray-600 shadow-sm text-sm font-medium rounded-md text-gray-700 dark:text-white bg-white dark:bg-gray-700 hover:bg-gray-50 dark:hover:bg-gray-600" do %>
+          <i class="material-icons text-xs mr-1">archive</i>
+          <%= export&.ready? ? 'Prepare a new export' : 'Prepare export' %>
+        <% end %>
+      <% end %>
+    <% end %>
+  </div>
+</div>
