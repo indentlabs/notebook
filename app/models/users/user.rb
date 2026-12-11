@@ -334,6 +334,19 @@ class User < ApplicationRecord
     save
   end
 
+  # Each reset request replaces the token, so the link in any earlier email
+  # stops working. Reset emails can take a while to arrive, and people who
+  # request again while they wait end up clicking a link that is already dead.
+  # Within this window we skip sending another email, which keeps the first
+  # link valid.
+  PASSWORD_RESET_RESEND_WINDOW = 15.minutes
+
+  def send_reset_password_instructions
+    return if reset_password_sent_at.present? && reset_password_sent_at > PASSWORD_RESET_RESEND_WINDOW.ago
+
+    super
+  end
+
   def update_without_password(params, *options)
     if params[:password].blank?
       params.delete(:password)
