@@ -79,6 +79,8 @@ class NotebookExportService
       mine = categories.select { |c| c.entity_type == type.downcase }
       next if mine.empty?
 
+      remember_legacy_links(type, mine.flat_map { |c| fields[c.id] || [] })
+
       out[type] = {
         categories: mine.map do |category|
           {
@@ -101,6 +103,35 @@ class NotebookExportService
     end
   end
 
+  # Older pages can keep a stock link field's pages only in its original
+  # relation (e.g. Character#birthtowns) until the field is first edited. The
+  # site falls back to that relation when the field has no saved value, so the
+  # export does too.
+  def remember_legacy_links(type, fields)
+    klass = type.constantize
+    @legacy_links ||= {}
+    @legacy_links[type] = fields.select do |field|
+      field.field_type == 'link' && field.old_column_source.present? &&
+        klass.reflect_on_association(field.old_column_source.to_sym)
+    end.map { |field| [field.id.to_s, field.old_column_source.to_sym] }
+  end
+
+  def fill_legacy_links(type, pages, values)
+    links = (@legacy_links || {})[type] || []
+    missing = links.select { |field_id, _| pages.any? { |page| values.dig(page.id, field_id).nil? } }
+    return if missing.empty?
+
+    ActiveRecord::Associations::Preloader.new.preload(pages, missing.map(&:last).uniq)
+    pages.each do |page|
+      missing.each do |field_id, relation|
+        next unless values.dig(page.id, field_id).nil?
+
+        codes = page.public_send(relation).map { |linked| "#{linked.class.name}-#{linked.id}" }
+        (values[page.id] ||= {})[field_id] = codes.to_json if codes.any?
+      end
+    end
+  end
+
   # -- Pages ----------------------------------------------------------------
 
   def write_pages(type)
@@ -113,6 +144,7 @@ class NotebookExportService
     klass.where(user_id: user.id).find_in_batches(batch_size: BATCH) do |pages|
       ids    = pages.map(&:id)
       values = answers_for(type, ids)
+      fill_legacy_links(type, pages, values)
       tags   = PageTag.where(page_type: type, page_id: ids)
                       .pluck(:page_id, :tag, :color)
                       .group_by(&:first)

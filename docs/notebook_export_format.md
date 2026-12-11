@@ -92,8 +92,10 @@ the page types a link field accepts.
 ```
 
 - `values` is keyed by template field id and holds the raw stored text.
-  Link fields hold a JSON array of link codes, `"<Type>-<id>"`. Any text can
-  contain mention tokens, `[[Character-42]]`.
+  Link fields hold a JSON array of link codes, `"<Type>-<id>"`. A stock link
+  field that was never edited since the old relation tables is filled from
+  that relation (as the site shows it). Any text can contain mention tokens,
+  `[[Character-42]]`.
 - `columns` holds the page's non-empty legacy table columns. Older pages may
   keep an answer only there; when `values` has nothing for a field, use the
   column named by the field's `old_column_source`.

@@ -91,6 +91,17 @@ class NotebookExportServiceTest < ActiveSupport::TestCase
     assert_equal [@location.id], lines(entries['pages/Location.jsonl']).map { |l| l['id'] }
   end
 
+  test "a stock link field with no saved value falls back to its original relation" do
+    town  = Town.create!(name: 'Saltmere', user: @user, universe: @universe)
+    field = AttributeField.create!(user: @user, attribute_category: @category, label: 'Birthplace', name: 'birthtowns',
+                                   old_column_source: 'birthtowns', field_type: 'link', position: 3)
+    CharacterBirthtown.create!(user: @user, character: @character, birthtown: town)
+
+    page = lines(export['pages/Character.jsonl']).first
+
+    assert_equal ["Town-#{town.id}"], JSON.parse(page['values'][field.id.to_s])
+  end
+
   test "pages without a universe are still exported" do
     @character.update!(universe: nil)
 
