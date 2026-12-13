@@ -243,16 +243,17 @@ Rails.application.routes.draw do
       get '/subscription',       to: 'subscriptions#new', as: :subscription
       get '/history',            to: 'subscriptions#history', as: :billing_history
 
-      # Plan changes mutate billing state, so links submit them via POST. The
-      # GET route remains for legacy links/bookmarks; the change action itself
-      # is idempotent either way.
-      match '/to/:stripe_plan_id', to: 'subscriptions#change', via: [:get, :post], as: :change_subscription
+      # Plan changes and card removal only happen on POST/DELETE (from button_to
+      # forms, with the form's authenticity token). The GET routes just show a
+      # confirmation page, so old links and bookmarks still land somewhere useful.
+      get  '/to/:stripe_plan_id', to: 'subscriptions#confirm_change', as: :confirm_change_subscription
+      post '/to/:stripe_plan_id', to: 'subscriptions#change',         as: :change_subscription
 
       get '/information',        to: 'subscriptions#information',        as: :payment_info
       post '/information',       to: 'subscriptions#information_change', as: :process_payment_info
 
-      # This should probably be a DELETE
-      get '/payment_method/delete', to: 'subscriptions#delete_payment_method', as: :delete_payment_method
+      get    '/payment_method/delete', to: 'subscriptions#confirm_delete_payment_method', as: :confirm_delete_payment_method
+      delete '/payment_method',        to: 'subscriptions#delete_payment_method',         as: :delete_payment_method
 
       # Promotional codes & sharing
       post '/redeem',    to: 'subscriptions#redeem_code'
