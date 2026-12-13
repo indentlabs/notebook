@@ -237,7 +237,7 @@ class PageCollectionsController < ApplicationController
 
   def set_submittable_content
     @submittable_content ||= if user_signed_in?
-      @current_user_content.slice(*@page_collection.page_types)
+      current_user_content.slice(*@page_collection.page_types)
     else
       {}
     end

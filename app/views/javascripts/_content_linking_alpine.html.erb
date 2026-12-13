@@ -1,5 +1,7 @@
 <%# Alpine.js-based content linking system %>
 <% if @linkables_cache %>
+  <%# cover_image_url below needs each page's gallery: load them all in a few queries, not two per page %>
+  <% preload_cover_images(@linkables_raw.values.flatten) %>
   <script>
     // Global linkables data for Alpine components
     window.notebookLinkables = [
