@@ -29,10 +29,13 @@ module HasAttributes
       #       this with the wrong models
       return [] if ['attribute_category', 'attribute_field'].include?(content_name)
 
-      # Cache the result in case we call this function multiple times this request
-      @cached_attribute_categories_for_this_content = begin
-        # Always include  the flatfile categories (but create AR versions if they don't exist)
-        categories_list  = AttributeCategory.with_deleted.where(user: user).to_a
+      # A local, not a class-level ivar: the class is shared by every thread in the
+      # process, so another request could swap in its user's categories before this
+      # one returned. (It was reassigned on every call, so it never cached anything.)
+      categories_for_this_content = begin
+        # Always include  the flatfile categories (but create AR versions if they don't exist).
+        # Only this type's: the user's categories for every other type aren't used here.
+        categories_list  = AttributeCategory.with_deleted.where(user: user, entity_type: content_name).to_a
         full_fields_list = AttributeField.with_deleted.where(user: user, attribute_category_id: categories_list.map(&:id))
         categories = YAML.load_file(Rails.root.join('config', 'attributes', "#{content_name}.yml")).map do |category_name, details|
           category = categories_list.detect do |persisted_category|
@@ -103,7 +106,7 @@ module HasAttributes
         end
       end
 
-      @cached_attribute_categories_for_this_content
+      categories_for_this_content
     end
 
     # Replacement method for the above that doesn't make create calls, for use after everyone is migrated

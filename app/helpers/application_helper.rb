@@ -1,5 +1,10 @@
 # Helps generate HTML constructs for object owned by the user
 module ApplicationHelper
+  # Shares outlive a page's privacy setting, so check before previewing one
+  def share_preview_visible?(page)
+    page&.readable_by?(current_user || User.new)
+  end
+
   def content_class_from_name(class_name)
     # If we pass in a class (e.g. Character instead of "Character") by mistake, just return it
     return class_name if class_name.is_a?(Class)
@@ -44,6 +49,14 @@ module ApplicationHelper
     html.html_safe
   end
 
+  # A document (or revision) body as it's shown to readers: cleaned down to the
+  # markup the document editor produces (see DocumentHtmlSanitizer), links get
+  # rel="nofollow", and [[page-id]] tokens in the text become page links.
+  def formatted_document_body(body)
+    html = DocumentHtmlSanitizer.sanitize_cached(clean_links(body.to_s.dup).to_str)
+    ContentFormatterService.substitute_content_links(html.dup, current_user).html_safe
+  end
+
   def show_notice?(id: nil)
     user_signed_in? && current_user.notice_dismissals.where(notice_id: id).none?
   end
@@ -62,88 +75,6 @@ module ApplicationHelper
                     units: { thousand: 'K', million: 'M', billion: 'B', trillion: 'T' })
   end
 
-  # Combines and sorts gallery images from both ImageUploads and BasilCommissions
-  # for consistent display across all gallery views in the application.
-  # @param regular_images [Array<ImageUpload>] regular image uploads
-  # @param basil_images [Array<BasilCommission>] AI-generated images
-  # @return [Array<Hash>] Combined and sorted array of image hashes
-  def combine_and_sort_gallery_images(regular_images, basil_images)
-    combined_images = []
-    
-    # Add regular images with consistent structure
-    regular_images.each do |image|
-      combined_images << {
-        id: image.id,
-        type: 'image_upload',  # Use consistent naming across all usages
-        data: image,
-        created_at: image.created_at
-      }
-    end
-    
-    # Add basil images with consistent structure
-    basil_images.each do |commission|
-      combined_images << {
-        id: commission.id,
-        type: 'basil_commission',  # Use consistent naming across all usages
-        data: commission,
-        created_at: commission.saved_at
-      }
-    end
-    
-    # Sort with consistent criteria - using only position and creation date
-    # This allows users to order images freely, including pinned images
-    combined_images.sort_by do |img|
-      # First by position - using presence check for nil/blank values
-      position_value = if img[:data].respond_to?(:position) && img[:data].position.present?
-                         img[:data].position 
-                       else
-                         999999
-                       end
-                       
-      # Then by created date as secondary sort with fallback
-      created_at = img[:created_at] || Time.current
-      
-      # Add a unique identifier to ensure stable sorting
-      unique_id = "#{img[:type]}-#{img[:id]}"
-      
-      # Return sort keys array for stable sorting - no longer sorting by pinned status
-      [position_value, created_at, unique_id]
-    end
-  end
-  
-  # Gets the best image to use for a preview (card/header) by prioritizing pinned images
-  # @param regular_images [Array<ImageUpload>] regular image uploads
-  # @param basil_images [Array<BasilCommission>] AI-generated images
-  # @return [Hash] The best image to use as a preview (pinned if available)
-  def get_preview_image(regular_images, basil_images)
-    # First look for pinned images
-    pinned_regular = regular_images.find(&:pinned?)
-    pinned_basil = basil_images.find(&:pinned?)
-    
-    # Use the first pinned image found (prioritize regular uploads if both exist)
-    if pinned_regular.present?
-      return {
-        id: pinned_regular.id,
-        type: 'image_upload',
-        data: pinned_regular,
-        created_at: pinned_regular.created_at
-      }
-    elsif pinned_basil.present?
-      return {
-        id: pinned_basil.id,
-        type: 'basil_commission',
-        data: pinned_basil,
-        created_at: pinned_basil.saved_at
-      }
-    end
-    
-    # If no pinned images, get all images
-    combined = combine_and_sort_gallery_images(regular_images, basil_images)
-    
-    # Return the first sorted image, or nil if none available
-    combined.first
-  end
-
   def unread_inbox_count
     return 0 unless user_signed_in?
     
@@ -155,5 +86,23 @@ module ApplicationHelper
     rescue
       0
     end
+  end
+
+  # Models whose edit page isn't their own polymorphic edit route (e.g.
+  # Timeline, Document, TimelineEvent) define #edit_path; everything else
+  # uses the standard route. Returns nil when there's no record to link to.
+  def edit_path_for(record)
+    return nil if record.nil?
+
+    record.respond_to?(:edit_path) ? record.edit_path : edit_polymorphic_path(record)
+  end
+
+  # Links a user-entered web address (like a profile website) as text. Only
+  # http(s) addresses become links; anything else is shown as plain text.
+  def external_link_to(url, **options)
+    href = ExternalUrl.href_for(url)
+    return content_tag(:span, url) if href.nil?
+
+    link_to url, href, **options
   end
 end

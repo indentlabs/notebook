@@ -9,6 +9,7 @@ module Extensions
       included do
         after_create :create_content_page_share
         after_create :notify_discord
+        after_commit :notify_discord_of_approval, on: :update
         has_many     :content_page_shares, as: :content
 
         acts_as_paranoid
@@ -34,6 +35,18 @@ module Extensions
         NotifyDiscordOfThreadJob.set(wait: 1.minute).perform_later(self.id) if Rails.env.production?
       end
 
+      # Threads held for moderation aren't announced on Discord when they're
+      # created (see NotifyDiscordOfThreadJob); announce them once a moderator
+      # approves them instead.
+      def notify_discord_of_approval
+        return unless saved_change_to_moderation_state?
+
+        previous_state, new_state = saved_change_to_moderation_state
+        return unless previous_state == 'pending_moderation' && new_state == 'approved'
+
+        NotifyDiscordOfThreadJob.perform_later(self.id, true) if Rails.env.production?
+      end
+
       def create_content_page_share
         ContentPageShare.create(
           user_id:           self.user_id,
@@ -55,6 +68,13 @@ module Extensions
 
       def name
         self.title
+      end
+
+      # Topics show up in the stream and on profiles next to content pages, which
+      # are checked with readable_by? before they're previewed. Everyone can read
+      # the forums, so the only topics to hide are ones a moderator blocked.
+      def readable_by?(_user)
+        !blocked?
       end
     end
   end

@@ -5,7 +5,7 @@ class ConversationController < ApplicationController
   before_action :ensure_character_privacy, only: [:character_landing, :export]
 
   def character_index
-    @characters = @current_user_content.fetch('Character', [])
+    @characters = current_user_content.fetch('Character', [])
   end
 
   def character_landing
@@ -26,7 +26,7 @@ class ConversationController < ApplicationController
     })
 
     # Add a character image if one has been uploaded to the page
-    avatar = @character.random_image_including_private
+    avatar = @character.cover_image_url(:square, include_private: user_signed_in? && @character.user == current_user, fallback: false)
     add_character_hash[:avatar][:url] = avatar if avatar.present?
 
     # Provide a default scenario if one wasn't given

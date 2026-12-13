@@ -27,28 +27,29 @@ xml.rss version: "2.0", "xmlns:atom": "http://www.w3.org/2005/Atom", "xmlns:cont
       xml.item do
         xml.title submission.cached_content_name
         xml.description do
-          xml.cdata! render(partial: 'rss_item_description', locals: { submission: submission })
+          xml.cdata! render(partial: 'rss_item_description', formats: [:html], locals: { submission: submission })
         end
         xml.link url_for(submission.content)
         xml.guid url_for(submission.content), isPermaLink: true
         xml.pubDate submission.accepted_at.rfc822
-        xml.author "#{submission.user.email} (#{submission.user.display_name})"
+        xml.author submission.user.display_name
         xml.category submission.content_type
         
         # Add submission explanation as content if present
         if submission.explanation.present?
           xml.tag! "content:encoded" do
-            xml.cdata! render(partial: 'rss_item_content', locals: { submission: submission })
+            xml.cdata! render(partial: 'rss_item_content', formats: [:html], locals: { submission: submission })
           end
         end
         
         # Add enclosure for article image if present
-        if submission.content.respond_to?(:random_image_including_private) && submission.content.random_image_including_private.present?
+        # Feed readers get the legacy JPEG/PNG size rather than WebP
+        cover = content_cover_image(submission.content)
+        enclosure_url = cover && (cover.url(:hero) || cover.original_url)
+        if enclosure_url.present?
           begin
-            if submission.content.random_image_including_private.respond_to?(:attached?) && submission.content.random_image_including_private.attached?
-              image_url = url_for(submission.content.random_image_including_private)
-              xml.enclosure url: image_url, type: "image/jpeg"
-            end
+            enclosure_url = URI.join(request.base_url, enclosure_url).to_s unless enclosure_url.start_with?('http')
+            xml.enclosure url: enclosure_url, type: enclosure_url.split('?').first.end_with?('.png') ? 'image/png' : 'image/jpeg'
           rescue => e
             # Skip if image URL generation fails
             Rails.logger.warn "RSS image enclosure failed: #{e.message}"

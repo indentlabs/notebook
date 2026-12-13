@@ -16,6 +16,7 @@ class BasilController < ApplicationController
       end
 
       @content = @current_user_content.fetch(@content_type, []).sort_by(&:name)
+      preload_cover_images(@content)
     end
 
     @generated_images_count = current_user.basil_commissions.with_deleted.count
@@ -745,21 +746,7 @@ class BasilController < ApplicationController
                        final_settings: merged_settings.merge(JSON.parse(params.fetch(:settings, "{}"))))
 
     # Attach the image in S3 to our `image` ActiveStorage relation
-    key    = "job-#{params[:jobid]}.png"
-    s3     = Aws::S3::Resource.new(region: "us-east-1")
-    obj    = s3.bucket("basil-commissions").object(key)
-    params = { 
-      filename:     obj.key, 
-      content_type: obj.content_type, # binary/octet-stream but we want image/png
-      byte_size:    obj.size, 
-      checksum:     obj.etag.gsub('"',"")
-    }
-    blob = ActiveStorage::Blob.create_before_direct_upload!(**params)
-    blob.key = key
-    blob.service_name = :amazon_basil
-    blob.save!
-
-    commission.update(image: blob.signed_id)
+    commission.attach_stored_png!("job-#{params[:jobid]}.png")
     commission.cache_after_complete!
 
     render json: { success: true }
@@ -815,15 +802,17 @@ class BasilController < ApplicationController
       return
     end
 
+    newly_saved = @commission.saved_at.nil?
     @commission.update(saved_at: DateTime.current)
+    if newly_saved && @commission.entity
+      GalleryActivity.record!(@commission.entity, user: current_user, action: :image_added, image: @commission)
+    end
     render json: { success: true }, status: 200
   end
 
   def delete
-    @commission = BasilCommission.find_by(
-      id:   params[:id],
-      user: current_user
-    )
+    @commission = BasilCommission.find_by(id: params[:id])
+    @commission = nil if @commission && !@commission.deletable_by?(current_user)
 
     if @commission.nil?
       respond_to do |format|
@@ -833,26 +822,54 @@ class BasilController < ApplicationController
       return
     end
 
+    # Only saved images were on the page; unsaved ones only lived in Basil's history.
+    on_page = @commission.saved_at.present? && @commission.entity
     @commission.destroy!
+    GalleryActivity.record!(@commission.entity, user: current_user, action: :image_removed, image: @commission) if on_page
     respond_to do |format|
       format.html { redirect_back fallback_location: root_path, notice: 'Image successfully deleted.' }
       format.all { render json: { success: true }, status: 200 }
     end
   end
 
+  # Cancels a commission that hasn't finished generating yet. Cancelled
+  # commissions are hard-deleted (not soft-deleted) so they don't count toward
+  # the user's free image limit or Basil stats, which include deleted rows.
+  def cancel
+    @commission = BasilCommission.find_by(id: params[:id], user: current_user, completed_at: nil)
+
+    if @commission.nil? || @commission.complete?
+      respond_to do |format|
+        format.html { redirect_back fallback_location: basil_path, alert: 'That commission can no longer be cancelled.' }
+        format.all { render json: { error: "Commission not found or already complete" }, status: :not_found }
+      end
+      return
+    end
+
+    @commission.really_destroy!
+    respond_to do |format|
+      format.html { redirect_back fallback_location: basil_path, notice: 'Commission cancelled.' }
+      format.all { render json: { success: true }, status: 200 }
+    end
+  end
+
   def update_commission
-    @commission = BasilCommission.find_by(
-      id:   params[:id],
-      user: current_user
-    )
+    @commission = BasilCommission.find_by(id: params[:id])
 
     if @commission.nil?
       render json: { error: "Commission not found" }, status: :not_found
       return
     end
 
+    unless @commission.updatable_by?(current_user)
+      render json: { error: "Unauthorized" }, status: :forbidden
+      return
+    end
+
     if @commission.update(update_commission_params)
-      render json: { success: true }, status: 200
+      GalleryActivity.record!(@commission.entity, user: current_user, action: :image_updated, image: @commission,
+                              changes: GalleryActivity.changes_from(@commission))
+      render json: { success: true, image: ContentImage.wrap(@commission).as_json }, status: 200
     else
       render json: { error: @commission.errors.full_messages }, status: :unprocessable_entity
     end
@@ -886,6 +903,6 @@ class BasilController < ApplicationController
   end
 
   def update_commission_params
-    params.require(:basil_commission).permit(:notes)
+    params.require(:basil_commission).permit(:notes, :focal_x, :focal_y, crops: {})
   end
 end

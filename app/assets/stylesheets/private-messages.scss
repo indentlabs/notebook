@@ -369,37 +369,6 @@
 // Pagination
 .thredded--pagination-bottom {
   margin-top: 2rem;
-  
-  .pagination {
-    display: flex;
-    justify-content: center;
-    gap: 0.5rem;
-    
-    a, span {
-      padding: 0.5rem 0.75rem;
-      font-size: 0.875rem;
-      border-radius: 4px;
-      text-decoration: none;
-      transition: all 0.15s ease;
-    }
-    
-    a {
-      background: white;
-      border: 1px solid #e5e7eb;
-      color: #374151;
-      
-      &:hover {
-        background: #f9fafb;
-        border-color: #d1d5db;
-      }
-    }
-    
-    .current {
-      background: #3b82f6;
-      color: white;
-      border: 1px solid #3b82f6;
-    }
-  }
 }
 
 // Dark mode support
@@ -478,26 +447,6 @@
       color: #9ca3af;
     }
   }
-
-  .thredded--pagination-bottom {
-    .pagination {
-      a {
-        background: #374151;
-        border-color: #4b5563;
-        color: #e5e7eb;
-
-        &:hover {
-          background: #4b5563;
-          border-color: #6b7280;
-        }
-      }
-
-      .current {
-        background: #3b82f6;
-        border-color: #3b82f6;
-      }
-    }
-  }
 }
 
 // Mobile responsiveness
@@ -540,5 +489,21 @@
   .thredded--topics--updated-by {
     min-width: auto;
     font-size: 0.6875rem;
+  }
+}
+// Links inside your own (blue) message bubbles. The default link blue is
+// nearly the same as the bubble, so links read as invisible. Received
+// (grey/white) bubbles keep the normal link color. !important beats the
+// dark-mode link overrides elsewhere, and the bubble is blue in both themes.
+.private-post-bubble--own a {
+  color: #fff !important;
+  text-decoration: underline !important;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+
+  &:hover,
+  &:focus {
+    color: #dbeafe !important; // blue-100
+    text-decoration-thickness: 2px;
   }
 }

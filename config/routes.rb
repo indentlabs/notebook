@@ -35,6 +35,7 @@ Rails.application.routes.draw do
       post   '/feedback/:jobid', to: 'basil#feedback', as: :basil_feedback
       post   '/:id/save',        to: 'basil#save',     as: :basil_save
       delete '/:id/delete',      to: 'basil#delete',   as: :basil_delete
+      delete '/:id/cancel',      to: 'basil#cancel',   as: :basil_cancel
       get    '/commission/:jobid', to: 'basil#commission_info', as: :basil_commission_info
       patch  '/commission/:id',    to: 'basil#update_commission', as: :basil_commission_update
 
@@ -83,7 +84,7 @@ Rails.application.routes.draw do
     get 'editor_picks', to: 'page_collection_editor_picks#index', as: 'manage_editor_picks'
     resources :editor_picks, controller: 'page_collection_editor_picks', except: [:show, :edit]
   end
-  resources :page_collection_submissions do
+  resources :page_collection_submissions, only: [:create, :destroy] do
     get 'approve', on: :member
     get 'pass',    on: :member
   end
@@ -99,6 +100,9 @@ Rails.application.routes.draw do
 
   # User-centric stuff
   devise_for :users, :controllers => { registrations: 'registrations', sessions: 'sessions' }
+  # Set the account's time zone from the device it's used on. Must come before resources :users,
+  # whose PATCH /users/:id would otherwise take this path as the id of a user.
+  patch 'users/update_timezone', to: 'users#update_timezone'
   resources :users do
     devise_scope :user do
       get 'preferences',  to: 'registrations#preferences'
@@ -124,11 +128,8 @@ Rails.application.routes.draw do
       get 'report',   on: :member
     end
   end
-  resources :user_followings
-  resources :user_blockings
-
-  # Silent timezone auto-update for legacy users (remove after Jan 31, 2026)
-  patch 'users/update_timezone', to: 'users#update_timezone'
+  resources :user_followings, only: [:create, :destroy]
+  resources :user_blockings, only: [:create, :destroy]
 
   # Username URL aliases
   get '/@:username', to: 'users#show', as: :profile_by_username
@@ -144,6 +145,9 @@ Rails.application.routes.draw do
     get '/hub', to: 'document_analyses#hub', as: :analysis_hub
   end
 
+  # Word lookups for the Wordsmith panel in the document editor
+  get '/wordsmith/lookup', to: 'wordsmith#lookup', as: :wordsmith_lookup
+
   resources :documents do
     # Document Analysis routes
     get '/analysis/',            to: 'document_analyses#show',        on: :member      
@@ -154,7 +158,14 @@ Rails.application.routes.draw do
     get  '/printable',           to: 'documents#printable',               on: :member
     get  '/queue_analysis',      to: 'documents#queue_analysis',          on: :member
 
-    resources :document_revisions, path: 'revisions', on: :member do
+    # Password protection. The unlock route is strict about its path so that nothing
+    # can reach it without matching the limits in config/initializers/rack_attack.rb.
+    patch  '/password',          to: 'document_passwords#update',         on: :member
+    delete '/password',          to: 'document_passwords#destroy',        on: :member
+    post   '/unlock',            to: 'document_passwords#unlock',         on: :member, format: false, constraints: { id: /\d+/ }
+
+    resources :document_revisions, path: 'revisions', on: :member, only: [:index, :show, :destroy] do
+      get 'current_diff', on: :collection
       member do
         get 'diff'
         post 'restore'
@@ -233,13 +244,17 @@ Rails.application.routes.draw do
       get '/subscription',       to: 'subscriptions#new', as: :subscription
       get '/history',            to: 'subscriptions#history', as: :billing_history
 
-      get '/to/:stripe_plan_id', to: 'subscriptions#change', as: :change_subscription
+      # Plan changes and card removal only happen on POST/DELETE (from button_to
+      # forms, with the form's authenticity token). The GET routes just show a
+      # confirmation page, so old links and bookmarks still land somewhere useful.
+      get  '/to/:stripe_plan_id', to: 'subscriptions#confirm_change', as: :confirm_change_subscription
+      post '/to/:stripe_plan_id', to: 'subscriptions#change',         as: :change_subscription
 
       get '/information',        to: 'subscriptions#information',        as: :payment_info
       post '/information',       to: 'subscriptions#information_change', as: :process_payment_info
 
-      # This should probably be a DELETE
-      get '/payment_method/delete', to: 'subscriptions#delete_payment_method', as: :delete_payment_method
+      get    '/payment_method/delete', to: 'subscriptions#confirm_delete_payment_method', as: :confirm_delete_payment_method
+      delete '/payment_method',        to: 'subscriptions#delete_payment_method',         as: :delete_payment_method
 
       # Promotional codes & sharing
       post '/redeem',    to: 'subscriptions#redeem_code'
@@ -285,6 +300,10 @@ Rails.application.routes.draw do
   delete 'delete_my_account', to: 'users#delete_my_account'
   delete 'contributor/:id/remove', to: 'contributors#destroy', as: :remove_contributor
   post 'universes/:universe_id/contributors', to: 'contributors#create', as: :universe_contributors
+  post 'contributor/:id/resend', to: 'contributors#resend', as: :resend_contributor_invite
+  # The token rides in the query string: it's base64 and can contain slashes
+  get  'universe_invite',        to: 'contributor_invites#show',   as: :contributor_invite
+  post 'universe_invite/accept', to: 'contributor_invites#accept', as: :accept_contributor_invite
   get '/unsubscribe/emails/:code', to: 'emails#one_click_unsubscribe'
 
   get '/universes/:id/contents', to: 'main#table_of_contents', as: :universe_contents
@@ -321,14 +340,13 @@ Rails.application.routes.draw do
     get '/roleplayers', to: 'main#for_roleplayers', as: :roleplayers_landing
   end
 
+  # Public, anonymous community-wide writing stats
+  get '/community', to: 'community#index', as: :community
+
   # Lab apps
   scope '/lab' do
     # Navigator
     get 'navigator', to: 'navigator#index'
-
-    # Babel
-    get 'babel',     to: 'lab#babel'
-    post 'babel',    to: 'lab#babel'
 
     # Pinboard
     get 'pinboard',  to: 'lab#pinboard'
@@ -354,7 +372,7 @@ Rails.application.routes.draw do
 
       get  :changelog,       on: :member
       # Redirect old gallery URLs to the show page with #gallery hash
-      get  :gallery,         on: :member, to: redirect { |params, req| "/plan/#{params[:controller].split('/').last}/#{params[:id]}#gallery" }
+      get  :gallery,         on: :member, to: redirect { |params, req| "/plan/universes/#{params[:id]}#gallery" }
       post :toggle_archive,  on: :member
       post :toggle_favorite, on: :member
       get '/tagged/:slug', action: :index, on: :collection, as: :page_tag
@@ -385,10 +403,14 @@ Rails.application.routes.draw do
     resources :timelines, only: [:index, :show, :new, :update, :edit, :destroy] do
       get '/tagged/:slug', action: :index, on: :collection, as: :page_tag
       get 'tag_suggestions', to: 'timelines#tag_suggestions', on: :member
+      # The image gallery: a full page without JavaScript, the editor's Images window body over XHR
+      get :gallery, on: :member
+      # The editor's cover slot, re-fetched after the Images window closes
+      get :cover, on: :member
       post :toggle_archive, on: :member
       post :toggle_favorite, on: :member
     end
-    resources :timeline_events do
+    resources :timeline_events, only: [:create, :update, :destroy] do
       post 'link',              to: 'timeline_events#link_entity',    on: :member
       post 'unlink/:entity_id', to: 'timeline_events#unlink_entity',  on: :member, as: :unlink_entity
       post 'tags',              to: 'timeline_events#add_tag',        on: :member, as: :add_tag
@@ -408,6 +430,7 @@ Rails.application.routes.draw do
     # Image handling
     delete '/delete/image/:id', to: 'image_upload#delete', as: :image_deletion
     patch  '/image_uploads/:id', to: 'image_upload#update', as: :image_upload
+    post   '/image_uploads',     to: 'image_upload#create', as: :image_uploads
     post '/toggle_image_pin', to: 'content#toggle_image_pin', as: :toggle_image_pin
 
     # Attributes
@@ -616,8 +639,11 @@ Rails.application.routes.draw do
   Sidekiq::Web.use Rack::Auth::Basic do |username, password|
     # Protect with simple authentication until we can fix proper user-based auth
     # This is a temporary solution until we update the authentication to use ActiveSupport::SecurityUtils
-    ActiveSupport::SecurityUtils.secure_compare(::Digest::SHA256.hexdigest(username), ::Digest::SHA256.hexdigest(ENV['SIDEKIQ_USERNAME'] || 'admin')) &
-    ActiveSupport::SecurityUtils.secure_compare(::Digest::SHA256.hexdigest(password), ::Digest::SHA256.hexdigest(ENV['SIDEKIQ_PASSWORD'] || 'password'))
+    # With no credentials configured, nobody gets in
+    next false if ENV['SIDEKIQ_USERNAME'].blank? || ENV['SIDEKIQ_PASSWORD'].blank?
+
+    ActiveSupport::SecurityUtils.secure_compare(::Digest::SHA256.hexdigest(username), ::Digest::SHA256.hexdigest(ENV['SIDEKIQ_USERNAME'])) &
+    ActiveSupport::SecurityUtils.secure_compare(::Digest::SHA256.hexdigest(password), ::Digest::SHA256.hexdigest(ENV['SIDEKIQ_PASSWORD']))
   end unless Rails.env.development?
 
   mount Sidekiq::Web => '/sidekiq'

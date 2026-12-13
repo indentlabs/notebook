@@ -1,4 +1,8 @@
 class BooksController < ApplicationController
+  # How many characters we pull from the database before privacy-filtering them
+  # for the book's sidebar (see #readable_book_characters).
+  CHARACTER_LOOKUP_LIMIT = 50
+
   before_action :authenticate_user!, except: [:show]
   before_action :set_book, except: [:index, :new, :create, :show]
   before_action :set_sidenav_expansion
@@ -21,8 +25,11 @@ class BooksController < ApplicationController
     end
 
     @book_documents = @book.book_documents.includes(:document).order(position: :asc)
-    @total_words = @book_documents.sum { |bd| bd.document&.word_count.to_i }
+    @unlocked_book_documents = @book_documents.reject { |bd| bd.document && document_locked?(bd.document) }
+    @total_words = @unlocked_book_documents.sum { |bd| bd.document&.word_count.to_i }
     @est_reading_time = (@total_words / 200.0).ceil
+
+    @characters, @characters_source = readable_book_characters
   end
 
   def new
@@ -67,7 +74,10 @@ class BooksController < ApplicationController
       end
     else
       respond_to do |format|
-        format.html { render :edit, status: :unprocessable_entity }
+        format.html do
+          edit
+          render :edit, status: :unprocessable_entity
+        end
         format.json { render json: { errors: @book.errors }, status: :unprocessable_entity }
       end
     end
@@ -160,5 +170,39 @@ class BooksController < ApplicationController
 
   def book_params
     params.require(:book).permit(:name, :subtitle, :description, :blurb, :status, :privacy, :universe_id, image_uploads_attributes: [:id, :src, :privacy, :_destroy])
+  end
+
+  # Characters to show alongside a book, filtered down to the ones the current
+  # viewer is allowed to see. Returns [characters, source], where source is
+  # :book when the characters were detected in the book's own chapters, or
+  # :universe when we fell back to everyone living in the book's universe.
+  def readable_book_characters
+    characters = characters_appearing_in_book
+    source = :book
+
+    if characters.empty? && @book.universe.present?
+      characters = @book.universe.characters.unarchived.includes(:image_uploads).order(:name).limit(CHARACTER_LOOKUP_LIMIT)
+      source = :universe
+    end
+
+    viewer = current_user || User.new
+    [characters.select { |character| viewer.can_read?(character) }, source]
+  end
+
+  # Characters that document analysis has linked to one of this book's chapters.
+  def characters_appearing_in_book
+    document_ids = @unlocked_book_documents.map(&:document_id).compact
+    return [] if document_ids.empty?
+
+    character_ids = DocumentEntity
+      .joins(:document_analysis)
+      .where(document_analyses: { document_id: document_ids })
+      .where(entity_type: 'Character')
+      .where.not(entity_id: nil)
+      .distinct
+      .pluck(:entity_id)
+    return [] if character_ids.empty?
+
+    Character.unarchived.includes(:image_uploads).where(id: character_ids).order(:name).limit(CHARACTER_LOOKUP_LIMIT)
   end
 end

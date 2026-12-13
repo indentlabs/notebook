@@ -1,25 +1,15 @@
 class PageCollectionSubmissionsController < ApplicationController
   before_action :set_page_collection, only: [:index]
-  before_action :set_page_collection_submission, only: [:show, :edit, :update, :destroy, :approve, :pass]
+  before_action :set_page_collection_submission, only: [:destroy, :approve, :pass]
 
   before_action :require_collection_ownership, only: [:index]
+
+  before_action :authenticate_user!, only: [:create]
+  before_action :require_open_collection, only: [:create]
 
   # GET /page_collection_submissions
   def index
     @page_collection_submissions = @page_collection.page_collection_submissions.where(accepted_at: nil)
-  end
-
-  # GET /page_collection_submissions/1
-  def show
-  end
-
-  # GET /page_collection_submissions/new
-  def new
-    @page_collection_submission = PageCollectionSubmission.new
-  end
-
-  # GET /page_collection_submissions/1/edit
-  def edit
   end
 
   # POST /page_collection_submissions
@@ -28,10 +18,6 @@ class PageCollectionSubmissionsController < ApplicationController
       @page_collection_submission = PageCollectionSubmission.new(page_collection_submission_params)
 
       if @page_collection_submission.save
-        if @page_collection_submission.page_collection.try(:privacy) == 'public'
-          @page_collection_submission.content.update(privacy: 'public')
-        end
-
         redirect_to @page_collection_submission.page_collection, notice: 'Page submitted!'
       else
         page_collection = PageCollection.find(params[:page_collection_submission][:page_collection_id])
@@ -55,16 +41,6 @@ class PageCollectionSubmissionsController < ApplicationController
     end
   end
 
-  # PATCH/PUT /page_collection_submissions/1
-  def update
-    if @page_collection_submission.update(page_collection_submission_params)
-      redirect_to @page_collection_submission, notice: 'Page collection submission was successfully updated.'
-    else
-      raise "failed edit"
-      # render :edit
-    end
-  end
-
   # DELETE /page_collection_submissions/1
   def destroy
     unless user_signed_in? && current_user == @page_collection_submission.page_collection.user
@@ -78,12 +54,12 @@ class PageCollectionSubmissionsController < ApplicationController
   end
 
   def approve
-    return raise "Not allowed: approve" unless user_signed_in? && current_user == @page_collection_submission.page_collection.user
+    return unless collection_owner!(@page_collection_submission.page_collection)
     @page_collection_submission.accept!
 
     # Create a notification for the submitter to let them know it's been accepted
     @page_collection_submission.user.notifications.create(
-      message_html:     "<div>Your <span class='#{@page_collection_submission.content.class.text_color}'>#{@page_collection_submission.content.name}</span> #{@page_collection_submission.content_type.downcase} submission to <span class='#{PageCollection.text_color}'>#{@page_collection_submission.page_collection.title}</span> was approved!</div>",
+      message_html:     "<div>Your <span class='#{@page_collection_submission.content.class.text_color}'>#{ERB::Util.h(@page_collection_submission.content.name)}</span> #{ERB::Util.h(@page_collection_submission.content_type.downcase)} submission to <span class='#{PageCollection.text_color}'>#{ERB::Util.h(@page_collection_submission.page_collection.title)}</span> was approved!</div>",
       icon:             PageCollection.icon,
       icon_color:       PageCollection.color,
       happened_at:      DateTime.current,
@@ -95,15 +71,38 @@ class PageCollectionSubmissionsController < ApplicationController
   end
 
   def pass
-    return raise "Not allowed: pass" unless user_signed_in? && current_user == @page_collection_submission.page_collection.user
+    return unless collection_owner!(@page_collection_submission.page_collection)
     @page_collection_submission.destroy
     redirect_to(page_collection_pending_submissions_path(@page_collection_submission.page_collection), notice: "Submission passed on!")
   end
 
   private
 
+  # Owners can add anything to their own collection. Everyone else needs a public
+  # collection that's taking submissions of that page type.
+  def require_open_collection
+    submission = params.fetch(:page_collection_submission, {})
+    collection = PageCollection.find_by(id: submission[:page_collection_id])
+    return redirect_to(page_collections_path, alert: 'Invalid submission.') if collection.nil?
+    return if collection.user_id == current_user.id
+
+    page_type = submission[:content].to_s.split('-').first
+    return if collection.allow_submissions? && collection.privacy == 'public' && collection.page_types.include?(page_type)
+
+    redirect_to collection, alert: "This collection isn't taking that submission."
+  end
+
   def require_collection_ownership
-    raise "Forbidden!" unless user_signed_in? && @page_collection.user_id == current_user.id
+    collection_owner!(@page_collection)
+  end
+
+  # Only a collection's owner can review its submissions. Sends everyone else
+  # back to the collection and returns false.
+  def collection_owner!(collection)
+    return true if user_signed_in? && collection.user_id == current_user.id
+
+    redirect_to collection, alert: "Only the collection's owner can review its submissions."
+    false
   end
 
   def set_page_collection

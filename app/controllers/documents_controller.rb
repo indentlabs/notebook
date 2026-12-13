@@ -1,4 +1,5 @@
 class DocumentsController < ApplicationController
+  include FiltersByPageTags
   layout :determine_layout
 
   before_action :authenticate_user!, except: [:show, :analysis]
@@ -98,29 +99,19 @@ class DocumentsController < ApplicationController
 
     @recent_documents = @recent_documents.limit(6)
 
-    @page_tags = PageTag.where(
-      page_type: Document.name,
-      page_id:   @documents.map(&:id)
-    ).order(:tag)
-
-    @filtered_page_tags = []
-    if params.key?(:tag)
-      @filtered_page_tags = @page_tags.where(slug: params[:tag])
-      @documents = @documents.to_a.select { |document| @filtered_page_tags.pluck(:page_id).include?(document.id) }
-      # @documents = @documents.where(page_tags: { slug: params[:tag] })
-    end
+    @documents = filter_by_page_tags(@documents, page_type: Document.name)
 
     # Filter by status (supports multiple statuses via statuses[] param)
     if params[:statuses].present?
       @documents = @documents.where(status: params[:statuses])
     end
 
-    @page_tags = @page_tags.uniq(&:tag)
     @suggested_page_tags = (@page_tags.pluck(:tag) + PageTagService.suggested_tags_for('Document')).uniq
   end
 
   def show
-    unless @document.present? && (current_user || User.new).can_read?(@document)
+    # Password protected documents get a lock screen rather than looking like they don't exist
+    unless @document.present? && (@document.password_protected? || (current_user || User.new).can_read?(@document))
       return redirect_to(root_path, notice: "That document either doesn't exist or you don't have permission to view it.", status: :not_found)
     end
 
@@ -130,6 +121,11 @@ class DocumentsController < ApplicationController
 
     # Put the focus on the document by removing Notebook.ai actions
     @navbar_actions = []
+
+    # Keep the text out of browser history and shared caches, for the back button on a shared computer
+    response.headers['Cache-Control'] = 'no-store' if @document.password_protected?
+
+    render :locked if document_locked?(@document)
   end
 
   def analysis
@@ -164,6 +160,15 @@ class DocumentsController < ApplicationController
     # Preconditions lol
     unless (Rails.application.config.content_types[:all].map(&:name) + [Timeline.name, Document.name, Book.name]).include?(linked_entity_params[:entity_type])
       raise "Invalid entity type #{linked_entity_params[:entity_type]}"
+    end
+
+    # Linking a page shows its details in the document, so writers can only link pages they can read
+    linked_page = linked_entity_params[:entity_type].constantize.find_by(id: linked_entity_params[:entity_id])
+    unless linked_page&.readable_by?(current_user)
+      return respond_to do |format|
+        format.html { redirect_back(fallback_location: documents_path, alert: "You don't have permission to link that page.") }
+        format.json { render json: { success: false, error: "You don't have permission to link that page." }, status: :forbidden }
+      end
     end
 
     # Take this out of the params upfront in case we need to modify the value (after creating one, for example)
@@ -380,17 +385,14 @@ class DocumentsController < ApplicationController
     # Save the document first - this is critical and must succeed
     if document.update(d_params)
       # Update tags after successful save
-      update_page_tags(document) if document_tag_params
-      
-      # Queue background jobs only after successful save, and fail gracefully if Redis is down
-      begin
-        # Only queue document mentions for analysis if the document body has changed
-        DocumentMentionJob.perform_later(document.id) if d_params.key?(:body)
-      rescue RedisClient::CannotConnectError, Redis::CannotConnectError => e
-        # Log the error but don't fail the save - the document is already saved
-        Rails.logger.warn "Could not queue DocumentMentionJob due to Redis connection error: #{e.message}"
+      document.update_tags(document_tag_params.fetch(:value, '')) if document_tag_params
+
+      # Mentions are stored as [[Type-id]] tokens, so there's nothing to link unless the body has one.
+      # enqueue_debounced never raises on Redis errors, so the save still succeeds if Redis is down.
+      if document.saved_change_to_body? && document.body.to_s.include?('[[')
+        document.enqueue_debounced(DocumentMentionJob)
       end
-      
+
       head 200, content_type: "text/html"
     else
       head 501, content_type: "text/html"
@@ -564,28 +566,6 @@ class DocumentsController < ApplicationController
       current_user,
       user_today.beginning_of_week..user_today
     )
-  end
-
-  def update_page_tags(document)
-    tag_list = document_tag_params.fetch('value', '').split(PageTag::SUBMISSION_DELIMITER)
-    current_tags = document.page_tags.pluck(:tag)
-
-    tags_to_add    = tag_list - current_tags
-    tags_to_remove = current_tags - tag_list
-
-    tags_to_add.each do |tag|
-      # TODO: create changelog event for AddedTag
-      document.page_tags.find_or_create_by(
-        tag:  tag,
-        slug: PageTagService.slug_for(tag),
-        user: document.user
-      )
-    end
-
-    tags_to_remove.each do |tag|
-      # TODO: create changelog event for RemovedTag or use destroy_all
-      document.page_tags.find_by(tag: tag).destroy
-    end
   end
 
   def document_params

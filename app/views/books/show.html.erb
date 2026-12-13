@@ -1,26 +1,19 @@
 <%
-  set_meta_tags title:       @book.name,
-                description: @book.blurb.presence || @book.description.presence || "A book by #{@book.user.display_name}",
-                image_src:   image_url(@book.first_public_image),
-                og:          { type: 'book' },
-                twitter:     { card: 'photo', image: image_url(@book.first_public_image) }
+  book_meta = content_social_meta(@book)
+  book_meta[:og][:type] = 'book'
+  set_meta_tags({ title:       @book.name,
+                  description: @book.blurb.presence || @book.description.presence || "A book by #{@book.user.display_name}" }.merge(book_meta))
 
-  valid_cover = @book.image_uploads.find { |upload| upload.src_file_name.present? }
+  can_see_private = user_signed_in? && ContentImageAuthorization.can_manage?(current_user, @book)
 %>
 
 <div class="min-h-screen bg-gray-50 dark:bg-gray-950 pb-20">
   
   <!-- Hero Section (Mirrors content/_hero_header.html.erb) -->
-  <div class="relative h-64 md:h-80 lg:h-96 bg-gray-900 overflow-hidden">
-    <% if valid_cover.present? %>
-      <%= image_tag valid_cover.src(:large), 
-                    class: "w-full h-full object-cover",
-                    alt: "#{@book.name} banner image" %>
-    <% else %>
-      <%= image_tag "card-headers/books.webp", 
-                    class: "w-full h-full object-cover opacity-70",
-                    alt: "#{@book.name} banner image" %>
-    <% end %>
+  <div class="relative <%= ImagePresets::BANNER_BOX_CLASSES %> bg-gray-900 overflow-hidden">
+    <%= content_image_tag @book, :banner, include_private: can_see_private,
+          class: "w-full h-full object-cover",
+          alt: "#{@book.name} banner image" %>
 
     <!-- Gradient overlay for legibility if needed, but we rely on the glass box -->
     <div class="absolute inset-0 bg-gradient-to-t from-gray-900/60 to-transparent"></div>
@@ -113,6 +106,23 @@
           <div class="divide-y divide-gray-100 dark:divide-gray-700">
             <% if @book_documents.any? %>
               <% @book_documents.each_with_index do |bd, idx| %>
+                <% if document_locked?(bd.document) %>
+                  <%= link_to document_path(bd.document), class: "group block hover:bg-gray-50 dark:hover:bg-gray-700 transition duration-150 ease-in-out" do %>
+                    <div class="px-6 py-4 flex items-center justify-between">
+                      <div class="flex items-center min-w-0">
+                        <span class="text-gray-400 dark:text-gray-500 font-mono text-sm w-8 flex-shrink-0">
+                          <%= (idx + 1).to_s.rjust(2, '0') %>.
+                        </span>
+                        <p class="text-base italic text-gray-500 dark:text-gray-400 truncate">Password protected chapter</p>
+                      </div>
+                      <div class="ml-4 flex-shrink-0 flex items-center space-x-4 text-gray-400 dark:text-gray-500">
+                        <i class="material-icons text-base">vpn_key</i>
+                        <i class="material-icons text-gray-300 dark:text-gray-600 group-hover:text-emerald-500 transition-colors">chevron_right</i>
+                      </div>
+                    </div>
+                  <% end %>
+                  <% next %>
+                <% end %>
                 <%= link_to document_path(bd.document), class: "group block hover:bg-gray-50 dark:hover:bg-gray-700/50 transition duration-150 ease-in-out" do %>
                   <div class="px-6 py-4 flex items-center justify-between">
                     <div class="flex items-center min-w-0">
@@ -158,6 +168,10 @@
             <p class="text-xs text-blue-600/80 dark:text-blue-400/80 mb-4 leading-relaxed">
               <% if @book.privacy == 'public' %>
                 You are currently viewing the public layout. This is what readers will see.
+              <% elsif @book.effectively_public? %>
+                You are currently viewing the public layout. This book is set to private, but it belongs to the public
+                universe <%= link_to @book.universe.name, universe_path(@book.universe), class: "underline" %>, so anyone
+                can see it — this is what readers will see.
               <% else %>
                 You are currently viewing the reader layout. This book is private, so only you and collaborators can see it.
               <% end %>
@@ -197,7 +211,11 @@
             </dl>
           </div>
         </div>
-        
+
+        <% if @characters.present? %>
+          <%= render 'books/characters_card', book: @book, characters: @characters, source: @characters_source %>
+        <% end %>
+
       </div>
       
     </div>

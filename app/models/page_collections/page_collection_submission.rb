@@ -19,6 +19,8 @@ class PageCollectionSubmission < ApplicationRecord
             uniqueness: { scope: :page_collection_id },
             allow_nil: true
 
+  validate :submitter_can_publish_content, on: :create
+
   def accept!
     update(accepted_at: DateTime.current)
 
@@ -37,7 +39,7 @@ class PageCollectionSubmission < ApplicationRecord
     # Send a notification to all the users following this collection
     page_collection.followers.each do |user|
       user.notifications.create(
-        message_html:     "<div><span class='#{content.class.text_color}'>#{content.name}</span> by <span class='#{User.text_color}'>#{content.user.display_name}</span> was added to the <span class='#{PageCollection.text_color}'>#{page_collection.title}</span> Collection.</div>",
+        message_html:     "<div><span class='#{content.class.text_color}'>#{ERB::Util.h(content.name)}</span> by <span class='#{User.text_color}'>#{ERB::Util.h(content.user.display_name)}</span> was added to the <span class='#{PageCollection.text_color}'>#{ERB::Util.h(page_collection.title)}</span> Collection.</div>",
         icon:             PageCollection.icon,
         icon_color:       PageCollection.color,
         happened_at:      DateTime.current,
@@ -50,8 +52,21 @@ class PageCollectionSubmission < ApplicationRecord
     page_collection.user.content_page_share_followings.create({content_page_share: share})
   end
 
+  # Submitting to a public collection publishes a page, so only its owner can submit one that
+  # isn't already public. Documents aren't collectable at all: collections show their full text,
+  # and the page types a collection can accept don't include them.
+  def submitter_can_publish_content
+    return if content.nil?
+
+    if content.is_a?(Document)
+      errors.add(:content, "can't be a document")
+    elsif content.user_id != user_id && !PermissionService.content_is_publicly_visible?(content: content)
+      errors.add(:content, "isn't yours to submit")
+    end
+  end
+
   def mark_related_content_public
-    if page_collection.try(:privacy) == 'public'
+    if page_collection.try(:privacy) == 'public' && content.user_id == user_id
       content.update(privacy: 'public')
     end
   end
@@ -82,7 +97,7 @@ class PageCollectionSubmission < ApplicationRecord
     # If the submission needs reviewed, create a notification for the collection owner
     if user != page_collection.user && !page_collection.auto_accept?
       page_collection.user.notifications.create(
-        message_html:     "<div><span class='#{User.text_color}'>#{user.display_name}</span> submitted the <span class='#{content.class.text_color}'>#{content.name}</span> #{content_type.downcase} to your <span class='#{PageCollection.text_color}'>#{page_collection.title}</span> collection.</div>",
+        message_html:     "<div><span class='#{User.text_color}'>#{ERB::Util.h(user.display_name)}</span> submitted the <span class='#{content.class.text_color}'>#{ERB::Util.h(content.name)}</span> #{ERB::Util.h(content_type.downcase)} to your <span class='#{PageCollection.text_color}'>#{ERB::Util.h(page_collection.title)}</span> collection.</div>",
         icon:             PageCollection.icon,
         icon_color:       PageCollection.color,
         happened_at:      DateTime.current,

@@ -6,6 +6,7 @@
 
 /* Timeline spine positioning and styling */
 .timeline-viewer-container {
+  --timeline-content-inset: 0rem;
   position: relative;
 }
 
@@ -17,6 +18,15 @@
 /* Timeline dots and connections */
 .timeline-viewer-container .timeline-dot,
 .timeline-viewer-container .timeline-header-dot {
+  position: absolute;
+  /* The 2px rail starts at 1.5rem; align marker centers to its center.
+     Mobile cards are inset from the rail's containing block. Override the
+     shared header dot's mobile left:auto rule only inside the viewer. */
+  left: calc(1.5rem + 1px - var(--timeline-content-inset)) !important;
+  top: 1.5rem;
+  margin: 0;
+  /* Keep centering independent of the shared hover scale transforms. */
+  translate: -50% 0;
   width: 1.5rem;
   height: 1.5rem;
   border: 3px solid white;
@@ -109,18 +119,13 @@
 /* Mobile responsiveness improvements */
 @media (max-width: 768px) {
   .timeline-viewer-container {
+    --timeline-content-inset: 1rem;
     padding: 0 1rem;
   }
 
   .timeline-spine,
   .timeline-spine-accent {
     left: 1.5rem;
-  }
-
-  .timeline-dot,
-  .timeline-header-dot {
-    left: 1.5rem;
-    transform: translateX(-50%);
   }
 
   .timeline-event-card {

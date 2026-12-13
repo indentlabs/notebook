@@ -29,27 +29,17 @@ class UsersController < ApplicationController
       @content_list = @user.send(content_type_name)
                            .includes(:page_tags, :image_uploads, :user)
                            .is_public
-                           .order(:name)
+                           .order(:name, :id)
                            .paginate(page: params[:page], per_page: 20)
 
       # Preload the overview field values backing #description in one batch so
       # rendering each card doesn't run its own attribute lookups
       content_type.preload_overview_field_values(@content_list.to_a)
 
-      # Only load public images for the content being displayed
-      content_ids = @content_list.map(&:id)
-      @random_image_including_private_pool_cache = ImageUpload
-        .where(user_id: @user.id, content_type: content_type.name, content_id: content_ids)
-        .where(privacy: 'public')
-        .group_by { |image| [image.content_type, image.content_id] }
+      # Cards render through content_image_tag; preload what it needs
+      preload_cover_images(@content_list.to_a)
 
-      # Optimized: Use content_ids we already have
-      @saved_basil_commissions = BasilCommission
-        .where(entity_type: content_type.name, entity_id: content_ids)
-        .where.not(saved_at: nil)
-        .group_by { |commission| [commission.entity_type, commission.entity_id] }
-
-      render :content_list
+      render_content_list
     end
   end
 
@@ -62,28 +52,34 @@ class UsersController < ApplicationController
     @content_list = @user.timelines
                          .includes(:page_tags, :user)
                          .where(privacy: 'public')
-                         .order(:name)
+                         .order(:name, :id)
                          .paginate(page: params[:page], per_page: 20)
 
-    # Timeline doesn't use image_uploads or basil commissions like content pages
-    @random_image_including_private_pool_cache = {}
-    @saved_basil_commissions = {}
 
-    render :content_list
+    render_content_list
   end
 
-  # Silent timezone auto-update for legacy users (remove after Jan 31, 2026)
+  # PATCH /users/update_timezone
+  # Sets the account's time zone from the device it's being used on. iana is the device's zone
+  # (from Intl), or time_zone a zone from the settings list. With chosen=true the person asked for
+  # it (the notice offered to switch when the device's zone changed); otherwise it's automatic and
+  # only applies to an account still on the UTC default it started with, never to a zone they picked.
   def update_timezone
     return head :unauthorized unless user_signed_in?
 
-    timezone = params[:time_zone]
+    zone = TimeZoneResolver.rails_name_for(params[:iana])
+    zone ||= params[:time_zone] if ActiveSupport::TimeZone.all.map(&:name).include?(params[:time_zone].to_s)
+    return head :unprocessable_entity if zone.nil?
 
-    if ActiveSupport::TimeZone[timezone].present?
-      current_user.update(time_zone: timezone)
-      head :ok
+    if ActiveModel::Type::Boolean.new.cast(params[:chosen])
+      current_user.update!(time_zone: zone, time_zone_chosen_at: Time.current)
+    elsif !current_user.time_zone_chosen? && current_user.time_zone == 'UTC'
+      current_user.update!(time_zone: zone)
     else
-      head :unprocessable_entity
+      return render json: { time_zone: current_user.time_zone, updated: false }
     end
+
+    render json: { time_zone: zone, updated: true }
   end
 
   def delete_my_account # :(
@@ -92,20 +88,9 @@ class UsersController < ApplicationController
       return
     end
 
-    # Make sure the user is set to Starter on Stripe so we don't keep charging them
-    stripe_customer = Stripe::Customer.retrieve(current_user.stripe_customer_id)
-    
-    # Use safe navigation to handle customers without subscriptions
-    subscriptions = stripe_customer.subscriptions&.data || []
-    stripe_subscription = subscriptions.first
-    if stripe_subscription
-      # Update subscription to starter plan using modern API
-      Stripe::Subscription.modify(stripe_subscription.id, {
-        items: [{
-          id: stripe_subscription.items.data[0].id,
-          price: 'starter'
-        }]
-      })
+    # Cancel every billable subscription on Stripe so we don't keep charging them
+    SubscriptionService.billable_stripe_subscriptions(current_user.stripe_customer_id).each do |stripe_subscription|
+      Stripe::Subscription.cancel(stripe_subscription.id)
     end
 
     report_user_deletion_to_slack(current_user)
@@ -228,35 +213,25 @@ class UsersController < ApplicationController
       } if timelines.any?
     end
     
-    # Get images for content cards
-    @random_image_including_private_pool_cache = ImageUpload.where(
-      user_id: @user.id,
-    ).group_by { |image| [image.content_type, image.content_id] }
-    
-    # Collect all content IDs and types for fetching basil commissions
-    basil_entity_types = []
-    basil_entity_ids = []
+    # Cards render through content_image_tag; preload what it needs
+    preload_cover_images(@tagged_content.flat_map { |group| group[:content].to_a })
 
-    @tagged_content.each do |content_group|
-      content_group[:content].each do |content|
-        basil_entity_types << content.class.name
-        basil_entity_ids << content.id
-      end
-    end
-
-    # Initialize @saved_basil_commissions if there are any content items
-    if basil_entity_types.any?
-      @saved_basil_commissions = BasilCommission.where(
-        entity_type: basil_entity_types,
-        entity_id: basil_entity_ids
-      ).where.not(saved_at: nil)
-      .group_by { |commission| [commission.entity_type, commission.entity_id] }
-    end
-    
     @sidenav_expansion = 'community'
   end
 
   private
+
+  def render_content_list
+    respond_to do |format|
+      format.html { render :content_list }
+      format.json do
+        render json: {
+          html: render_to_string(partial: 'users/content_batch', formats: [:html]),
+          next_url: @content_list.next_page ? url_for(page: @content_list.next_page, format: nil) : nil
+        }
+      end
+    end
+  end
 
   def set_user
     @user    = User.find_by(user_params)
@@ -339,10 +314,10 @@ class UsersController < ApplicationController
   
   def load_user_collections
     # Collections user maintains (only public ones visible on profile)
-    @maintained_collections = @user.page_collections.where(privacy: 'public').order(updated_at: :desc)
+    @maintained_collections = @user.page_collections.where(privacy: 'public').with_attached_header_image.order(updated_at: :desc)
     
     # Collections user is published in
-    @published_in_collections = @user.published_in_page_collections.limit(20)
+    @published_in_collections = @user.published_in_page_collections.with_attached_header_image.limit(20)
   end
   
   def load_user_statistics

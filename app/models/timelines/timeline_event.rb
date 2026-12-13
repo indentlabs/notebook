@@ -11,6 +11,11 @@ class TimelineEvent < ApplicationRecord
   acts_as_list scope: [:timeline_id]
   attr_accessor :skip_word_count_update
 
+  # Events don't have their own edit page; they're edited on their timeline.
+  def edit_path
+    timeline&.edit_path
+  end
+
   # Event type definitions with narrative focus and Material Icons
   EVENT_TYPES = {
     'general' => { name: 'General', icon: 'radio_button_checked' },
@@ -44,7 +49,21 @@ class TimelineEvent < ApplicationRecord
     # Skip enqueueing a job if explicitly flagged (like during timeline initialization)
     return if skip_word_count_update
 
-    CacheTimelineEventWordCountJob.perform_later(self.id)
+    # The counts from before and after this edit. The job records exactly these, so two edits
+    # queued either side of midnight each count on their own day, once.
+    previous_word_count = self.class.word_count_of(
+      *WORD_COUNT_TRACKED_FIELDS.map { |field| attribute_before_last_save(field) }
+    )
+    word_count = self.class.word_count_of(*WORD_COUNT_TRACKED_FIELDS.map { |field| public_send(field) })
+    # The words go to whoever made the edit: a collaborator on a shared universe, or the owner
+    CacheTimelineEventWordCountJob.perform_later(self.id, previous_word_count, word_count, Current.user&.id)
+  rescue RedisClient::Error, Redis::BaseError => e
+    # The event is already saved; never let Redis trouble turn that into an error
+    Rails.logger.warn "Could not queue CacheTimelineEventWordCountJob for TimelineEvent #{id}: #{e.class}: #{e.message}"
+  end
+
+  def self.word_count_of(*texts)
+    texts.sum { |text| WordCountService.count(text) }
   end
 
   # Helper methods
@@ -92,8 +111,7 @@ class TimelineEvent < ApplicationRecord
     "#{time_label} - #{end_time_label}"
   end
 
-  # todo move this to a real permissions authorizer
   def can_be_modified_by?(user)
-    user == timeline.user
+    timeline.updatable_by?(user)
   end
 end

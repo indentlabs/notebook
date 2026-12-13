@@ -11,9 +11,10 @@
   </div>
 
   <!-- Article image -->
-  <% if submission.content.respond_to?(:random_image_including_private) && submission.content.random_image_including_private.present? %>
+  <% cover = content_cover_image(submission.content) %>
+  <% if cover %>
     <div style="margin-bottom: 16px; text-align: center;">
-      <%= image_tag submission.content.random_image_including_private, 
+      <%= image_tag cover.url(:hero) || cover.original_url,
           style: "max-width: 100%; height: auto; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.1);" %>
     </div>
   <% end %>

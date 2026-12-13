@@ -1,24 +1,48 @@
 <%# Alpine.js-based content linking system %>
 <% if @linkables_cache %>
+  <%
+    # cover_image_url below needs each page's gallery: load them all in a few queries, not two per page
+    preload_cover_images(@linkables_raw.values.flatten)
+
+    # Compact payload: what is the same for every page of a type is sent once per type, and a
+    # page's image only when it has one. Expanded below into the objects the pickers read.
+    linkable_types = {}
+    linkable_pages = {}
+    @linkables_raw.each do |class_name, collection|
+      linkable_class = content_class_from_name(class_name)
+      linkable_types[class_name] = {
+        color:       linkable_class.color,
+        icon:        linkable_class.icon,
+        textColor:   linkable_class.text_color,
+        placeholder: asset_path("card-headers/#{class_name.downcase.pluralize}.webp")
+      }
+      linkable_pages[class_name] = collection.map do |linkable|
+        image = linkable.respond_to?(:cover_image_url) ? linkable.cover_image_url(:square, include_private: true, size: :small, fallback: false) : nil
+        image ? [linkable.name.to_s.strip, linkable.id, image] : [linkable.name.to_s.strip, linkable.id]
+      end
+    end
+  %>
   <script>
     // Global linkables data for Alpine components
-    window.notebookLinkables = [
-      <% @linkables_raw.each do |class_name, collection| %>
-        <% linkable_class = content_class_from_name(class_name) %>
-        <% collection.each do |linkable| %>
-          {
-            name: <%= linkable.name.to_s.strip.to_json.html_safe %>,
-            value: '[[<%= class_name %>-<%= linkable.id %>]]',
-            raw_value: '<%= class_name %>-<%= linkable.id %>',
-            type: '<%= class_name %>',
-            imageUrl: '<%= linkable.primary_image %>',
-            color: '<%= linkable_class.color %>',
-            icon: '<%= linkable_class.icon %>',
-            textColor: '<%= linkable_class.text_color %>'
-          },
-        <% end %>
-      <% end %>
-    ];
+    window.notebookLinkables = (function (data) {
+      var list = [];
+      Object.keys(data.pages).forEach(function (type) {
+        var meta = data.types[type];
+        data.pages[type].forEach(function (page) {
+          list.push({
+            name: page[0],
+            value: '[[' + type + '-' + page[1] + ']]',
+            raw_value: type + '-' + page[1],
+            type: type,
+            imageUrl: page[2] || meta.placeholder,
+            color: meta.color,
+            icon: meta.icon,
+            textColor: meta.textColor
+          });
+        });
+      });
+      return list;
+    })(<%= json_escape({ types: linkable_types, pages: linkable_pages }.to_json).html_safe %>);
 
     // Alpine.js component for content linking
     document.addEventListener('alpine:init', () => {
@@ -56,6 +80,13 @@
         },
 
         handleMentionInput(event) {
+          // This runs on every keystroke, and reading the whole text is slow in long documents,
+          // so skip that unless the caret could be in a mention
+          if (!this.caretMayBeInMention()) {
+            this.hideDropdown();
+            return;
+          }
+
           // Use textContent (not innerText) to match how getCursorPosition() counts characters
           // innerText inserts \n between <p> elements, but Range.toString() does not
           const text = this.textElement.value || this.textElement.textContent;
@@ -359,6 +390,24 @@
             this.expandedSections.push(contentType);
           }
           this.updateFilteredResults(); // Re-render with expanded items
+        },
+
+        // Cheap check of the caret's own text node: false when no @mention could end at the caret,
+        // which is when the text before it has a space, newline or bracket after its last @
+        caretMayBeInMention() {
+          if (!this.textElement.isContentEditable) return true;
+
+          const selection = window.getSelection();
+          if (selection.rangeCount === 0) return true;
+
+          const range = selection.getRangeAt(0);
+          if (range.endContainer.nodeType !== Node.TEXT_NODE || !this.textElement.contains(range.endContainer)) return true;
+
+          const beforeCaret = range.endContainer.textContent.substring(0, range.endOffset);
+          const lastAtIndex = beforeCaret.lastIndexOf('@');
+
+          // With no @ in this node, a mention could still start in an earlier node
+          return !/[\s\[\]]/.test(beforeCaret.substring(lastAtIndex + 1));
         },
 
         getCursorPosition() {

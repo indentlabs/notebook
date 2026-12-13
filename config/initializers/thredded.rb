@@ -175,8 +175,20 @@ module AllowAdminModeration
   end
 end
 
+# Topics are soft-deleted (acts_as_paranoid), and older data has posts whose
+# topic no longer loads. Those posts aren't reachable anywhere on the forum,
+# but the moderation lists query posts directly and would 500 on them.
+module SkipPostsWithoutTopicsInModeration
+  private
+
+  def preload_posts_for_moderation(posts)
+    super(posts.where(postable_id: Thredded::Topic.select(:id)))
+  end
+end
+
 Rails.application.config.to_prepare do
   Thredded::TopicPolicy.prepend AllowUsersToDeleteOwnTopics
+  Thredded::ModerationController.prepend SkipPostsWithoutTopicsInModeration
   Thredded::PrivateTopicPolicy.prepend AllowAdminModeration
 
   Onebox::Engine::AllowlistedGenericOnebox.allowed_domains << "notebook.ai"
@@ -203,7 +215,7 @@ Rails.application.config.to_prepare do
       content_type = content_type.to_s.constantize
       @navbar_actions = [
         {
-          label: "Your #{view_context.pluralize @current_user_content.fetch(content_type.name, []).count, content_type.name.downcase}",
+          label: "Your #{view_context.pluralize current_user_page_count(content_type.name), content_type.name.downcase}",
           href: main_app.polymorphic_path(content_type)
         },
         {
