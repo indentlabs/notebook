@@ -1,6 +1,11 @@
 class PayPalPrepayProcessingJob < ApplicationJob
   queue_as :paypal
 
+  # How often, and for how long, to re-check a payment PayPal reports as
+  # pending. eChecks usually clear within a week.
+  PENDING_CAPTURE_RECHECK = 12.hours
+  PENDING_CAPTURE_WINDOW  = 30.days
+
   def perform(*args)
     invoice_id = args.shift
     invoice = PaypalInvoice.find_by(paypal_id: invoice_id)
@@ -32,6 +37,15 @@ class PayPalPrepayProcessingJob < ApplicationJob
         next if invoice.status == 'COMPLETED' || invoice.page_unlock_promo_code_id.present?
 
         unless info[:captured_cents].to_i >= invoice.amount_cents.to_i
+          if info[:capture_pending] && DateTime.current < invoice.created_at + PENDING_CAPTURE_WINDOW
+            # The payment hasn't cleared yet. Check again later; the code is
+            # generated once PayPal marks the capture completed.
+            PayPalPrepayProcessingJob
+              .set(wait: PENDING_CAPTURE_RECHECK)
+              .perform_later(invoice.paypal_id)
+            next
+          end
+
           invoice.update!(status: 'CAPTURE_AMOUNT_MISMATCH')
           SlackService.post('#subscriptions',
             "Prepaid Paypal invoice #{invoice.id} needs a look: captured #{info[:captured_cents].to_i} cents, expected #{invoice.amount_cents}"

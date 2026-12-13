@@ -114,7 +114,8 @@ class PaypalService < Service
       status:         response.result.status,
       status_code:    response.status_code.to_s,
       intent:         response.result.intent,
-      captured_cents: captured_cents(response.result, currency: 'USD')
+      captured_cents: captured_cents(response.result, currency: 'USD'),
+      capture_pending: capture_pending?(response.result)
     }
 
   rescue PayPalHttp::HttpError => ioe
@@ -124,16 +125,26 @@ class PaypalService < Service
     raise ioe.result.inspect
   end
 
-  # Total of the completed captures on an order in the given currency, in cents.
+  # Total of the completed captures on an order in the given currency, in
+  # cents. Reads purchase_units[].payments.captures[] (status, amount) as
+  # documented for Orders v2.
   def self.captured_cents(order, currency:)
-    Array(order.purchase_units).sum do |unit|
-      Array(unit&.payments&.captures).sum do |capture|
-        next 0 unless capture&.status == 'COMPLETED'
-        next 0 unless capture.amount&.currency_code == currency
+    order_captures(order).sum do |capture|
+      next 0 unless capture.status == 'COMPLETED'
+      next 0 unless capture.amount&.currency_code == currency
 
-        (BigDecimal(capture.amount.value.to_s) * 100).round.to_i
-      end
+      (BigDecimal(capture.amount.value.to_s) * 100).round.to_i
     end
+  end
+
+  # PayPal marks a capture PENDING while the money hasn't cleared yet (an
+  # eCheck, a payment under review, and so on); it later becomes COMPLETED.
+  def self.capture_pending?(order)
+    order_captures(order).any? { |capture| capture.status == 'PENDING' }
+  end
+
+  def self.order_captures(order)
+    Array(order&.purchase_units).flat_map { |unit| Array(unit&.payments&.captures) }.compact
   end
 
   def self.months_price(n_months)
