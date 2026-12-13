@@ -245,5 +245,8 @@
   </script>
 
   <%= render 'layouts/ganalytics' %>
+  <% if user_signed_in? && !(controller_name == 'registrations' && action_name == 'preferences') %>
+    <%= render 'shared/time_zone_check' %>
+  <% end %>
 </body>
 </html>

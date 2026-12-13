@@ -1,5 +1,5 @@
 require "test_helper"
-require Rails.root.join("db/migrate/20261106120200_grandfather_existing_users_as_confirmed")
+require Rails.root.join("db/migrate/20261213230000_grandfather_existing_users_as_confirmed")
 
 class GrandfatherExistingUsersAsConfirmedTest < ActiveSupport::TestCase
   test "every existing account, deleted ones included, is confirmed as of when it signed up" do

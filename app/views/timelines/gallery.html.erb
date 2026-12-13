@@ -1,0 +1,24 @@
+<%# Images for a timeline as a page of its own: what the editor's cover slot links to when JavaScript is off. %>
+<div class="min-h-screen bg-gray-50 dark:bg-gray-900">
+  <div class="max-w-3xl mx-auto px-4 sm:px-6 py-8">
+    <%= link_to edit_timeline_path(@timeline), class: "inline-flex items-center text-sm text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-100 mb-4" do %>
+      <i class="material-icons text-base mr-1">arrow_back</i>
+      Back to <%= @timeline.name.presence || 'Untitled Timeline' %>
+    <% end %>
+
+    <h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100 mb-6 flex items-center">
+      <i class="material-icons text-green-600 dark:text-green-400 mr-2">photo_library</i>
+      Timeline Images
+    </h1>
+
+    <% if flash[:alert].present? %>
+      <div class="mb-6 rounded-md border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-900 p-3 text-sm text-red-800 dark:text-red-200">
+        <%= flash[:alert] %>
+      </div>
+    <% end %>
+
+    <div class="bg-white dark:bg-gray-800 rounded-lg shadow-sm border border-gray-200 dark:border-gray-700 p-6">
+      <%= render 'timelines/gallery_panel', timeline: @timeline %>
+    </div>
+  </div>
+</div>

@@ -270,7 +270,7 @@ Rails.application.config.to_prepare do
       content_type = content_type.to_s.constantize
       @navbar_actions = [
         {
-          label: "Your #{view_context.pluralize @current_user_content.fetch(content_type.name, []).count, content_type.name.downcase}",
+          label: "Your #{view_context.pluralize current_user_page_count(content_type.name), content_type.name.downcase}",
           href: main_app.polymorphic_path(content_type)
         },
         {

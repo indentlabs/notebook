@@ -57,12 +57,12 @@
         <% if content.respond_to?(:page_tags) %>
           <% content.page_tags.each do |tag| %>
             <% if user_signed_in? && content.user == current_user %>
-              <%= link_to params.permit(:tag).merge({ tag: PageTagService.slug_for(tag.tag) }) do %>
-                <span class="new badge <%= params[:tag] == tag.slug ? content.class.color : 'grey' %> left" data-badge-caption="<%= tag.tag %>"></span>
+              <%= link_to tag_filter_params([tag.slug]) do %>
+                <span class="new badge <%= selected_tag_slugs.include?(tag.slug) ? content.class.color : 'grey' %> left" data-badge-caption="<%= tag.tag %>"></span>
               <% end %>
             <% else %>
               <%= link_to user_tag_path_for(content.user, tag.slug) do %>
-                <span class="new badge <%= params[:tag] == tag.slug ? content.class.color : 'grey' %> left" data-badge-caption="<%= tag.tag %>"></span>
+                <span class="new badge <%= selected_tag_slugs.include?(tag.slug) ? content.class.color : 'grey' %> left" data-badge-caption="<%= tag.tag %>"></span>
               <% end %>
             <% end %>
           <% end %>

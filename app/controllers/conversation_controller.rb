@@ -5,7 +5,7 @@ class ConversationController < ApplicationController
   before_action :ensure_character_privacy, only: [:character_landing, :export]
 
   def character_index
-    @characters = @current_user_content.fetch('Character', [])
+    @characters = current_user_content.fetch('Character', [])
   end
 
   def character_landing

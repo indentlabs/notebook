@@ -10,5 +10,5 @@
 </div>
 
 <div class="content">
-  <%= ContentFormatterService.substitute_content_links(clean_links(@document.body.try(:html_safe)) || "", current_user).html_safe %>
+  <%= formatted_document_body(@document.body) %>
 </div>
