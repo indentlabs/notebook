@@ -73,36 +73,52 @@ export function railsToIana(railsTimezone) {
 }
 
 /**
- * Convert IANA timezone identifier to Rails timezone name
- * @param {string} ianaTimezone - IANA identifier like "America/Los_Angeles"
- * @returns {string|null} Rails timezone name, or null if not mappable
- */
-export function ianaToRails(ianaTimezone) {
-    // Direct lookup
-    if (IANA_TO_RAILS[ianaTimezone]) {
-        return IANA_TO_RAILS[ianaTimezone]
-    }
-
-    // Fallback: Try to match by offset for common US timezones
-    // This handles less common city names in the same timezone (e.g., America/Detroit)
-    const parts = ianaTimezone.split('/')
-    if (parts.length >= 2 && parts[0] === 'America') {
-        const now = new Date()
-        const offset = -now.getTimezoneOffset() / 60
-
-        if (offset === -5 || offset === -4) return 'Eastern Time (US & Canada)'
-        if (offset === -6 || offset === -5) return 'Central Time (US & Canada)'
-        if (offset === -7 || offset === -6) return 'Mountain Time (US & Canada)'
-        if (offset === -8 || offset === -7) return 'Pacific Time (US & Canada)'
-    }
-
-    return null
-}
-
-/**
  * Detect the browser's timezone
  * @returns {string} IANA timezone identifier
  */
 export function detectBrowserTimezone() {
     return Intl.DateTimeFormat().resolvedOptions().timeZone
+}
+
+/**
+ * How far a time zone's clocks are from UTC at a moment, in minutes
+ * @param {string} timeZone - IANA identifier
+ * @param {Date} date
+ * @returns {number}
+ */
+export function offsetMinutes(timeZone, date) {
+    const parts = new Intl.DateTimeFormat('en-US', {
+        timeZone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric'
+    }).formatToParts(date)
+    const part = (type) => Number(parts.find((p) => p.type === type).value)
+    const wallClockAsUtc = Date.UTC(part('year'), part('month') - 1, part('day'), part('hour') % 24, part('minute'))
+    return Math.round((wallClockAsUtc - date.getTime()) / 60000)
+}
+
+/**
+ * Whether two time zones' days start and end at the same moments: the same offset now and in
+ * January and July, so the same daylight saving rules ("America/Toronto" and "America/New_York")
+ * @returns {boolean} true also when either zone can't be read, so callers don't act on a guess
+ */
+export function sameDayBoundaries(zoneA, zoneB, now = new Date()) {
+    if (!zoneA || !zoneB || zoneA === zoneB) return true
+    try {
+        const year = now.getUTCFullYear()
+        return [now, new Date(Date.UTC(year, 0, 15)), new Date(Date.UTC(year, 6, 15))]
+            .every((moment) => offsetMinutes(zoneA, moment) === offsetMinutes(zoneB, moment))
+    } catch (e) {
+        return true
+    }
+}
+
+/**
+ * A time zone's name for people, like "Japan Standard Time", falling back to its city
+ */
+export function describeTimeZone(timeZone, now = new Date()) {
+    try {
+        const name = new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: 'long' })
+            .formatToParts(now).find((p) => p.type === 'timeZoneName')
+        if (name && !/^GMT[+-]/.test(name.value)) return name.value
+    } catch (e) { /* fall through */ }
+    return (timeZone.split('/').pop() || timeZone).replace(/_/g, ' ') + ' time'
 }

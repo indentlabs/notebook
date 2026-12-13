@@ -1,14 +1,7 @@
 <%  klass, id = "Universe", field[:value] %>
 
-<%
-  content = if user_signed_in?
-    @current_user_content.fetch(klass, []).detect do |page|
-      page.page_type === klass && page.id === id.to_i
-    end
-  else
-    nil
-  end
-%>
+<%# Our own universes resolve here; anything else loads its name with JS (js-load-page-name) %>
+<% content = resolve_link_content(klass, id) %>
 
 <span
   data-klass="<%= klass %>"

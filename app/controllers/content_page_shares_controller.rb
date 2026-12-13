@@ -56,7 +56,7 @@ class ContentPageSharesController < ApplicationController
         content_type_color = @share.content_page.class.respond_to?(:color) ? @share.content_page.class.color : 'bg-blue-500'
 
         content_owner.notifications.create(
-          message_html: "🎉 <strong>#{current_user.display_name}</strong> shared your <span class='#{content_type_color} text-white px-1 rounded'>#{content_type_name}</span> <strong>#{@share.content_page.name}</strong> with the community!",
+          message_html: "🎉 <strong>#{ERB::Util.h(current_user.display_name)}</strong> shared your <span class='#{content_type_color} text-white px-1 rounded'>#{ERB::Util.h(content_type_name)}</span> <strong>#{ERB::Util.h(@share.content_page.name)}</strong> with the community!",
           icon: 'campaign',
           icon_color: 'green',
           happened_at: DateTime.current,

@@ -67,7 +67,7 @@
               <div>
                 <%= f.select :content_page, 
                     options_for_select([['Select a page to share...', '']] + 
-                      @current_user_content.flat_map do |content_type, content_list|
+                      current_user_content.flat_map do |content_type, content_list|
                         content_list.sort_by(&:name).map { |content| ["#{content.name} (#{content_type})", "#{content_type}-#{content.id}"] }
                       end), 
                     {}, 

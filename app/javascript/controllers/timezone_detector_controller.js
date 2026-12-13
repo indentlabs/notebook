@@ -1,58 +1,50 @@
 import { Controller } from "stimulus"
-import { ianaToRails, detectBrowserTimezone } from "../utils/timezone"
+import { detectBrowserTimezone, sameDayBoundaries, describeTimeZone } from "../utils/timezone"
 
+// On the preferences page: when this device's days end at a different moment from the account's
+// time zone, offers to use the device's. The server matches it to one of the zones in the list
+// (any IANA zone works, not only ones with a name there) and saves it as the writer's choice.
 export default class extends Controller {
     static targets = ["detected"]
-    static values = { current: String }
+    static values = { currentIana: String, updateUrl: String }
 
     connect() {
-        this.detectTimezone()
-    }
-
-    detectTimezone() {
         try {
-            const detectedTimezone = detectBrowserTimezone()
-            const railsTimezone = ianaToRails(detectedTimezone)
-
-            if (railsTimezone && railsTimezone !== this.currentValue) {
-                // Show the friendly Rails timezone name to the user
-                this.detectedTarget.textContent = railsTimezone
-                // Store the IANA name as a data attribute for the apply function
-                this.detectedTarget.dataset.ianaTimezone = detectedTimezone
-                this.element.classList.remove('hidden')
-            }
+            this.device = detectBrowserTimezone()
         } catch (e) {
-            // Browser doesn't support Intl API, hide the detection notice
-            console.warn('Timezone detection not supported:', e)
+            return
         }
+        if (!this.device || sameDayBoundaries(this.device, this.currentIanaValue)) return
+
+        this.detectedTarget.textContent = describeTimeZone(this.device)
+        this.element.classList.remove('hidden')
     }
 
-    apply(event) {
+    async apply(event) {
         event.preventDefault()
-        const railsTimezone = this.detectedTarget.textContent
 
-        // Try multiple ways to find the timezone select element
-        const selectElement = document.getElementById('user_time_zone') ||
-                              document.querySelector('select[name="user[time_zone]"]')
+        try {
+            const token = document.querySelector('meta[name="csrf-token"]')
+            const response = await fetch(this.updateUrlValue, {
+                method: 'PATCH',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                    'X-CSRF-Token': token ? token.content : ''
+                },
+                body: JSON.stringify({ iana: this.device, chosen: true })
+            })
+            if (!response.ok) return
 
-        if (selectElement) {
-            // Find the option that matches the Rails timezone name
-            const options = Array.from(selectElement.options)
-            const matchingOption = options.find(opt => opt.value === railsTimezone)
-
-            if (matchingOption) {
-                selectElement.value = railsTimezone
-                // Hide the detection notice after applying
-                this.element.classList.add('hidden')
-
-                // Trigger change event for any listeners
-                selectElement.dispatchEvent(new Event('change', { bubbles: true }))
-            } else {
-                // Timezone not in the list (rare edge case)
-                console.warn('Detected timezone not found in options:', railsTimezone)
+            const result = await response.json()
+            const select = document.getElementById('user_time_zone')
+            if (select) {
+                select.value = result.time_zone
+                select.dispatchEvent(new Event('change', { bubbles: true }))
             }
-        } else {
-            console.warn('Could not find timezone select element')
+            this.element.classList.add('hidden')
+        } catch (e) {
+            console.warn('Could not use this device\'s time zone:', e)
         }
     }
 }
