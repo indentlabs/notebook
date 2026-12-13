@@ -27,7 +27,7 @@
         <%= link_to main_app.notification_path(notification), class: 'flex items-center px-4 py-3 border-b dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-700 -mx-2' do %>
           <i class="material-icons bg-<%= notification.icon_color %>-500 text-white rounded-full p-1 h-8 w-8 mx-1"><%= notification.icon %></i>                
           <div class="text-black dark:text-white text-sm mx-2 flex-grow <%= 'font-bold' unless notification.viewed_at? %>">
-            <%= notification.message_html.html_safe %>
+            <%= notification.display_message_html %>
           </div>
           <div class="text-gray-400 text-xs">
             <%= time_ago_in_words notification.happened_at %> ago
