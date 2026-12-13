@@ -44,6 +44,7 @@ class SmokeData
   end
 
   def build!
+    build_billing_plans
     build_users
     build_universe_and_pages
     build_writing
@@ -72,6 +73,18 @@ class SmokeData
         current_sign_in_ip: '127.0.0.1'
       }.merge(attrs)
     )
+  end
+
+  # The plans users can pick on the billing pages (lib/tasks/billing_plans.rake).
+  def build_billing_plans
+    [['starter', 'Starter', 0], ['premium', 'Premium', 900]].each do |plan_id, name, cents|
+      BillingPlan.find_or_create_by!(stripe_plan_id: plan_id) do |plan|
+        plan.name               = name
+        plan.monthly_cents      = cents
+        plan.available          = true
+        plan.bonus_bandwidth_kb = 0
+      end
+    end
   end
 
   def build_users

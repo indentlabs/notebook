@@ -51,16 +51,39 @@ class ApplicationController < ActionController::Base
         session[:universe_id] = found_universe.id if found_universe
       end
 
-      # Safely intercept and redirect back if requested, preventing Open Redirects
-      if params[:return_to].present?
-        is_safe_local_path = params[:return_to].start_with?('/') && !params[:return_to].start_with?('//')
-        is_safe_absolute_url = params[:return_to].start_with?(request.base_url)
-
-        if is_safe_local_path || is_safe_absolute_url
-          redirect_to params[:return_to], allow_other_host: false and return
-        end
-      end
+      # Send the user back where they came from, if that's a page on this site
+      return_path = local_return_path(params[:return_to])
+      redirect_to return_path and return if return_path
     end
+  end
+
+  # Returns a path on this site ("/path?query#fragment") for a user-supplied
+  # return target, or nil if it isn't one. Absolute URLs are only accepted
+  # when they point at the current host, and are reduced to their path.
+  def local_return_path(target)
+    return nil unless target.is_a?(String)
+
+    target = target.strip
+    return nil if target.empty?
+    # Browsers treat "\" like "/", and control characters can be stripped
+    # before the URL is read, so neither belongs in a return path.
+    return nil if target.match?(/[\\[:cntrl:]]/)
+
+    uri = URI.parse(target)
+    if uri.scheme || uri.host || uri.userinfo || uri.port
+      return nil unless %w[http https].include?(uri.scheme&.downcase)
+      return nil unless uri.userinfo.nil? && uri.host.to_s.casecmp?(request.host)
+    end
+
+    path = uri.path.to_s
+    path = '/' if path.empty? && uri.host
+    return nil unless path.start_with?('/') && !path.start_with?('//')
+
+    path += "?#{uri.query}" if uri.query
+    path += "##{uri.fragment}" if uri.fragment
+    path
+  rescue URI::InvalidURIError
+    nil
   end
 
   def set_universe_scope
@@ -92,11 +115,52 @@ class ApplicationController < ActionController::Base
   def cache_most_used_page_information
     return unless user_signed_in?
 
+    # Only what every layout needs. The full page list (current_user_content), the
+    # recently/most edited lists and the per-type counts load on first use.
     cache_activated_content_types
-    cache_current_user_content
     cache_notifications
+  end
+
+  helper_method :current_user_content, :current_user_content_loaded?, :current_user_page_count, :recently_edited_pages
+
+  # Every page the user owns (scoped to @universe_scope), grouped by type. Expensive
+  # for big notebooks: only call it where a page really lists all of them.
+  def current_user_content
+    cache_current_user_content
+    @current_user_content
+  end
+
+  def current_user_content_loaded?
+    !@current_user_content.nil?
+  end
+
+  def recently_edited_pages
     cache_recently_edited_pages
-    cache_most_edited_pages
+  end
+
+  # Sidebar/navbar counts without loading any pages.
+  def current_user_page_count(type)
+    current_user_page_counts.fetch(type, 0)
+  end
+
+  def current_user_page_counts
+    return @current_user_page_counts if @current_user_page_counts
+    return @current_user_page_counts = {} unless user_signed_in?
+
+    # Counts from an already-loaded list would include contributor pages that the
+    # linkables cache appends, so always count from the database.
+    cache_activated_content_types
+    @current_user_page_counts = current_user.content_counts(
+      content_types: @activated_content_types + [Universe.name],
+      universe_id:   @universe_scope.try(:id)
+    )
+
+    scope = ->(relation) { @universe_scope ? relation.where(universe_id: @universe_scope.id) : relation }
+    @current_user_page_counts['Timeline'] = scope.call(current_user.timelines).count
+    @current_user_page_counts['Document'] = scope.call(current_user.documents.unarchived).count
+    @current_user_page_counts['Book']     = scope.call(current_user.books.unarchived).count
+    @current_user_page_counts['PageCollection'] = current_user.page_collections.count
+    @current_user_page_counts
   end
 
   def cache_activated_content_types

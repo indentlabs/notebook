@@ -6,7 +6,8 @@ class User < ApplicationRecord
   # Include default devise modules. Others available are:
   # :confirmable, :lockable, :timeoutable and :omniauthable
   devise :database_authenticatable, :registerable,
-         :recoverable, :rememberable, :trackable, :validatable
+         :recoverable, :rememberable, :trackable, :validatable,
+         :confirmable
 
   include HasContent
   include Authority::UserAbilities
@@ -26,6 +27,13 @@ class User < ApplicationRecord
   if: Proc.new { |user| user.forums_badge_text_changed? }
 
   validates :time_zone, inclusion: { in: ActiveSupport::TimeZone.all.map(&:name) }, allow_nil: false
+
+  # Profile website: saved as a full http(s) address ("example.com" becomes
+  # "https://example.com"). Only checked when it changes, so an older saved
+  # value doesn't block saving other settings; views link it via
+  # ExternalUrl.href_for either way.
+  before_validation :normalize_website, if: :website_changed?
+  validate :website_is_web_address, if: -> { website_changed? && website.present? }
 
   has_many :folders
   has_many :subscriptions, dependent: :destroy
@@ -132,11 +140,12 @@ class User < ApplicationRecord
   end
 
   def contributable_universe_ids
-    # TODO: email confirmation needs to happen for data safety / privacy (only verified emails)
-    @contributable_universe_ids ||= Contributor.where('email = ? OR user_id = ?', self.email, self.id).pluck(:universe_id)
-    @contributable_universe_ids +=  Contributor.where(universe_id: my_universe_ids).pluck(:universe_id)
-
-    @contributable_universe_ids.uniq
+    # Only invites this account has accepted count; a pending invite to an
+    # address grants nothing until its link is opened (see ContributorInvitesController).
+    @contributable_universe_ids ||= (
+      Contributor.where(user_id: self.id).pluck(:universe_id) +
+      Contributor.where(universe_id: my_universe_ids).pluck(:universe_id)
+    ).uniq
   end
 
   # TODO: rename this to #{content_type}_shared_with_me
@@ -340,6 +349,14 @@ class User < ApplicationRecord
     save
   end
 
+  # Confirmable is only used so that a new email address has to be confirmed
+  # before it replaces the old one (config.reconfirmable). Sign-up stays as it
+  # was: no confirmation email, and unconfirmed accounts can always sign in
+  # (config.allow_unconfirmed_access_for = nil).
+  def send_confirmation_notification?
+    false
+  end
+
   def update_without_password(params, *options)
     if params[:password].blank?
       params.delete(:password)
@@ -406,6 +423,16 @@ class User < ApplicationRecord
   end
 
   private
+
+  def normalize_website
+    self.website = ExternalUrl.normalize(website)
+  end
+
+  def website_is_web_address
+    return if ExternalUrl.valid?(website)
+
+    errors.add(:website, 'must be a web address starting with http:// or https://')
+  end
 
   # Attributes that are non-public, and should be blacklisted from any public
   # export (ex. in the JSON api, or SEO meta info about the user)

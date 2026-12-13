@@ -339,7 +339,7 @@
         <%= f.hidden_field :document_entity_id, value: nil, id: 'link-document-entity-id' %>
 
         <div class="px-6 py-4 max-h-96 overflow-y-auto">
-          <% @current_user_content.each do |content_type, content_list| %>
+          <% current_user_content.each do |content_type, content_list| %>
             <% content_type_class = content_class_from_name(content_type) %>
             <% next if content_type == 'Document' %>
             <h4 class="text-sm font-semibold text-gray-900 dark:text-gray-100 mt-4 first:mt-0 mb-2"><%= content_type.pluralize %></h4>

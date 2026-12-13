@@ -13,7 +13,7 @@ class ContentController < ApplicationController
     :name_field_update, :text_field_update, :tags_field_update, :universe_field_update, :api_sort
   ]
 
-  before_action :cache_linkable_content_for_each_content_type, only: [:new, :show, :edit, :index]
+  before_action :cache_linkable_content_for_each_content_type, only: [:new, :edit, :index]
 
   before_action :set_attributes_content_type, only: [:attributes, :export_template, :reset_template]
 
@@ -516,8 +516,14 @@ class ContentController < ApplicationController
     content_type = content_type_from_controller(self.class)
     @content = content_type.find_by(id: params[:id])
 
+    # Already deleted (e.g. a double-tapped delete button or a stale tab) or never existed
+    if @content.nil?
+      index_path = send("#{content_type.name.underscore.pluralize}_path")
+      return successful_response(index_path, "That page doesn't exist or has already been deleted.")
+    end
+
     unless current_user.can_delete?(@content)
-      return redirect_to :back, notice: "You don't have permission to do that!"
+      return redirect_back fallback_location: @content, notice: "You don't have permission to do that!"
     end
 
     cached_page_name = @content.try(:name)
@@ -914,7 +920,7 @@ class ContentController < ApplicationController
   end
 
   def content_creation_redirect_url
-    params[:redirect_override].presence || @content
+    local_return_path(params[:redirect_override]) || @content
   end
 
   def content_symbol
@@ -924,11 +930,9 @@ class ContentController < ApplicationController
   def successful_response(url, notice)
     respond_to do |format|
       format.html {
-        if params.key?(:override) && params[:override].key?(:redirect_path)
-          redirect_to params[:override][:redirect_path], notice: notice
-        else
-          redirect_to url, notice: notice
-        end
+        override = params[:override]
+        override_path = local_return_path(override[:redirect_path]) if override.respond_to?(:key?)
+        redirect_to override_path || url, notice: notice
       }
       format.json { render json: @content || {}, status: :ok }
     end
