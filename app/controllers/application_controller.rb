@@ -116,13 +116,17 @@ class ApplicationController < ActionController::Base
     cache_notifications
   end
 
-  helper_method :current_user_content, :current_user_page_count, :recently_edited_pages
+  helper_method :current_user_content, :current_user_content_loaded?, :current_user_page_count, :recently_edited_pages
 
   # Every page the user owns (scoped to @universe_scope), grouped by type. Expensive
   # for big notebooks: only call it where a page really lists all of them.
   def current_user_content
     cache_current_user_content
     @current_user_content
+  end
+
+  def current_user_content_loaded?
+    !@current_user_content.nil?
   end
 
   def recently_edited_pages

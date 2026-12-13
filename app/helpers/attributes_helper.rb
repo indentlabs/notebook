@@ -1,11 +1,22 @@
 module AttributesHelper
-  # Resolves linked content from the current user's content cache
-  # Returns the content object if found, nil otherwise (triggers JS lazy loading)
+  # Resolves a linked page the current user owns, for link chips and cards.
+  # Returns nil for anything else, which the view lazy-loads with JS.
+  #
+  # Uses the full page list when this request already loaded it (editors), and
+  # otherwise looks up just this page, so a show page with a few links doesn't
+  # load every page the user owns.
   def resolve_link_content(klass, id)
-    return nil unless user_signed_in? && current_user_content
+    return nil unless user_signed_in?
+    return nil unless Rails.application.config.content_type_names[:all].include?(klass)
 
-    current_user_content.fetch(klass, []).detect do |page|
-      page.page_type == klass && page.id == id.to_i
+    @resolved_link_content ||= {}
+    key = [klass, id.to_i]
+    return @resolved_link_content[key] if @resolved_link_content.key?(key)
+
+    @resolved_link_content[key] = if current_user_content_loaded?
+      current_user_content.fetch(klass, []).detect { |page| page.id == id.to_i }
+    else
+      klass.constantize.find_by(id: id.to_i, user_id: current_user.id, deleted_at: nil)
     end
   end
 
