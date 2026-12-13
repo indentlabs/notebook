@@ -1,6 +1,7 @@
 # Controller for top-level pages of the site that do not have
 # an associated model
 class MainController < ApplicationController
+  QUESTION_CANDIDATES = 12
   #layout 'landing', only: [:about_notebook, :for_writers, :for_roleplayers, :for_friends]
 
   before_action :authenticate_user!, only: [:dashboard, :prompts, :notes, :recent_content]
@@ -44,8 +45,7 @@ class MainController < ApplicationController
     
     # Check if user has any content for null state detection
     cache_current_user_content
-    @user_has_content = @current_user_content.values.flatten.any?
-    preload_cover_images(@current_user_content.except('Universe').values.flatten)
+    @user_has_content = @current_user_content.values.any?(&:any?)
     
     cache_recently_edited_pages
     cache_most_edited_pages
@@ -440,9 +440,11 @@ class MainController < ApplicationController
   private
 
   def set_questionable_content
-    content_pool = @current_user_content.except(*%w(Timeline Document)).values.flatten.shuffle
+    # Try a handful of random pages for an unanswered question. Each try costs about five
+    # queries, so trying every page could mean tens of thousands for a big notebook
+    # whose pages are filled in.
+    content_pool = @current_user_content.except(*%w(Timeline Document)).values.flatten.sample(QUESTION_CANDIDATES)
 
-    # Try to find content with an unanswered question
     content_pool.each do |content|
       question = SerendipitousService.question_for(content)
       if question.present?

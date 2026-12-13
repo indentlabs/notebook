@@ -13,7 +13,7 @@ class ContentController < ApplicationController
     :name_field_update, :text_field_update, :tags_field_update, :universe_field_update, :api_sort
   ]
 
-  before_action :cache_linkable_content_for_each_content_type, only: [:new, :show, :edit, :index]
+  before_action :cache_linkable_content_for_each_content_type, only: [:new, :edit, :index]
 
   before_action :set_attributes_content_type, only: [:attributes, :export_template, :reset_template]
 

@@ -45,7 +45,7 @@ class SidebarPageLoadTest < ActionDispatch::IntegrationTest
 
     assert_response :success
     assert_includes response.body, number_with_delimiter(expected)
-    assert queries.none? { |sql| sql.include?('UNION ALL') && sql.include?('SELECT id,name') },
+    assert queries.none? { |sql| full_page_list?(sql) },
            "expected no full page list on a plain page, got:\n#{queries.grep(/UNION ALL/).join("\n")}"
   end
 
@@ -81,7 +81,42 @@ class SidebarPageLoadTest < ActionDispatch::IntegrationTest
     assert_includes row.cover_image_url(:square, include_private: true), 'card-headers/characters'
   end
 
+  test "a show page resolves linked pages without loading every page" do
+    character = Character.create!(user: @user, name: 'Linking Character', privacy: 'private')
+    target    = Location.create!(user: @user, name: 'Linked Harbor Town', privacy: 'private')
+    category  = AttributeCategory.create!(user: @user, name: 'overview', label: 'Overview', entity_type: 'character')
+    field     = AttributeField.create!(user: @user, attribute_category: category, label: 'Home', name: 'home', field_type: 'link')
+    patch "/internal/link_field_update/#{field.id}", params: { entity: { entity_type: 'Character', entity_id: character.id }, attribute_field: { linked_pages: ["Location-#{target.id}"] } }, as: :json
+    assert_response :success
+    add_characters(5)
+
+    queries = capture_queries { get character_path(character) }
+
+    assert_response :success
+    assert_includes response.body, 'Linked Harbor Town'
+    assert queries.none? { |sql| full_page_list?(sql) }, "expected no full page list on a show page, got:\n#{queries.select { |q| full_page_list?(q) }.join("\n")}"
+  end
+
+  test "the mention list sends each type's details once and every page's name" do
+    add_characters(6)
+    names = Character.where(user_id: @user.id).pluck(:name)
+
+    get '/my/dashboard'
+
+    assert_response :success
+    payload = response.body[/window\.notebookLinkables = \(function.*?\}\)\((\{.*?\})\);/m, 1]
+    assert payload, 'mention list payload not found'
+    data = JSON.parse(payload)
+    assert_equal names.sort, data['pages']['Character'].map(&:first).sort
+    assert_includes data['types']['Character']['placeholder'], 'card-headers/characters'
+    assert_equal data['types'].size, payload.scan('"icon"').size, 'icons should be sent once per type, not per page'
+  end
+
   private
+
+  def full_page_list?(sql)
+    sql.include?('UNION ALL') && sql.include?('SELECT id,name')
+  end
 
   include ActionView::Helpers::NumberHelper
 
