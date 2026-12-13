@@ -3,8 +3,9 @@ class ContributorService < Service
     # First, look up whether a user already exists for this invite
     related_user = User.find_by(email: email.downcase)
 
-    # Create the Contributor object with or without a user
-    Contributor.create(
+    # Create the Contributor object with or without a user. Without one, the
+    # invite stays pending until someone opens its emailed link and accepts it.
+    contributor = Contributor.create(
       universe: universe,
       email: email.downcase,
       user: related_user
@@ -12,7 +13,7 @@ class ContributorService < Service
 
     # If the user doesn't already have a Notebook.ai account, send them an invite
     if related_user.nil?
-      send_invite_email_to(inviter: universe.user, email: email, universe: universe)
+      send_invite_email_to(contributor: contributor)
     end
 
     # If the user does have a Notebook.ai account, send them an email letting them know they got added as a contributor
@@ -31,11 +32,14 @@ class ContributorService < Service
     end
   end
 
-  def self.send_invite_email_to(inviter:, email:, universe:)
+  def self.send_invite_email_to(contributor:)
+    return unless contributor.persisted? && contributor.pending?
+
     CollaborationMailer.contributor_invitation(
-      inviter,
-      email,
-      universe
+      contributor.universe.user,
+      contributor.email,
+      contributor.universe,
+      contributor.invite_token
     ).deliver_now! if Rails.env.production?
   end
 
