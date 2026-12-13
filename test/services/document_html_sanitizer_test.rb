@@ -127,6 +127,28 @@ class DocumentHtmlSanitizerTest < ActiveSupport::TestCase
     assert_equal '<p>x</p>', clean('<p id="a b" name="n">x</p>')
   end
 
+  test "keeps YouTube and Vimeo embeds, sandboxed" do
+    youtube = clean('<iframe width="560" height="315" src="https://www.youtube.com/embed/abc123?si=x" title="Video" frameborder="0" allow="autoplay; clipboard-write" allowfullscreen onload="x()">fallback</iframe>')
+    assert_equal '<iframe width="560" height="315" src="https://www.youtube.com/embed/abc123?si=x" title="Video" frameborder="0" allow="fullscreen; picture-in-picture" allowfullscreen sandbox="allow-scripts allow-same-origin allow-presentation allow-popups" loading="lazy"></iframe>', youtube
+    assert_equal youtube, clean(youtube)
+
+    assert_includes clean('<iframe src="https://player.vimeo.com/video/12345?h=ab&amp;badge=0"></iframe>'), 'src="https://player.vimeo.com/video/12345?h=ab&amp;badge=0"'
+    assert_includes clean('<iframe src="https://www.youtube-nocookie.com/embed/abc"></iframe>'), '<iframe'
+  end
+
+  test "drops every other iframe" do
+    [
+      '<iframe src="https://example.com/embed/x">text</iframe>',
+      '<iframe src="https://www.youtube.com.example.com/embed/x"></iframe>',
+      '<iframe src="https://www.youtube.com/watch?v=x"></iframe>',
+      '<iframe src="javascript:alert(1)"></iframe>',
+      '<iframe srcdoc="<b>x</b>"></iframe>',
+    ].each { |html| assert_equal '', clean(html), html }
+
+    assert_not_includes clean('<iframe src="https://www.youtube.com/embed/x" srcdoc="<b>x</b>"></iframe>'), 'srcdoc'
+    assert_equal '<p>p</p>', clean('<p allowfullscreen allow="camera">p</p>')
+  end
+
   test "handles blank bodies" do
     assert_equal '', clean(nil)
     assert_equal '', clean('')

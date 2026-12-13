@@ -14,6 +14,7 @@ class DocumentHtmlSanitizer
     b strong i em u s strike del ins sub sup small mark q cite abbr font
     center big tt kbd samp var
     figure figcaption details summary
+    iframe
     h1 h2 h3 h4 h5 h6
     ul ol li dl dt dd
     blockquote pre code
@@ -30,7 +31,16 @@ class DocumentHtmlSanitizer
     start type reversed value
     border cellpadding cellspacing bgcolor valign
     lang id name
+    allow allowfullscreen frameborder
   ).freeze
+
+  # Video embeds are the only iframes kept, and only from these players.
+  EMBED_SRC_PATTERN = %r{\Ahttps://(?:
+    (?:www\.)?youtube(?:-nocookie)?\.com/embed/ |
+    player\.vimeo\.com/video/
+  )[\w\-]+(?:\?[\w\-=&;%.]*)?\z}x.freeze
+  IFRAME_ONLY_ATTRIBUTES = %w(allow allowfullscreen frameborder).freeze
+  IFRAME_SANDBOX = 'allow-scripts allow-same-origin allow-presentation allow-popups'.freeze
 
   # Ids (and old-style <a name> anchors) get a prefix so they can't collide
   # with ids the page itself uses; links to #anchors in the body get the same
@@ -52,10 +62,10 @@ class DocumentHtmlSanitizer
 
   # Unlisted tags normally keep their contents; these lose them too, since
   # their contents are code or form fields rather than prose.
-  REMOVE_WITH_CONTENTS = %w(script style template noscript textarea select option iframe object embed svg math).freeze
+  REMOVE_WITH_CONTENTS = %w(script style template noscript textarea select option object embed svg math).freeze
 
   # Bump when the allowlists change, so cached results are recomputed.
-  CACHE_VERSION = 2
+  CACHE_VERSION = 3
 
   class Scrubber < Rails::Html::PermitScrubber
     def initialize
@@ -64,7 +74,18 @@ class DocumentHtmlSanitizer
       self.attributes = ATTRIBUTES
     end
 
+    def keep_node?(node)
+      return DocumentHtmlSanitizer.embeddable?(node['src']) if node.name == 'iframe'
+
+      super
+    end
+
     def scrub_node(node)
+      if node.name == 'iframe'
+        node.remove
+        return Loofah::Scrubber::STOP
+      end
+
       if REMOVE_WITH_CONTENTS.include?(node.name)
         node.remove
         return Loofah::Scrubber::STOP
@@ -85,6 +106,15 @@ class DocumentHtmlSanitizer
       if node['class']
         kept = node['class'].split.grep(CLASS_PATTERN)
         kept.any? ? node['class'] = kept.join(' ') : node.remove_attribute('class')
+      end
+
+      if node.name == 'iframe'
+        node.children.remove
+        node['sandbox'] = IFRAME_SANDBOX
+        node['loading'] = 'lazy'
+        node['allow'] = 'fullscreen; picture-in-picture' if node['allow']
+      else
+        IFRAME_ONLY_ATTRIBUTES.each { |attribute| node.remove_attribute(attribute) }
       end
 
       scrub_list_attributes(node)
@@ -133,6 +163,10 @@ class DocumentHtmlSanitizer
         node['href'] = "##{ID_PREFIX}#{href[1..]}"
       end
     end
+  end
+
+  def self.embeddable?(src)
+    src.to_s.strip.match?(EMBED_SRC_PATTERN)
   end
 
   def self.sanitize(html)
