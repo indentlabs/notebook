@@ -72,7 +72,7 @@ class RegistrationsController < Devise::RegistrationsController
   end
 
   def after_update_path_for(resource)
-    request.referrer || edit_user_registration_path(resource)
+    local_return_path(request.referrer) || edit_user_registration_path(resource)
   end
 
   def set_navbar_color
