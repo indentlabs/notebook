@@ -593,7 +593,7 @@
 </script>
 
 <%# Plan switch confirmation. Plan buttons only submit after "Confirm". %>
-<div id="plan-confirm-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="plan-confirm-title">
+<div id="plan-confirm-modal" class="hidden fixed inset-0 z-60 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="plan-confirm-title">
   <div class="absolute inset-0 bg-black bg-opacity-50" data-plan-confirm-cancel></div>
   <div class="relative w-full max-w-sm bg-white dark:bg-gray-800 rounded-xl shadow-xl p-6">
     <h4 id="plan-confirm-title" class="text-lg font-bold text-gray-900 dark:text-white mb-2"></h4>
@@ -608,6 +608,8 @@
   document.addEventListener('DOMContentLoaded', function() {
     const modal = document.getElementById('plan-confirm-modal');
     if (!modal) return;
+    // Lift the modal out of the page content so it also covers the sidebar.
+    document.body.appendChild(modal);
     const confirmations = <%= raw plan_confirmations.to_json %>;
     let pendingForm = null;
 
