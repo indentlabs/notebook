@@ -1,0 +1,22 @@
+<% content_for :title, "Remove payment method - Notebook.ai" %>
+
+<div class="max-w-xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+  <div class="bg-white dark:bg-gray-800 shadow-lg rounded-xl overflow-hidden">
+    <div class="px-6 py-5 border-b border-gray-200 dark:border-gray-700">
+      <h1 class="text-xl font-bold text-gray-900 dark:text-white">Remove your payment method?</h1>
+    </div>
+
+    <div class="px-6 py-5 space-y-3 text-sm text-gray-600 dark:text-gray-300">
+      <p>This removes every card you have on file.</p>
+      <p>If you're on a paid plan, it will keep working until the end of the current billing period and then won't renew.</p>
+    </div>
+
+    <div class="px-6 py-4 bg-gray-50 dark:bg-gray-700 flex flex-col sm:flex-row sm:justify-end gap-3">
+      <%= link_to 'Keep my card', billing_history_path, class: 'inline-flex items-center justify-center px-4 py-2.5 border border-gray-300 dark:border-gray-600 rounded-lg text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 hover:bg-gray-50 dark:hover:bg-gray-600' %>
+      <%= button_to 'Remove payment method', delete_payment_method_path,
+            method: :delete,
+            form: { class: 'flex' },
+            class: 'w-full inline-flex items-center justify-center px-4 py-2.5 rounded-lg text-sm font-semibold text-white bg-red-600 hover:bg-red-700' %>
+    </div>
+  </div>
+</div>
