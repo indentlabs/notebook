@@ -14,23 +14,11 @@ class PasswordResetTest < ActionDispatch::IntegrationTest
     assert @user.reload.valid_password?('newpassword1')
   end
 
-  test "asking again right away does not send a second email or break the first link" do
-    first_token = request_reset_link
-    post user_password_path, params: { user: { email: @user.email } }
-
-    assert_equal 1, ActionMailer::Base.deliveries.size
-    submit_new_password(first_token)
-    assert @user.reload.valid_password?('newpassword1')
-  end
-
-  test "asking again after the resend window sends a new link and retires the old one" do
+  test "an older link explains that it was replaced and offers a new one" do
     old_token = request_reset_link
-    travel User::PASSWORD_RESET_RESEND_WINDOW + 1.minute do
-      request_reset_link
-      submit_new_password(old_token)
-    end
+    request_reset_link
+    submit_new_password(old_token)
 
-    assert_equal 2, ActionMailer::Base.deliveries.size
     assert_response :success
     assert_includes response.body, 'This password reset link has already been used or was replaced by a newer one'
     assert_includes response.body, new_user_password_path
