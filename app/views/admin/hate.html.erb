@@ -110,13 +110,7 @@
               <div class="flex-1 min-w-0">
                 <p class="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Content</p>
                 <div class="text-sm text-gray-700 dark:text-gray-300 bg-gray-50 dark:bg-gray-900 rounded-lg p-4 max-h-48 overflow-y-auto">
-                  <%
-                    content = post.content.dup
-                    triggers.each do |trigger|
-                      content.gsub!(trigger, "<mark class='bg-red-200 dark:bg-red-800 text-red-900 dark:text-red-100 px-0.5 rounded'>#{trigger}</mark>")
-                    end
-                  %>
-                  <%= content.html_safe %>
+                  <%= highlight_moderation_triggers(post.content, triggers) %>
                 </div>
               </div>
             </div>
