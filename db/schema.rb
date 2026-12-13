@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema.define(version: 2026_10_30_130000) do
+ActiveRecord::Schema.define(version: 2026_12_10_190000) do
 
   create_table "active_storage_attachments", force: :cascade do |t|
     t.string "name", null: false
@@ -2836,6 +2836,7 @@ ActiveRecord::Schema.define(version: 2026_10_30_130000) do
     t.string "content_type"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.index ["page_unlock_promo_code_id", "user_id", "content_type"], name: "index_promotions_on_code_user_and_content_type", unique: true
     t.index ["page_unlock_promo_code_id"], name: "index_promotions_on_page_unlock_promo_code_id"
     t.index ["user_id", "expires_at"], name: "index_promotions_on_user_id_and_expires_at"
     t.index ["user_id"], name: "index_promotions_on_user_id"

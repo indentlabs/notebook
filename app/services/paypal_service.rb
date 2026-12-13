@@ -110,10 +110,11 @@ class PaypalService < Service
     # puts "Gross Amount: " + response.result.purchase_units[0].amount.currency_code + response.result.purchase_units[0].amount.value
 
     {
-      order_id:    response.result.id,
-      status:      response.result.status,
-      status_code: response.status_code.to_s,
-      intent:      response.result.intent
+      order_id:       response.result.id,
+      status:         response.result.status,
+      status_code:    response.status_code.to_s,
+      intent:         response.result.intent,
+      captured_cents: captured_cents(response.result, currency: 'USD')
     }
 
   rescue PayPalHttp::HttpError => ioe
@@ -121,6 +122,18 @@ class PaypalService < Service
     # puts ioe.status_code
     # puts ioe.headers["debug_id"]
     raise ioe.result.inspect
+  end
+
+  # Total of the completed captures on an order in the given currency, in cents.
+  def self.captured_cents(order, currency:)
+    Array(order.purchase_units).sum do |unit|
+      Array(unit&.payments&.captures).sum do |capture|
+        next 0 unless capture&.status == 'COMPLETED'
+        next 0 unless capture.amount&.currency_code == currency
+
+        (BigDecimal(capture.amount.value.to_s) * 100).round.to_i
+      end
+    end
   end
 
   def self.months_price(n_months)
