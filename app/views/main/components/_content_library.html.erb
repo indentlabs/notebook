@@ -21,7 +21,7 @@
     <!-- Recent Tab -->
     <div class="tab-content" data-tab="recent">
       <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        <% @current_user_content.except('Universe').values.flatten.sort_by(&:updated_at).reverse.first(15).each do |content_page| %>
+        <% current_user_content.except('Universe').values.flatten.sort_by(&:updated_at).reverse.first(15).each do |content_page| %>
           <%= render partial: 'content/display/card', locals: { content_page: content_page } %>
 
         <% end %>
@@ -30,7 +30,7 @@
     
     <!-- Favorites Tab -->
     <div class="tab-content hidden" data-tab="favorites">
-      <% favorites = @current_user_content.except('Universe').values.flatten.select(&:favorite?) %>
+      <% favorites = current_user_content.except('Universe').values.flatten.select(&:favorite?) %>
       <% if favorites.any? %>
         <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           <% favorites.sort_by { |p| p.name.downcase }.each do |content_page| %>
@@ -50,7 +50,7 @@
     <!-- All Content Tab -->
     <div class="tab-content hidden" data-tab="all">
       <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        <% @current_user_content.except('Universe').values.flatten.sort_by { |p| p.name.downcase }.each do |content_page| %>
+        <% current_user_content.except('Universe').values.flatten.sort_by { |p| p.name.downcase }.each do |content_page| %>
           <%= render partial: 'content/display/card', locals: { content_page: content_page } %>
 
         <% end %>
@@ -60,7 +60,7 @@
     <!-- By Type Tab -->
     <div class="tab-content hidden" data-tab="by-type">
       <div class="space-y-6">
-        <% @current_user_content.except('Universe').each do |content_type, pages| %>
+        <% current_user_content.except('Universe').each do |content_type, pages| %>
           <% next if pages.empty? %>
           <div>
             <h3 class="text-lg font-semibold text-gray-900 mb-3 flex items-center">

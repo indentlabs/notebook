@@ -110,11 +110,48 @@ class ApplicationController < ActionController::Base
   def cache_most_used_page_information
     return unless user_signed_in?
 
+    # Only what every layout needs. The full page list (current_user_content), the
+    # recently/most edited lists and the per-type counts load on first use.
     cache_activated_content_types
-    cache_current_user_content
     cache_notifications
+  end
+
+  helper_method :current_user_content, :current_user_page_count, :recently_edited_pages
+
+  # Every page the user owns (scoped to @universe_scope), grouped by type. Expensive
+  # for big notebooks: only call it where a page really lists all of them.
+  def current_user_content
+    cache_current_user_content
+    @current_user_content
+  end
+
+  def recently_edited_pages
     cache_recently_edited_pages
-    cache_most_edited_pages
+  end
+
+  # Sidebar/navbar counts without loading any pages.
+  def current_user_page_count(type)
+    current_user_page_counts.fetch(type, 0)
+  end
+
+  def current_user_page_counts
+    return @current_user_page_counts if @current_user_page_counts
+    return @current_user_page_counts = {} unless user_signed_in?
+
+    # Counts from an already-loaded list would include contributor pages that the
+    # linkables cache appends, so always count from the database.
+    cache_activated_content_types
+    @current_user_page_counts = current_user.content_counts(
+      content_types: @activated_content_types + [Universe.name],
+      universe_id:   @universe_scope.try(:id)
+    )
+
+    scope = ->(relation) { @universe_scope ? relation.where(universe_id: @universe_scope.id) : relation }
+    @current_user_page_counts['Timeline'] = scope.call(current_user.timelines).count
+    @current_user_page_counts['Document'] = scope.call(current_user.documents.unarchived).count
+    @current_user_page_counts['Book']     = scope.call(current_user.books.unarchived).count
+    @current_user_page_counts['PageCollection'] = current_user.page_collections.count
+    @current_user_page_counts
   end
 
   def cache_activated_content_types

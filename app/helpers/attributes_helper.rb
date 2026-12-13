@@ -2,9 +2,9 @@ module AttributesHelper
   # Resolves linked content from the current user's content cache
   # Returns the content object if found, nil otherwise (triggers JS lazy loading)
   def resolve_link_content(klass, id)
-    return nil unless user_signed_in? && @current_user_content
+    return nil unless user_signed_in? && current_user_content
 
-    @current_user_content.fetch(klass, []).detect do |page|
+    current_user_content.fetch(klass, []).detect do |page|
       page.page_type == klass && page.id == id.to_i
     end
   end

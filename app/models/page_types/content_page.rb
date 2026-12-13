@@ -36,6 +36,12 @@ class ContentPage < ApplicationRecord
     clear_cover_image_cache
   end
 
+  # The placeholder is per page type (card-headers/characters.webp), not per
+  # class: there is no contentpages.webp.
+  def header_asset_for(_class_name)
+    "card-headers/#{page_type.downcase.pluralize}.webp"
+  end
+
   def icon
     self.page_type.constantize.icon
   end

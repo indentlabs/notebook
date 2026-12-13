@@ -2,7 +2,7 @@
 
 <%
   content = if user_signed_in?
-    @current_user_content.fetch(klass, []).detect do |page|
+    current_user_content.fetch(klass, []).detect do |page|
       page.page_type === klass && page.id === id.to_i
     end
   else

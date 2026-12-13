@@ -10,7 +10,7 @@
           <div class="col s12 m6 l6">
             <div class="input-field col s12">
               <%= f.select :content_page do %>
-                <% @current_user_content.each do |content_type, content_list| %>
+                <% current_user_content.each do |content_type, content_list| %>
                   <optgroup label="<%= content_type.pluralize %>">
                     <% content_list.sort_by(&:name).each do |content| %>
                       <option value="<%= content_type %>-<%= content.id %>"><%= content.name %></option>

@@ -164,7 +164,7 @@ class DataController < ApplicationController
 
   def green
     # Timeline events - query ONCE
-    timeline_ids = @current_user_content['Timeline']&.map(&:id) || []
+    timeline_ids = current_user_content['Timeline']&.map(&:id) || []
     @timeline_event_count = timeline_ids.any? ? TimelineEvent.where(timeline_id: timeline_ids).count : 0
 
     # Personal content stats (calculated once, reused throughout view)
@@ -179,7 +179,7 @@ class DataController < ApplicationController
   def calculate_personal_green_stats
     stats = { pages_equivalent: 0, by_type: {} }
 
-    @current_user_content.reject { |type, _| type == 'Book' }.each do |content_type, content_list|
+    current_user_content.reject { |type, _| type == 'Book' }.each do |content_type, content_list|
       count = content_list.count
       next if count == 0
 
