@@ -179,7 +179,7 @@
           <!-- Document Body -->
           <div class="p-6">
             <div class="prose prose-lg max-w-none">
-              <%= ContentFormatterService.substitute_content_links(@document_revision.body.try(:html_safe) || "", current_user).html_safe %>
+              <%= formatted_document_body(@document_revision.body) %>
             </div>
           </div>
         </div>
