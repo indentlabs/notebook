@@ -12,6 +12,8 @@ class DocumentHtmlSanitizer
   TAGS = %w(
     p div span br hr
     b strong i em u s strike del ins sub sup small mark q cite abbr font
+    center big tt kbd samp var
+    figure figcaption details summary
     h1 h2 h3 h4 h5 h6
     ul ol li dl dt dd
     blockquote pre code
@@ -25,7 +27,17 @@ class DocumentHtmlSanitizer
     style class align dir
     colspan rowspan span
     color face size
+    start type reversed value
+    border cellpadding cellspacing bgcolor valign
+    lang id name
   ).freeze
+
+  # Ids (and old-style <a name> anchors) get a prefix so they can't collide
+  # with ids the page itself uses; links to #anchors in the body get the same
+  # prefix so jump links keep working.
+  ID_PREFIX = 'user-content-'.freeze
+
+  LIST_TYPES = %w(1 a A i I disc circle square).freeze
 
   # Classes the app itself puts into rendered bodies (page links and their
   # colours). Anything else is dropped, so a body can't borrow the site's own
@@ -43,7 +55,7 @@ class DocumentHtmlSanitizer
   REMOVE_WITH_CONTENTS = %w(script style template noscript textarea select option iframe object embed svg math).freeze
 
   # Bump when the allowlists change, so cached results are recomputed.
-  CACHE_VERSION = 1
+  CACHE_VERSION = 2
 
   class Scrubber < Rails::Html::PermitScrubber
     def initialize
@@ -75,6 +87,15 @@ class DocumentHtmlSanitizer
         kept.any? ? node['class'] = kept.join(' ') : node.remove_attribute('class')
       end
 
+      scrub_list_attributes(node)
+      scrub_anchor_attributes(node)
+
+      %w(border cellpadding cellspacing).each do |attribute|
+        node.remove_attribute(attribute) if node[attribute] && node[attribute] !~ /\A\d{1,3}\z/
+      end
+      node.remove_attribute('bgcolor') if node['bgcolor'] && node['bgcolor'] !~ /\A#?[a-zA-Z0-9]{1,20}\z/
+      node.remove_attribute('valign') if node['valign'] && !%w(top middle bottom baseline).include?(node['valign'].downcase)
+
       if node['target']
         if node.name == 'a' && node['target'] == '_blank'
           rel = node['rel'].to_s.split
@@ -82,6 +103,34 @@ class DocumentHtmlSanitizer
         else
           node.remove_attribute('target')
         end
+      end
+    end
+
+    private
+
+    def scrub_list_attributes(node)
+      node.remove_attribute('type') if node['type'] && !(%w(ol ul li).include?(node.name) && LIST_TYPES.include?(node['type']))
+      node.remove_attribute('start') if node['start'] && !(node.name == 'ol' && node['start'] =~ /\A-?\d{1,6}\z/)
+      node.remove_attribute('value') if node['value'] && !(node.name == 'li' && node['value'] =~ /\A-?\d{1,6}\z/)
+      node.remove_attribute('reversed') if node['reversed'] && node.name != 'ol'
+    end
+
+    def scrub_anchor_attributes(node)
+      %w(id name).each do |attribute|
+        next unless node[attribute]
+        next node.remove_attribute(attribute) if attribute == 'name' && node.name != 'a'
+
+        value = node[attribute].strip
+        if value.match?(/\A[\w\-.:]{1,100}\z/)
+          node[attribute] = value.start_with?(ID_PREFIX) ? value : ID_PREFIX + value
+        else
+          node.remove_attribute(attribute)
+        end
+      end
+
+      href = node['href']
+      if href&.start_with?('#') && href.length > 1 && !href.start_with?("##{ID_PREFIX}")
+        node['href'] = "##{ID_PREFIX}#{href[1..]}"
       end
     end
   end

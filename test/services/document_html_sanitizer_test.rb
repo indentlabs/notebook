@@ -85,7 +85,7 @@ class DocumentHtmlSanitizerTest < ActiveSupport::TestCase
   end
 
   test "keeps only the targets and attributes it knows" do
-    assert_equal '<a href="https://example.com">x</a>', clean('<a href="https://example.com" target="_top" id="editor" name="x" data-x="1">x</a>')
+    assert_equal '<a href="https://example.com">x</a>', clean('<a href="https://example.com" target="_top" data-x="1" onfocus="x()">x</a>')
     assert_equal '<a href="https://example.com" target="_blank" rel="noopener">x</a>', clean('<a href="https://example.com" target="_blank">x</a>')
   end
 
@@ -101,6 +101,30 @@ class DocumentHtmlSanitizerTest < ActiveSupport::TestCase
 
   test "breaks up page-link tokens inside attributes" do
     assert_equal '<a href="/x" title="[ [character-1]]">x</a>', clean('<a href="/x" title="[[character-1]]">x</a>')
+  end
+
+  test "keeps list numbering" do
+    html = '<ol start="5" type="a" reversed><li value="7">x</li></ol><ul type="square"><li>y</li></ul>'
+    assert_equal '<ol start="5" type="a" reversed><li value="7">x</li></ol><ul type="square"><li>y</li></ul>', clean(html)
+    assert_equal '<ol><li>x</li></ol>', clean('<ol start="x" type="button"><li value="one">x</li></ol>')
+  end
+
+  test "keeps older and less common formatting tags" do
+    html = '<center>c</center><big>b</big><tt>t</tt><kbd>k</kbd><figure><img src="https://example.com/a.png"><figcaption>cap</figcaption></figure><details><summary>Spoiler</summary>hidden</details>'
+    assert_equal html, clean(html)
+  end
+
+  test "keeps old-style table attributes" do
+    html = '<table border="1" cellpadding="4" cellspacing="0"><tbody><tr><td bgcolor="#eeeeee" valign="top">x</td></tr></tbody></table>'
+    assert_equal html, clean(html)
+    assert_equal '<table><tbody><tr><td>x</td></tr></tbody></table>', clean('<table border="1px; x"><tbody><tr><td bgcolor="red; x" valign="javascript">x</td></tr></tbody></table>')
+  end
+
+  test "prefixes ids and anchors so jump links keep working" do
+    assert_equal '<h2 id="user-content-ch1">One</h2><a href="#user-content-ch1">jump</a><a name="user-content-top"></a>',
+                 clean('<h2 id="ch1">One</h2><a href="#ch1">jump</a><a name="top"></a>')
+    assert_equal '<h2 id="user-content-ch1">One</h2>', clean('<h2 id="user-content-ch1">One</h2>')
+    assert_equal '<p>x</p>', clean('<p id="a b" name="n">x</p>')
   end
 
   test "handles blank bodies" do
