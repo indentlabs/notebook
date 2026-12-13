@@ -2,6 +2,7 @@ require 'test_helper'
 
 class AccountSettingsUpdateTest < ActionDispatch::IntegrationTest
   include Devise::Test::IntegrationHelpers
+  include ActiveJob::TestHelper
 
   setup do
     @user = users(:one)
@@ -22,7 +23,10 @@ class AccountSettingsUpdateTest < ActionDispatch::IntegrationTest
   end
 
   test "changing email waits for the new address to be confirmed, and tells the old one" do
-    update_account(email: 'new@example.com', current_password: 'password')
+    # Confirmation emails go out from Sidekiq (User#send_devise_notification)
+    perform_enqueued_jobs do
+      update_account(email: 'new@example.com', current_password: 'password')
+    end
 
     @user.reload
     assert_equal 'user.one@example.com', @user.email
@@ -94,7 +98,7 @@ class AccountSettingsUpdateTest < ActionDispatch::IntegrationTest
 
   test "forgotten-password resets still work for accounts that never confirmed an email" do
     sign_out @user
-    assert_nil @user.confirmed_at
+    @user.update_columns(confirmed_at: nil) # fixtures are confirmed, like every account from before confirmations
 
     post user_password_path, params: { user: { email: 'user.one@example.com' } }
     token = ActionMailer::Base.deliveries.last.body.to_s[/reset_password_token=([^"&]+)/, 1]

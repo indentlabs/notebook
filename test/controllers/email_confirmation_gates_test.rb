@@ -120,6 +120,17 @@ class EmailConfirmationGatesTest < ActionDispatch::IntegrationTest
     assert_equal 'private', character.reload.privacy
   end
 
+  test "making a page public from a plain form sends unconfirmed owners back with the reason" do
+    character = Character.create!(user: @newcomer, name: 'Hidden', privacy: 'private')
+    sign_in @newcomer
+
+    patch character_path(character), params: { character: { privacy: 'public' } }
+
+    assert_redirected_to edit_character_path(character)
+    assert_includes flash[:alert], RequiresConfirmedEmailToPublish::CONFIRMATION_REQUIRED_ERROR
+    assert_equal 'private', character.reload.privacy
+  end
+
   test "commenting on a share explains the failure to unconfirmed accounts" do
     page  = Character.create!(user: @author, name: 'Shown', privacy: 'public')
     share = ContentPageShare.create!(user: @author, content_page: page, shared_at: Time.current)
