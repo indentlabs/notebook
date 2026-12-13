@@ -13,7 +13,7 @@ class ContentController < ApplicationController
     :name_field_update, :text_field_update, :tags_field_update, :universe_field_update, :api_sort
   ]
 
-  before_action :cache_linkable_content_for_each_content_type, only: [:new, :edit, :index]
+  before_action :cache_linkable_content_for_each_content_type, only: [:new, :edit]
 
   before_action :set_attributes_content_type, only: [:attributes, :export_template, :reset_template]
 
@@ -38,38 +38,34 @@ class ContentController < ApplicationController
     # TODO: uh, this probably doesn't belong here!
     @content_type_class.attribute_categories(current_user)
 
-    # Linkables cache is already scoped per-universe, includes contributor pages
-    @content = @linkables_raw.fetch(@content_type_class.name, [])
+    # Sorted, filtered and paginated in the database: only the 50 pages shown are loaded
+    pages = content_index_scope(@content_type_class)
 
     @show_scope_notice = @universe_scope.present? && @content_type_class != Universe
 
     # Filter before paginating, so the tag menu lists tags from every page, not just this one
-    @content = filter_by_page_tags(@content, page_type: @content_type_name)
-    @content = @content.select(&:favorite?) if params.key?(:favorite_only)
+    pages = filter_by_page_tags(pages, page_type: @content_type_name)
+    pages = pages.where(favorite: true) if params.key?(:favorite_only)
+    @total_content_count = pages.count
 
-    # Sort content with favorites always first, then by selected sort option
-    # Use negative timestamp to sort newest-first without reversing (which would undo favorite ordering)
-    sort_option = params[:sort] || 'updated_at'
-    sorted_content = case sort_option
-                     when 'alphabetical'
-                       @content.sort_by { |x| [x.favorite? ? 0 : 1, x.name.downcase] }
-                     when 'created_at'
-                       @content.sort_by { |x| [x.favorite? ? 0 : 1, -x.created_at.to_i] }
-                     else # 'updated_at' or default
-                       @content.sort_by { |x| [x.favorite? ? 0 : 1, -x.updated_at.to_i] }
-                     end
-    
-    # Implement pagination manually since @content is an array
-    @total_content_count = sorted_content.size
-    page = params[:page] || 1
+    # Favorites always first, then by the selected sort option
+    favorites_first = Arel.sql("CASE WHEN #{@content_type_class.table_name}.favorite THEN 0 ELSE 1 END")
+    pages = case params[:sort]
+            when 'alphabetical' then pages.order(favorites_first, Arel.sql("LOWER(#{@content_type_class.table_name}.name)"), :id)
+            when 'created_at'   then pages.order(favorites_first, created_at: :desc, id: :desc)
+            else                     pages.order(favorites_first, updated_at: :desc, id: :desc)
+            end
+
     per_page = 50
-    @current_page = page.to_i
+    @current_page = [params[:page].to_i, 1].max
     @total_pages = (@total_content_count.to_f / per_page).ceil
-    
-    # Calculate pagination slice
-    start_index = ((@current_page - 1) * per_page)
-    end_index = start_index + per_page - 1
-    @content = sorted_content[start_index..end_index] || []
+
+    # The views expect the same generic ContentPage rows the sidebar lists use
+    fields = ContentPage.polymorphic_content_fields.map(&:to_s)
+    fields.push 'universe_id' unless @content_type_class == Universe
+    @content = pages.offset((@current_page - 1) * per_page).limit(per_page).map do |page|
+      ContentPage.new(page.attributes.slice(*fields).merge('page_type' => @content_type_name))
+    end
     @folders = current_user
       .folders
       .where(context: @content_type_name, parent_folder_id: nil)
@@ -800,6 +796,25 @@ class ContentController < ApplicationController
   end
 
   private
+
+  # What a content index lists: the user's own live pages of this type, plus
+  # collaborators' pages in universes the user contributes to, scoped to the
+  # selected universe. Pages without a name can't be shown or linked, so skip them.
+  def content_index_scope(klass)
+    live    = klass.where(deleted_at: nil, archived_at: nil).where.not(name: nil)
+    scoped  = ->(relation) { @universe_scope && klass != Universe ? relation.where(universe_id: @universe_scope.id) : relation }
+
+    pages = scoped.call(live.where(user_id: current_user.id))
+
+    contributable_ids = current_user.contributable_universe_ids
+    if contributable_ids.any?
+      shared = klass == Universe ? live.where(id: contributable_ids) : live.where(universe_id: contributable_ids)
+      pages  = pages.or(scoped.call(shared.where.not(user_id: current_user.id)))
+    end
+
+    pages
+  end
+
 
   # Field updates say which page they're for in their params, so check it before writing anything.
   # Moving a page is only for its owner, and only into a universe they can use.
