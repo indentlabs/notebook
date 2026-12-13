@@ -46,16 +46,39 @@ class ApplicationController < ActionController::Base
         session[:universe_id] = found_universe.id if found_universe
       end
 
-      # Safely intercept and redirect back if requested, preventing Open Redirects
-      if params[:return_to].present?
-        is_safe_local_path = params[:return_to].start_with?('/') && !params[:return_to].start_with?('//')
-        is_safe_absolute_url = params[:return_to].start_with?(request.base_url)
-
-        if is_safe_local_path || is_safe_absolute_url
-          redirect_to params[:return_to], allow_other_host: false and return
-        end
-      end
+      # Send the user back where they came from, if that's a page on this site
+      return_path = local_return_path(params[:return_to])
+      redirect_to return_path and return if return_path
     end
+  end
+
+  # Returns a path on this site ("/path?query#fragment") for a user-supplied
+  # return target, or nil if it isn't one. Absolute URLs are only accepted
+  # when they point at the current host, and are reduced to their path.
+  def local_return_path(target)
+    return nil unless target.is_a?(String)
+
+    target = target.strip
+    return nil if target.empty?
+    # Browsers treat "\" like "/", and control characters can be stripped
+    # before the URL is read, so neither belongs in a return path.
+    return nil if target.match?(/[\\[:cntrl:]]/)
+
+    uri = URI.parse(target)
+    if uri.scheme || uri.host || uri.userinfo || uri.port
+      return nil unless %w[http https].include?(uri.scheme&.downcase)
+      return nil unless uri.userinfo.nil? && uri.host.to_s.casecmp?(request.host)
+    end
+
+    path = uri.path.to_s
+    path = '/' if path.empty? && uri.host
+    return nil unless path.start_with?('/') && !path.start_with?('//')
+
+    path += "?#{uri.query}" if uri.query
+    path += "##{uri.fragment}" if uri.fragment
+    path
+  rescue URI::InvalidURIError
+    nil
   end
 
   def set_universe_scope

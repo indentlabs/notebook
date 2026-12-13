@@ -1,0 +1,110 @@
+require 'test_helper'
+
+class DocumentHtmlSanitizerTest < ActiveSupport::TestCase
+  def clean(html)
+    DocumentHtmlSanitizer.sanitize(html)
+  end
+
+  test "keeps the formatting the document editor produces" do
+    html = <<~HTML.strip
+      <h2>Chapter One</h2><h3>Part</h3><h4>Scene</h4>
+      <p>Some <b>bold</b>, <strong>strong</strong>, <i>italic</i>, <em>em</em>, <u>underlined</u> and <strike>struck</strike> <s>text</s>.</p>
+      <p style="text-align:center;">Centered</p><div style="text-align:right;">Right<br>
+      </div>
+      <ol><li>One</li></ol><ul><li>Two</li></ul>
+      <blockquote>Quoted</blockquote>
+      <p><a href="https://example.com/page" target="_blank" rel="noopener">a link</a></p>
+    HTML
+
+    assert_equal html, clean(html)
+  end
+
+  test "keeps common pasted formatting" do
+    html = '<table><tbody><tr><td colspan="2"><span style="color:rgb(255, 0, 0);">Red</span></td></tr></tbody></table><img src="https://example.com/a.png" alt="A map">'
+    assert_equal html, clean(html)
+  end
+
+  test "keeps page links and their colours" do
+    html = '<span class="inline-link"><span class="text-lighten-1 brown-text text-yellow-700"><a class="content_link character-link" href="/plan/characters/1">Bob</a></span></span>'
+    assert_equal html, clean(html)
+  end
+
+  test "keeps [[page-id]] tokens as text" do
+    assert_equal '<p>Meet [[character-12]].</p>', clean('<p>Meet [[character-12]].</p>')
+  end
+
+  test "removes scripts, styles, frames and forms" do
+    result = clean(<<~HTML)
+      <p>Before</p>
+      <script>alert(1)</script>
+      <style>body { display: none }</style>
+      <iframe src="https://example.com"></iframe>
+      <form action="https://example.com"><input name="password"><button>Go</button></form>
+      <svg><script>alert(1)</script></svg>
+      <math><mtext><table><mglyph><style><img src=x onerror=alert(1)></style></mglyph></table></mtext></math>
+      <p>After</p>
+    HTML
+
+    %w(<script <style <iframe <form <input <button <svg <math <img alert display).each do |fragment|
+      assert_not_includes result, fragment
+    end
+    assert_includes result, '<p>Before</p>'
+    assert_includes result, '<p>After</p>'
+  end
+
+  test "removes event handler attributes" do
+    result = clean('<p onclick="alert(1)">Hi</p><img src="https://example.com/a.png" onerror="alert(1)"><b onmouseover="alert(1)">x</b>')
+    assert_equal '<p>Hi</p><img src="https://example.com/a.png"><b>x</b>', result
+  end
+
+  test "removes unsafe link and image protocols" do
+    result = clean(<<~HTML)
+      <a href="javascript:alert(1)">a</a>
+      <a href="JaVaScRiPt:alert(1)">b</a>
+      <a href="java&#x09;script:alert(1)">c</a>
+      <a href="vbscript:msgbox(1)">d</a>
+      <a href="data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==">e</a>
+      <img src="javascript:alert(1)">
+    HTML
+
+    assert_not_includes result.downcase, 'javascript'
+    assert_not_includes result.downcase, 'vbscript'
+    assert_not_includes result, 'data:text/html'
+  end
+
+  test "removes unsafe inline styles" do
+    result = clean('<p style="background-image: url(javascript:alert(1)); color: red;">x</p><p style="position: fixed; top: 0;">y</p>')
+    assert_not_includes result, 'url('
+    assert_not_includes result, 'position'
+    assert_includes result, 'color:red;'
+  end
+
+  test "drops classes the app doesn't put in bodies" do
+    assert_equal '<p>x</p>', clean('<p class="fixed inset-0 z-50">x</p>')
+    assert_equal '<a class="content_link" href="/a">x</a>', clean('<a class="content_link hidden" href="/a">x</a>')
+  end
+
+  test "keeps only the targets and attributes it knows" do
+    assert_equal '<a href="https://example.com">x</a>', clean('<a href="https://example.com" target="_top" id="editor" name="x" data-x="1">x</a>')
+    assert_equal '<a href="https://example.com" target="_blank" rel="noopener">x</a>', clean('<a href="https://example.com" target="_blank">x</a>')
+  end
+
+  test "removes comments and escapes stray markup characters" do
+    assert_equal '<p>a &lt; b</p>', clean('<p>a < b<!-- note --></p>')
+  end
+
+  test "cleaning twice changes nothing more" do
+    html = '<h2>Title</h2><p style="text-align: center;">One<br></p><div>Two<br></div><ul><li><a href="https://example.com" target="_blank">x</a></li></ul>'
+    once = clean(html)
+    assert_equal once, clean(once)
+  end
+
+  test "breaks up page-link tokens inside attributes" do
+    assert_equal '<a href="/x" title="[ [character-1]]">x</a>', clean('<a href="/x" title="[[character-1]]">x</a>')
+  end
+
+  test "handles blank bodies" do
+    assert_equal '', clean(nil)
+    assert_equal '', clean('')
+  end
+end

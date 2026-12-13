@@ -49,6 +49,14 @@ module ApplicationHelper
     html.html_safe
   end
 
+  # A document (or revision) body as it's shown to readers: cleaned down to the
+  # markup the document editor produces (see DocumentHtmlSanitizer), links get
+  # rel="nofollow", and [[page-id]] tokens in the text become page links.
+  def formatted_document_body(body)
+    html = DocumentHtmlSanitizer.sanitize_cached(clean_links(body.to_s.dup).to_str)
+    ContentFormatterService.substitute_content_links(html.dup, current_user).html_safe
+  end
+
   def show_notice?(id: nil)
     user_signed_in? && current_user.notice_dismissals.where(notice_id: id).none?
   end
@@ -87,5 +95,14 @@ module ApplicationHelper
     return nil if record.nil?
 
     record.respond_to?(:edit_path) ? record.edit_path : edit_polymorphic_path(record)
+  end
+
+  # Links a user-entered web address (like a profile website) as text. Only
+  # http(s) addresses become links; anything else is shown as plain text.
+  def external_link_to(url, **options)
+    href = ExternalUrl.href_for(url)
+    return content_tag(:span, url) if href.nil?
+
+    link_to url, href, **options
   end
 end

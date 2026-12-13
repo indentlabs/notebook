@@ -100,7 +100,7 @@
                 <% if @user.respond_to?(:website) && @user.website.present? %>
                   <div class="flex items-center space-x-1">
                     <i class="material-icons text-xs">link</i>
-                    <%= link_to @user.website, @user.website, target: '_blank', rel: 'nofollow', class: 'text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300' %>
+                    <%= external_link_to @user.website, target: '_blank', rel: 'nofollow noopener', class: 'text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300' %>
                   </div>
                 <% end %>
               </div>

@@ -13,6 +13,9 @@ class Document < ApplicationRecord
   # After commit, so a slow or failing enqueue can't hold the row lock or roll back the save itself
   after_update_commit :save_document_revision!
 
+  # Bodies are HTML from the document editor; keep only the markup it produces.
+  before_save :sanitize_body, if: :will_save_change_to_body?
+
   has_many :book_documents, dependent: :destroy
   has_many :books, through: :book_documents
 
@@ -56,6 +59,10 @@ class Document < ApplicationRecord
     published: 6,
     complete: 7
   }
+
+  def sanitize_body
+    self.body = DocumentHtmlSanitizer.sanitize(body) unless body.nil?
+  end
 
   def folder_belongs_to_owner
     errors.add(:folder, "isn't one of yours") if folder && folder.user_id != user_id

@@ -240,7 +240,10 @@ class SubscriptionsController < ApplicationController
     end      
 
     # If it looks like a valid code and quacks like a valid code, it's probably a valid code
-    code.activate!(current_user)
+    unless code.activate!(current_user)
+      redirect_back(fallback_location: subscription_path, alert: "This promo code couldn't be activated. It may have just been used up.")
+      return
+    end
 
     # Also, give the user the Premium upload bandwidth
     # TODO we should probably use SubscriptionService#recalculate_bandwidth_for() here so we can reduce
