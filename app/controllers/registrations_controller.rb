@@ -3,8 +3,8 @@ class RegistrationsController < Devise::RegistrationsController
   after_action :attach_avatar, only: [:update]
 
   prepend_before_action :authenticate_scope!, only: [:edit, :update, :destroy, :password, :preferences, :more_actions]
-  before_action :set_navbar_actions, only: [:edit, :preferences, :more_actions]
-  before_action :set_navbar_color, only: [:edit, :preferences, :more_actions]
+  before_action :set_navbar_actions, only: [:edit, :update, :preferences, :more_actions]
+  before_action :set_navbar_color, only: [:edit, :update, :preferences, :more_actions]
 
   layout :determine_layout
 
@@ -51,6 +51,32 @@ class RegistrationsController < Devise::RegistrationsController
     self.resource = current_user
   end
 
+  # Same as Devise's, except a failed update goes back to the settings page it
+  # came from (the password page for password changes) with its errors.
+  def update
+    self.resource = resource_class.to_adapter.get!(send(:"current_#{resource_name}").to_key)
+    prev_unconfirmed_email = resource.unconfirmed_email
+
+    if update_resource(resource, account_update_params)
+      set_flash_message_for_update(resource, prev_unconfirmed_email)
+      bypass_sign_in resource, scope: resource_name if sign_in_after_change_password?
+
+      respond_with resource, location: after_update_path_for(resource)
+    else
+      clean_up_passwords resource
+      set_minimum_password_length
+      @sidenav_expansion = 'my account'
+
+      if account_update_params[:password].present?
+        @page_title = "Change Password"
+        render :password, status: :unprocessable_entity
+      else
+        @page_title = "My settings"
+        render :edit, status: :unprocessable_entity
+      end
+    end
+  end
+
   private
 
   def sign_up_params
@@ -63,12 +89,28 @@ class RegistrationsController < Devise::RegistrationsController
       :bio, :favorite_genre, :favorite_author, :interests, :age, :location, :gender, :forums_badge_text,
       :keyboard_shortcuts_preference, :avatar, :favorite_book, :website, :inspirations, :other_names,
       :favorite_quote, :occupation, :favorite_page_type, :dark_mode_enabled, :notification_updates,
-      :community_features_enabled, :private_profile, :time_zone
+      :community_features_enabled, :private_profile, :time_zone, :current_password
     )
   end
 
+  # Changing the account's email or password needs the current password.
+  # Everything else on the settings pages can be saved without it.
   def update_resource(resource, params)
-    resource.update_without_password(params)
+    params = params.to_h.with_indifferent_access
+    params.delete(:username) if params[:username].blank?
+
+    if changes_sign_in_details?(resource, params)
+      resource.update_with_password(params)
+    else
+      resource.update_without_password(params.except(:current_password))
+    end
+  end
+
+  def changes_sign_in_details?(resource, params)
+    return true if params[:password].present?
+    return false unless params.key?(:email)
+
+    params[:email].to_s.strip.downcase != resource.email.to_s.downcase
   end
 
   def after_update_path_for(resource)
@@ -95,26 +137,9 @@ class RegistrationsController < Devise::RegistrationsController
   protected
 
   def add_account
-    # Tie any universe contributor invites with this email to this user
-    if resource.persisted?
-      potential_contributor_records = Contributor.where(email: resource.email.downcase, user_id: nil)
-      
-      if potential_contributor_records.any? 
-        potential_contributor_records.update_all(user_id: resource.id)
-        
-        # Create a notification letting the user know about each collaboration!
-        potential_contributor_records.each do |contributorship|
-          resource.notifications.create(
-            message_html:     "<div>You have been added as a contributor to the <span class='#{Universe.text_color}'>#{contributorship.universe.name}</span> universe.</div>",
-            icon:             Universe.icon,
-            icon_color:       Universe.color,
-            happened_at:      DateTime.current,
-            passthrough_link: Rails.application.routes.url_helpers.universe_path(contributorship.universe),
-            reference_code:   'contributor-added'
-          )
-        end
-      end
-    end
+    # Pending universe contributor invites are not tied to new accounts by email
+    # address: the invite email links to ContributorInvitesController, and
+    # Devise returns there after sign-up.
 
     # If the user was created in the last 60 seconds, report it to Slack
     if resource.persisted?

@@ -102,12 +102,19 @@ class SubscriptionsController < ApplicationController
   #   end
   # end
 
+  # Old links and bookmarks to a plan change land here: plan changes only
+  # happen from the confirmation button below (a POST).
+  def confirm_change
+    @selected_plan = SubscriptionService.available_plans.find_by!(stripe_plan_id: params[:stripe_plan_id])
+    @current_plan  = current_user.active_billing_plans.first
+  end
+
   def change
     new_plan_id = params[:stripe_plan_id]
     possible_plan_ids = SubscriptionService.available_plans.pluck(:stripe_plan_id)
 
     unless possible_plan_ids.include?(new_plan_id)
-      raise "Invalid billing plan ID: #{new_plan_id}"
+      raise ActiveRecord::RecordNotFound, "Unknown billing plan: #{new_plan_id}"
     end
 
     result = move_user_to_plan_requested(new_plan_id)
@@ -188,6 +195,11 @@ class SubscriptionsController < ApplicationController
 
   end
 
+  # Old links and bookmarks to card removal land here: the card is only
+  # removed from the confirmation button below (a DELETE).
+  def confirm_delete_payment_method
+  end
+
   def delete_payment_method
     stripe_customer = Stripe::Customer.retrieve current_user.stripe_customer_id
 
@@ -214,7 +226,7 @@ class SubscriptionsController < ApplicationController
     end
 
     flash[:notice] = notice.join ' '
-    redirect_back fallback_location: subscription_path
+    redirect_to billing_history_path
   end
 
   def stripe_webhook
