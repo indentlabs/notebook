@@ -445,4 +445,13 @@ class User < ApplicationRecord
       :email
     ]
   end
+
+  # Always write unconfirmed_email together with the new confirmation token,
+  # even when it already holds the requested address, so the two columns can't
+  # end up describing different requests when email changes overlap. Devise
+  # 5.0.3 does the same; this can go once we're on that version.
+  def postpone_email_change_until_confirmation_and_regenerate_confirmation_token
+    unconfirmed_email_will_change!
+    super
+  end
 end
