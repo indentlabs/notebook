@@ -15,8 +15,8 @@
     <button type="button"
             x-show="$store.wordsmith.history.length > 0" x-cloak
             @click="$store.wordsmith.back()"
-            class="p-1.5 rounded-md text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-700 transition-colors"
-            :title="'Back to “' + $store.wordsmith.history[$store.wordsmith.history.length - 1] + '”'"
+            class="tooltip-bottom-start p-1.5 rounded-md text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-700 transition-colors"
+            :data-tooltip="'Back to “' + $store.wordsmith.history[$store.wordsmith.history.length - 1] + '”'"
             aria-label="Back to previous word">
       <i class="material-icons text-lg">arrow_back</i>
     </button>
@@ -45,31 +45,31 @@
       <button type="button" @click="$store.wordsmith.toggleMatchCase()"
               :aria-pressed="$store.wordsmith.matchCase.toString()"
               :class="$store.wordsmith.matchCase ? 'bg-teal-100 text-teal-800 dark:bg-teal-900 dark:text-teal-100' : 'text-gray-400 hover:bg-gray-100 hover:text-gray-700 dark:text-gray-500 dark:hover:bg-gray-700 dark:hover:text-gray-200'"
-              class="w-7 h-7 rounded-md text-xs font-semibold transition-colors"
-              title="Match case" aria-label="Match case">Aa</button>
+              class="tooltip-bottom w-7 h-7 rounded-md text-xs font-semibold transition-colors"
+              data-tooltip="Match case" aria-label="Match case">Aa</button>
       <button type="button" @click="$store.wordsmith.toggleWholeWord()"
               :aria-pressed="$store.wordsmith.wholeWord.toString()"
               :class="$store.wordsmith.wholeWord ? 'bg-teal-100 text-teal-800 dark:bg-teal-900 dark:text-teal-100' : 'text-gray-400 hover:bg-gray-100 hover:text-gray-700 dark:text-gray-500 dark:hover:bg-gray-700 dark:hover:text-gray-200'"
-              class="w-7 h-7 rounded-md text-xs font-semibold transition-colors"
-              title="Whole words only" aria-label="Whole words only"><span class="border-b-2 border-current leading-none">ab</span></button>
+              class="tooltip-bottom w-7 h-7 rounded-md text-xs font-semibold transition-colors"
+              data-tooltip="Whole words only" aria-label="Whole words only"><span class="border-b-2 border-current leading-none">ab</span></button>
 
       <span class="w-px h-4 mx-1 bg-gray-200 dark:bg-gray-600" aria-hidden="true"></span>
 
       <button type="button" @click="$store.wordsmith.previous()" :disabled="!$store.wordsmith.matchCount"
-              class="w-7 h-7 flex items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 hover:text-gray-800 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-gray-100 disabled:opacity-40 disabled:pointer-events-none transition-colors"
-              title="Previous match (Shift+Enter)" aria-label="Previous match">
+              class="tooltip-bottom-end w-7 h-7 flex items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 hover:text-gray-800 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-gray-100 disabled:opacity-40 disabled:pointer-events-none transition-colors"
+              data-tooltip="Previous match (Shift+Enter)" aria-label="Previous match">
         <i class="material-icons text-lg">keyboard_arrow_up</i>
       </button>
       <button type="button" @click="$store.wordsmith.next()" :disabled="!$store.wordsmith.matchCount"
-              class="w-7 h-7 flex items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 hover:text-gray-800 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-gray-100 disabled:opacity-40 disabled:pointer-events-none transition-colors"
-              title="Next match (Enter)" aria-label="Next match">
+              class="tooltip-bottom-end w-7 h-7 flex items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 hover:text-gray-800 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-gray-100 disabled:opacity-40 disabled:pointer-events-none transition-colors"
+              data-tooltip="Next match (Enter)" aria-label="Next match">
         <i class="material-icons text-lg">keyboard_arrow_down</i>
       </button>
       <button type="button" @click="$store.wordsmith.toggleReplace()"
               :aria-pressed="$store.wordsmith.replaceOpen.toString()"
               :class="$store.wordsmith.replaceOpen ? 'bg-teal-100 text-teal-800 dark:bg-teal-900 dark:text-teal-100' : 'text-gray-500 hover:bg-gray-100 hover:text-gray-800 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-gray-100'"
-              class="w-7 h-7 flex items-center justify-center rounded-md transition-colors"
-              :title="'Replace (' + $store.wordsmith.replaceShortcut + ')'" aria-label="Replace">
+              class="tooltip-bottom-end w-7 h-7 flex items-center justify-center rounded-md transition-colors"
+              :data-tooltip="'Replace (' + $store.wordsmith.replaceShortcut + ')'" aria-label="Replace">
         <i class="material-icons text-lg">find_replace</i>
       </button>
     </div>
@@ -90,8 +90,8 @@
              class="js-wordsmith-replace w-full px-3 py-2 text-sm rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:ring-teal-500 focus:border-teal-500">
       <div class="flex gap-2">
         <button type="button" @click="$store.wordsmith.replaceCurrent()" :disabled="!$store.wordsmith.matchCount"
-                class="flex-1 px-3 py-2 rounded-md border border-gray-300 dark:border-gray-600 text-xs font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-40 disabled:pointer-events-none transition-colors"
-                :title="$store.wordsmith.isDeleting ? 'Delete this match and go to the next (Enter)' : 'Replace this match and go to the next (Enter)'"
+                class="tooltip-bottom-start flex-1 px-3 py-2 rounded-md border border-gray-300 dark:border-gray-600 text-xs font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-40 disabled:pointer-events-none transition-colors"
+                :data-tooltip="($store.wordsmith.isDeleting ? 'Delete' : 'Replace') + ' and go to the next match (Enter)'"
                 x-text="$store.wordsmith.isDeleting ? 'Delete' : 'Replace'"></button>
         <button type="button" @click="$store.wordsmith.replaceAll()" :disabled="!$store.wordsmith.matchCount"
                 class="flex-1 px-3 py-2 rounded-md bg-teal-600 hover:bg-teal-700 text-xs font-medium text-white disabled:opacity-40 disabled:pointer-events-none transition-colors"
