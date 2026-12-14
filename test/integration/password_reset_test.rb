@@ -1,6 +1,8 @@
 require 'test_helper'
 
 class PasswordResetTest < ActionDispatch::IntegrationTest
+  include ActiveJob::TestHelper
+
   setup do
     ActionMailer::Base.deliveries.clear
     @user = User.create!(email: "reset-#{SecureRandom.hex(4)}@example.com", password: 'oldpassword1', time_zone: 'UTC')
@@ -28,7 +30,9 @@ class PasswordResetTest < ActionDispatch::IntegrationTest
   private
 
   def request_reset_link
-    post user_password_path, params: { user: { email: @user.email } }
+    perform_enqueued_jobs do
+      post user_password_path, params: { user: { email: @user.email } }
+    end
     body = ActionMailer::Base.deliveries.last.body.encoded
     CGI.unescape(body[/reset_password_token=([^"&]+)/, 1])
   end
