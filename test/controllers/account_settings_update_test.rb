@@ -2,6 +2,7 @@ require 'test_helper'
 
 class AccountSettingsUpdateTest < ActionDispatch::IntegrationTest
   include Devise::Test::IntegrationHelpers
+  include ActiveJob::TestHelper
 
   setup do
     @user = users(:one)
@@ -9,8 +10,11 @@ class AccountSettingsUpdateTest < ActionDispatch::IntegrationTest
     ActionMailer::Base.deliveries.clear
   end
 
+  # Account emails are sent from the background queue; run it so they land in deliveries.
   def update_account(**user_params)
-    put user_registration_path, params: { user: user_params }
+    perform_enqueued_jobs do
+      put user_registration_path, params: { user: user_params }
+    end
   end
 
   test "changing email needs the current password" do
@@ -65,7 +69,9 @@ class AccountSettingsUpdateTest < ActionDispatch::IntegrationTest
 
     sign_out :user
     ActionMailer::Base.deliveries.clear
-    post user_registration_path, params: { user: { email: 'brand-new@example.com', password: 'password', password_confirmation: 'password' } }
+    perform_enqueued_jobs do
+      post user_registration_path, params: { user: { email: 'brand-new@example.com', password: 'password', password_confirmation: 'password' } }
+    end
     assert ActionMailer::Base.deliveries.none? { |m| m.subject =~ /confirm/i }
     assert User.find_by(email: 'brand-new@example.com').active_for_authentication?
   end
@@ -96,7 +102,9 @@ class AccountSettingsUpdateTest < ActionDispatch::IntegrationTest
     sign_out @user
     assert_nil @user.confirmed_at
 
-    post user_password_path, params: { user: { email: 'user.one@example.com' } }
+    perform_enqueued_jobs do
+      post user_password_path, params: { user: { email: 'user.one@example.com' } }
+    end
     token = ActionMailer::Base.deliveries.last.body.to_s[/reset_password_token=([^"&]+)/, 1]
     assert token, 'expected a reset email'
 
