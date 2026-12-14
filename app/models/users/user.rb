@@ -17,6 +17,11 @@ class User < ApplicationRecord
     "Please confirm your email address first. We emailed you a confirmation link when you signed up, " \
     "and you can have it sent again from your account settings.".freeze
 
+  # Devise sends its two "your account changed" emails from after_update, while the save's
+  # transaction is still open. Hold them until it commits (see #send_devise_notification).
+  after_commit :send_pending_devise_notifications
+  after_rollback :clear_pending_devise_notifications
+
   include HasContent
   include Authority::UserAbilities
 
@@ -437,19 +442,40 @@ class User < ApplicationRecord
 
   protected
 
-  # Send confirmation emails from Sidekiq, so signing up doesn't wait on (or fail with) SMTP.
-  # Other Devise emails are still sent inline, as before.
+  # Devise emails (confirmation, password reset, password changed, email changed) go through
+  # Sidekiq instead of being sent during the request, so a slow or failing mail server doesn't
+  # turn signing up, resetting a password or saving account settings into an error page.
+  # Failed sends are retried by the background queue.
   def send_devise_notification(notification, *args)
-    message = devise_mailer.send(notification, self, *args)
-
-    if notification == :confirmation_instructions
-      message.deliver_later(queue: 'notifications')
+    if DEVISE_NOTIFICATIONS_SENT_AFTER_COMMIT.include?(notification)
+      pending_devise_notifications << [notification, args]
     else
-      message.deliver_now
+      deliver_devise_notification_later(notification, *args)
     end
   end
 
   private
+
+  DEVISE_NOTIFICATIONS_SENT_AFTER_COMMIT = %i(email_changed password_change).freeze
+
+  def deliver_devise_notification_later(notification, *args)
+    devise_mailer.send(notification, self, *args).deliver_later
+  end
+
+  def pending_devise_notifications
+    @pending_devise_notifications ||= []
+  end
+
+  def send_pending_devise_notifications
+    pending = pending_devise_notifications.dup
+    # after_commit can run more than once for the same object; send each email once.
+    pending_devise_notifications.clear
+    pending.each { |notification, args| deliver_devise_notification_later(notification, *args) }
+  end
+
+  def clear_pending_devise_notifications
+    pending_devise_notifications.clear
+  end
 
   def normalize_website
     self.website = ExternalUrl.normalize(website)
@@ -473,5 +499,14 @@ class User < ApplicationRecord
       :unconfirmed_email,
       :email
     ]
+  end
+
+  # Always write unconfirmed_email together with the new confirmation token,
+  # even when it already holds the requested address, so the two columns can't
+  # end up describing different requests when email changes overlap. Devise
+  # 5.0.3 does the same; this can go once we're on that version.
+  def postpone_email_change_until_confirmation_and_regenerate_confirmation_token
+    unconfirmed_email_will_change!
+    super
   end
 end

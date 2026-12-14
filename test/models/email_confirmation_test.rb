@@ -26,7 +26,7 @@ class EmailConfirmationTest < ActiveSupport::TestCase
     assert_enqueued_emails 1 do
       User.create!(email: 'another-newcomer@example.com', password: 'password')
     end
-    assert_enqueued_with(queue: 'notifications')
+    assert_enqueued_with(job: AccountMailDeliveryJob, queue: 'mailers')
 
     perform_enqueued_jobs
     mail = ActionMailer::Base.deliveries.last

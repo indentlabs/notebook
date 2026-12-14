@@ -53,7 +53,7 @@
           </div>
           
           <div class="flex items-center space-x-3">
-            <% if current_user_content.fetch(content_type_name, []).any? %>
+            <% if current_user_page_count(content_type_name) > 0 %>
               <% if content.any? %>
                 <!-- Dropdown menu when user has content -->
                 <div data-controller="dropdown" class="relative">
@@ -422,7 +422,7 @@
             <% end %>
             
             <!-- Template Customization Card -->
-            <% if current_user_content.fetch(content_type_name, []).any? %>
+            <% if current_user_page_count(content_type_name) > 0 %>
               <div class="group relative" x-show="searchQuery === ''">
                 <%= link_to attribute_customization_path(content_type_name.downcase), class: "block" do %>
                   <div class="bg-gradient-to-br from-gray-50 to-blue-50 dark:from-slate-800 dark:to-slate-700 hover:from-blue-50 hover:to-indigo-50 dark:hover:from-slate-700 dark:hover:to-slate-600 border-2 border-dashed border-gray-300 dark:border-slate-500 hover:border-blue-400 dark:hover:border-blue-400 rounded-lg transition-all duration-200 overflow-hidden">
