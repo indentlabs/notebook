@@ -131,6 +131,16 @@ class EmailConfirmationGatesTest < ActionDispatch::IntegrationTest
     assert_equal 'private', character.reload.privacy
   end
 
+  test "the help page explains what needs a confirmed email, and every notice links to it" do
+    get help_email_confirmation_path
+    assert_response :success
+    assert_includes response.body, 'What Needs a Confirmed Email'
+
+    sign_in @newcomer
+    get edit_user_registration_path
+    assert_select "[data-confirm-email-notice] a[href='#{help_email_confirmation_path}']"
+  end
+
   test "commenting on a share explains the failure to unconfirmed accounts" do
     page  = Character.create!(user: @author, name: 'Shown', privacy: 'public')
     share = ContentPageShare.create!(user: @author, content_page: page, shared_at: Time.current)

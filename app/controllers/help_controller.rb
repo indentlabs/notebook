@@ -54,6 +54,11 @@ class HelpController < ApplicationController
     @meta_description = "Learn how to manage your Notebook.ai account settings, update your profile, change your password, customize notifications, and control your privacy preferences."
   end
 
+  def email_confirmation
+    @page_title = "Confirming Your Email Address"
+    @meta_description = "What you can do on Notebook.ai before confirming your email address, what needs a confirmed email (posting publicly, the forums, sharing), and how to confirm or resend the link."
+  end
+
   def your_data
     @page_title = "Your Data: Export, Backup & Recovery"
     @meta_description = "Complete guide to managing your data in Notebook.ai. Learn about the Data Vault, export formats, recovering deleted content, archives, and storage limits."

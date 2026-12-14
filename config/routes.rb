@@ -322,6 +322,7 @@ Rails.application.routes.draw do
   get '/help/free-features', to: 'help#free_features', as: :help_free_features
   get '/help/your-account', to: 'help#your_account', as: :help_your_account
   get '/help/your-data', to: 'help#your_data', as: :help_your_data
+  get '/help/email-confirmation', to: 'help#email_confirmation', as: :help_email_confirmation
   get '/help/troubleshooting', to: 'help#troubleshooting', as: :help_troubleshooting
 
   # Main pages
