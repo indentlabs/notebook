@@ -2,14 +2,19 @@
 //
 // While the panel is open, whatever the writer highlights in the editor is
 // looked up against Notebook's own offline dictionary, thesaurus and rhyming
-// data (see WordsmithController). State lives in a shared Alpine store so the
-// desktop and mobile copies of the panel always show the same word.
+// data (see WordsmithController), and every place it appears in the document is
+// highlighted, with Word/Google Docs style find and replace on top. State lives
+// in a shared Alpine store so the desktop and mobile copies of the panel always
+// show the same word. The text matching lives in document_find_replace.js.
 
 (function() {
   const MAX_SELECTION_LENGTH = 60;
   const MAX_SELECTION_WORDS = 4;
   const RELATED_PREVIEW_COUNT = 30;
   const COLLAPSED_SECTIONS_KEY = 'wordsmithCollapsedSections';
+  const FIND_OPTIONS_KEY = 'wordsmithFindOptions';
+  const REMATCH_DELAY_MS = 200;
+  const IS_MAC = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent);
 
   function normalize(text) {
     return (text || '')
@@ -19,17 +24,27 @@
       .toLowerCase();
   }
 
-  function readCollapsedSections() {
+  function readStoredJSON(key, fallback) {
     try {
-      return JSON.parse(localStorage.getItem(COLLAPSED_SECTIONS_KEY)) || {};
+      return Object.assign({}, fallback, JSON.parse(localStorage.getItem(key)));
     } catch (e) {
-      return {};
+      return Object.assign({}, fallback);
     }
+  }
+
+  function writeStoredJSON(key, value) {
+    try {
+      localStorage.setItem(key, JSON.stringify(value));
+    } catch (e) {}
+  }
+
+  function editorElement() {
+    return document.getElementById('editor');
   }
 
   // The text highlighted in the editor, or '' if nothing there is highlighted.
   function editorSelectionText() {
-    const editor = document.getElementById('editor');
+    const editor = editorElement();
     const selection = window.getSelection();
     if (!editor || !selection || selection.isCollapsed || !selection.rangeCount) return '';
     if (!editor.contains(selection.anchorNode)) return '';
@@ -37,31 +52,109 @@
     return selection.toString().trim();
   }
 
-  // How many times the word appears in the document being edited.
-  function countInDocument(word) {
-    const editor = document.getElementById('editor');
-    if (!editor || !word) return 0;
+  // The visible copy of a panel control (the panel is rendered twice: desktop and mobile).
+  function visibleElement(selector) {
+    return Array.from(document.querySelectorAll(selector)).find(el => el.offsetParent !== null);
+  }
 
-    const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\s+');
-    const pattern = new RegExp("(^|[^\\p{L}\\p{N}'\u2019])" + escaped + "(?=$|[^\\p{L}\\p{N}'\u2019])", 'giu');
-    return (editor.innerText.match(pattern) || []).length;
+  function focusVisible(selector, { select = false } = {}) {
+    // Wait for x-show to reveal the panel (or the replace row) before focusing it
+    requestAnimationFrame(() => {
+      const el = visibleElement(selector);
+      if (!el) return;
+      el.focus({ preventScroll: true });
+      if (select && el.select) el.select();
+    });
+  }
+
+  // Find state that can't live in the Alpine store: Ranges and DOM nodes break when
+  // Alpine wraps them in reactive proxies.
+  const findState = {
+    found: null,        // DocumentFind.find() result: { index, matches }, matches holding StaticRanges
+    marker: null,       // collapsed live Range at the current match, so edits elsewhere don't lose our place
+    caret: null,        // collapsed live Range where the writer last was, so "next" starts from there
+    undoSnapshot: null, // editor HTML from before the last Replace all
+    applyingEdit: false // true while we tell the editor about our own edit
+  };
+
+  // A collapsed live Range at the start of a range (live or static).
+  function startOf(range) {
+    const point = document.createRange();
+    point.setStart(range.startContainer, range.startOffset);
+    return point;
+  }
+
+  // Where a point is relative to a collapsed Range: -1 before, 0 at, 1 after. A point
+  // in a node that's left the document (matches go stale until the next rematch) is
+  // treated as after, so it's never picked.
+  function comparePoint(position, node, offset) {
+    try {
+      return position.comparePoint(node, offset);
+    } catch (e) {
+      return 1;
+    }
+  }
+
+  // Index of the first match at or after a position (a collapsed Range), or -1.
+  function matchIndexFrom(position) {
+    const matches = findState.found ? findState.found.matches : [];
+    for (let i = 0; i < matches.length; i++) {
+      const start = matches[i].range;
+      if (comparePoint(position, start.startContainer, start.startOffset) >= 0) return i;
+    }
+    return -1;
+  }
+
+  // Index of the match a position falls in, or -1.
+  function matchIndexAt(position) {
+    const matches = findState.found ? findState.found.matches : [];
+    return matches.findIndex(({ range }) =>
+      comparePoint(position, range.startContainer, range.startOffset) <= 0 &&
+      comparePoint(position, range.endContainer, range.endOffset) > 0);
+  }
+
+  // Tell MediumEditor the document changed, so autosave, the word count and the TK
+  // markers all pick it up, without treating our own change as the writer typing.
+  function notifyEditorChanged() {
+    const editor = editorElement();
+    if (!window.editor || !editor) return;
+    findState.applyingEdit = true;
+    try {
+      window.editor.trigger('editableInput', {}, editor);
+    } finally {
+      findState.applyingEdit = false;
+    }
   }
 
   document.addEventListener('alpine:init', function() {
+    const findOptions = readStoredJSON(FIND_OPTIONS_KEY, { matchCase: false, wholeWord: true });
+
     Alpine.store('wordsmith', {
       active: false,
       status: 'idle', // idle, loading, found, not_found, unavailable, error
       query: '',
       input: '',
       result: null,
-      usageCount: 0,
       history: [],
       showAllRelated: false,
-      collapsed: readCollapsedSections(),
+      collapsed: readStoredJSON(COLLAPSED_SECTIONS_KEY, {}),
       cache: {},
       requestId: 0,
       lastSelection: '',
       selectionAtTabPress: '',
+
+      // Find and replace
+      findTerm: '',
+      matchCase: findOptions.matchCase,
+      wholeWord: findOptions.wholeWord,
+      matchCount: 0,
+      current: -1,       // index of the current match, or -1 before the writer steps through them
+      currentSnippet: null,
+      replaceOpen: false,
+      replacement: '',
+      replacedCount: 0,  // matches the last Replace all changed, while it can still be undone
+      replacedDeleted: false,
+      searchInputTimer: null,
 
       setActive(active) {
         this.active = active;
@@ -70,6 +163,9 @@
           // Tapping the tab on a touch screen can clear the highlight before the panel
           // opens, so fall back to what was highlighted when the tab was pressed.
           this.lookupSelection(editorSelectionText() || this.selectionAtTabPress);
+          this.refreshMatches();
+        } else {
+          DocumentFind.clearHighlights();
         }
         this.selectionAtTabPress = '';
       },
@@ -84,10 +180,12 @@
 
         if (!text || text.length > MAX_SELECTION_LENGTH || text.split(/\s+/).length > MAX_SELECTION_WORDS) return;
 
-        this.lookup(text);
+        this.lookup(text, { fromSelection: true });
       },
 
       lookup(text, options = {}) {
+        if (text) this.setFindTerm(text, { fromSelection: options.fromSelection });
+
         const word = normalize(text);
         if (!word || (word === this.query && this.status !== 'error')) return;
 
@@ -97,9 +195,8 @@
         }
 
         this.query = word;
-        this.input = word;
+        this.input = DocumentFind.cleanTerm(text);
         this.showAllRelated = false;
-        this.usageCount = countInDocument(word);
 
         if (this.cache[word]) {
           this.show(this.cache[word]);
@@ -143,8 +240,15 @@
         if (previous) this.lookup(previous, { fromHistory: true });
       },
 
-      search() {
-        this.lookup(this.input);
+      // A word in the results was clicked: with Replace open it becomes the
+      // replacement; otherwise it's looked up next.
+      pick(word) {
+        if (this.replaceOpen) {
+          this.replacement = word;
+          focusVisible('.js-wordsmith-replace');
+        } else {
+          this.lookup(word);
+        }
       },
 
       isCollapsed(section) {
@@ -153,9 +257,269 @@
 
       toggleSection(section) {
         this.collapsed[section] = !this.collapsed[section];
-        try {
-          localStorage.setItem(COLLAPSED_SECTIONS_KEY, JSON.stringify(this.collapsed));
-        } catch (e) {}
+        writeStoredJSON(COLLAPSED_SECTIONS_KEY, this.collapsed);
+      },
+
+      // ---------------------------------------------------------------------
+      // Find and replace
+      // ---------------------------------------------------------------------
+
+      setFindTerm(text, { fromSelection = false } = {}) {
+        const term = DocumentFind.cleanTerm(text);
+        if (term === this.findTerm && !fromSelection) return;
+
+        this.findTerm = term;
+        findState.marker = null;
+        this.refreshMatches();
+
+        // Looked up from a highlight: that occurrence is the current match
+        if (fromSelection && findState.found) {
+          const selection = window.getSelection();
+          if (selection.rangeCount && editorElement().contains(selection.anchorNode)) {
+            const index = matchIndexAt(startOf(selection.getRangeAt(0)));
+            if (index !== -1) this.goTo(index, { scroll: false });
+          }
+        }
+      },
+
+      // Typing in the search box finds as you type; the dictionary waits for Enter.
+      onSearchInput() {
+        clearTimeout(this.searchInputTimer);
+        this.searchInputTimer = setTimeout(() => {
+          if (this.input.trim() === '') {
+            this.clearFind();
+          } else {
+            this.setFindTerm(this.input);
+          }
+        }, 150);
+      },
+
+      // Enter in the search box looks the word up and moves to the next match;
+      // Shift+Enter moves to the previous one.
+      onSearchEnter(backwards) {
+        clearTimeout(this.searchInputTimer);
+        if (!this.input.trim()) return;
+
+        if (normalize(this.input) !== this.query || this.status === 'error') this.lookup(this.input);
+        this.setFindTerm(this.input);
+        backwards ? this.previous() : this.next();
+      },
+
+      clearFind() {
+        this.findTerm = '';
+        findState.marker = null;
+        this.refreshMatches();
+      },
+
+      // Find every match again, keeping the current match if it's still there (or
+      // moving on to the next one if it was edited away).
+      refreshMatches() {
+        const editor = editorElement();
+        if (!editor || !this.findTerm || typeof DocumentFind === 'undefined') {
+          findState.found = null;
+        } else {
+          findState.found = DocumentFind.find(editor, this.findTerm, { matchCase: this.matchCase, wholeWord: this.wholeWord });
+        }
+
+        this.matchCount = findState.found ? findState.found.matches.length : 0;
+
+        let current = -1;
+        if (findState.marker && this.matchCount) {
+          current = matchIndexFrom(findState.marker);
+          if (current === -1) current = 0; // the last match went away: wrap around
+        }
+        this.setCurrent(current);
+      },
+
+      setCurrent(index) {
+        this.current = index;
+        const match = index >= 0 && findState.found ? findState.found.matches[index] : null;
+        findState.marker = match ? startOf(match.range) : null;
+        this.currentSnippet = match ? DocumentFind.snippet(findState.found.index.text, match.start, match.end) : null;
+        this.renderHighlights();
+      },
+
+      renderHighlights() {
+        if (!this.active || !findState.found) {
+          DocumentFind.clearHighlights();
+          return;
+        }
+        const matches = findState.found.matches;
+        DocumentFind.highlight(matches.map(m => m.range), this.current >= 0 ? matches[this.current].range : null);
+      },
+
+      goTo(index, { scroll = true } = {}) {
+        if (!this.matchCount) return;
+        this.setCurrent(((index % this.matchCount) + this.matchCount) % this.matchCount);
+        if (scroll) DocumentFind.scrollIntoView(findState.found.matches[this.current].range);
+      },
+
+      // The first press starts from wherever the writer was in the document.
+      next() {
+        if (!this.matchCount) return;
+        if (this.current >= 0) return this.goTo(this.current + 1);
+
+        const fromCaret = findState.caret ? matchIndexFrom(findState.caret) : -1;
+        this.goTo(fromCaret === -1 ? 0 : fromCaret);
+      },
+
+      previous() {
+        if (!this.matchCount) return;
+        if (this.current >= 0) return this.goTo(this.current - 1);
+
+        const fromCaret = findState.caret ? matchIndexFrom(findState.caret) : -1;
+        this.goTo(fromCaret === -1 ? this.matchCount - 1 : fromCaret - 1);
+      },
+
+      toggleMatchCase() {
+        this.matchCase = !this.matchCase;
+        this.saveFindOptions();
+      },
+
+      toggleWholeWord() {
+        this.wholeWord = !this.wholeWord;
+        this.saveFindOptions();
+      },
+
+      saveFindOptions() {
+        writeStoredJSON(FIND_OPTIONS_KEY, { matchCase: this.matchCase, wholeWord: this.wholeWord });
+        this.refreshMatches();
+      },
+
+      toggleReplace(open = !this.replaceOpen) {
+        this.replaceOpen = open;
+        if (open) focusVisible('.js-wordsmith-replace', { select: true });
+      },
+
+      // Esc in the replace box: hide it and go back to the search box.
+      closeReplace() {
+        this.replaceOpen = false;
+        focusVisible('.js-wordsmith-search');
+      },
+
+      // Opens the panel on the highlighted word (Ctrl/Cmd+F, or Ctrl+H / Cmd+Shift+H for replace).
+      openFind({ replace = false } = {}) {
+        const text = editorSelectionText();
+        window.dispatchEvent(new CustomEvent('wordsmith-open', { detail: { text: text } }));
+        if (replace) this.replaceOpen = true;
+
+        Alpine.nextTick(() => {
+          const replaceReady = replace && this.findTerm;
+          focusVisible(replaceReady ? '.js-wordsmith-replace' : '.js-wordsmith-search', { select: true });
+        });
+      },
+
+      // Esc in the find bar: back to the editor with the current match highlighted.
+      returnToEditor() {
+        const editor = editorElement();
+        if (!editor) return;
+        const match = this.current >= 0 && findState.found ? findState.found.matches[this.current] : null;
+
+        editor.focus({ preventScroll: true });
+        if (match) {
+          // Selecting the match mustn't look it up again (it's already showing)
+          this.lastSelection = DocumentFind.toLiveRange(match.range).toString().trim();
+          const selection = window.getSelection();
+          selection.removeAllRanges();
+          selection.addRange(DocumentFind.toLiveRange(match.range));
+        }
+      },
+
+      get matchLabel() {
+        if (!this.matchCount) return 'Not in this document';
+        const total = this.matchCount.toLocaleString();
+        if (this.current < 0) return this.matchCount === 1 ? 'Used once' : 'Used ' + total + ' times';
+        return (this.current + 1).toLocaleString() + ' of ' + total;
+      },
+
+      get isDeleting() {
+        return this.replacement === '';
+      },
+
+      get findShortcut() {
+        return IS_MAC ? '\u2318F' : 'Ctrl+F';
+      },
+
+      get replaceShortcut() {
+        // Cmd+H hides the browser on a Mac, so Mac uses Cmd+Shift+H, as Google Docs does
+        return IS_MAC ? '\u21E7\u2318H' : 'Ctrl+H';
+      },
+
+      // Replace the current match and move on to the next. With no current match yet,
+      // the first press just moves to one, as in Word and Google Docs.
+      replaceCurrent() {
+        this.refreshMatches();
+        if (this.current < 0) return this.next();
+
+        const editor = editorElement();
+        const found = findState.found;
+        const match = found.matches[this.current];
+        const span = this.isDeleting ? DocumentFind.deletionSpan(found.index.text, match.start, match.end) : match;
+        const range = DocumentFind.rangeFor(found.index, span.start, span.end);
+        const returnFocus = document.activeElement;
+
+        // execCommand puts the change on the browser's own undo stack, so Ctrl+Z undoes it
+        editor.focus({ preventScroll: true });
+        const selection = window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+        this.lastSelection = '';
+        document.execCommand(this.isDeleting ? 'delete' : 'insertText', false, this.replacement);
+
+        // Carry on from just after the replacement
+        findState.marker = selection.rangeCount ? startOf(selection.getRangeAt(0)) : null;
+        this.refreshMatches();
+        if (this.current >= 0) DocumentFind.scrollIntoView(findState.found.matches[this.current].range);
+
+        if (returnFocus && returnFocus !== editor && !editor.contains(returnFocus)) {
+          returnFocus.focus({ preventScroll: true });
+        }
+      },
+
+      replaceAll() {
+        this.refreshMatches();
+        if (!this.matchCount) return;
+
+        const editor = editorElement();
+        findState.undoSnapshot = editor.innerHTML;
+        const count = DocumentFind.replaceAll(editor, this.findTerm, { matchCase: this.matchCase, wholeWord: this.wholeWord }, this.replacement);
+        notifyEditorChanged();
+
+        this.replacedCount = count;
+        this.replacedDeleted = this.isDeleting;
+        findState.marker = null;
+        this.refreshMatches();
+
+        // The buttons are disabled now there's nothing left to replace, which would drop
+        // focus to the page; keep it in the panel so the keyboard still works there.
+        Alpine.nextTick(() => {
+          const focused = document.activeElement;
+          if (!focused || focused === document.body || focused.disabled) focusVisible('.js-wordsmith-replace');
+        });
+      },
+
+      get replacedMessage() {
+        const matches = this.replacedCount === 1 ? '1 match' : this.replacedCount.toLocaleString() + ' matches';
+        return (this.replacedDeleted ? 'Deleted ' : 'Replaced ') + matches;
+      },
+
+      get canUndoReplaceAll() {
+        return this.replacedCount > 0;
+      },
+
+      undoReplaceAll() {
+        const editor = editorElement();
+        if (!editor || findState.undoSnapshot === null) return;
+
+        editor.innerHTML = findState.undoSnapshot;
+        this.forgetReplaceAll();
+        notifyEditorChanged();
+        this.refreshMatches();
+      },
+
+      forgetReplaceAll() {
+        findState.undoSnapshot = null;
+        this.replacedCount = 0;
       },
 
       // Senses grouped by part of speech, keeping the server's order.
@@ -209,22 +573,84 @@
     Alpine.store('wordsmith').selectionAtTabPress = editorSelectionText();
   }, true);
 
-  // Follow the writer's highlighting while the panel is open, or nudge its tab while it's closed.
+  // Follow the writer's highlighting while the panel is open, or nudge its tab while it's
+  // closed. Also remember where they are, so stepping through matches starts there.
   let selectionTimer = null;
   document.addEventListener('selectionchange', function() {
-    if (!window.Alpine || !document.getElementById('editor')) return;
+    const editor = editorElement();
+    if (!window.Alpine || !editor) return;
 
     const store = Alpine.store('wordsmith');
     if (!store) return;
+
+    const selection = window.getSelection();
+    if (selection.rangeCount && editor.contains(selection.anchorNode)) {
+      findState.caret = startOf(selection.getRangeAt(0));
+    }
 
     clearTimeout(selectionTimer);
     selectionTimer = setTimeout(() => store.active ? store.lookupSelection() : nudgeTab(store), 300);
   });
 
-  // Fired by the toolbar button; documentEditController opens the panel on the same event.
+  // Keyboard shortcuts:
+  //   Ctrl/Cmd+F           find (pressed again in the search box, the browser's own find)
+  //   Ctrl+H, Cmd+Shift+H  find and replace
+  //   Ctrl/Cmd+Z           right after Replace all, undoes it (unless in a text field elsewhere)
+  // Find and replace only take over the browser's shortcuts in the editor and the panel.
+  document.addEventListener('keydown', function(event) {
+    const editor = editorElement();
+    if (!window.Alpine || !editor || event.altKey || !(IS_MAC ? event.metaKey : event.ctrlKey)) return;
+
+    const store = Alpine.store('wordsmith');
+    if (!store) return;
+
+    const key = event.key.toLowerCase();
+    const focused = document.activeElement || document.body;
+    const inEditor = editor.contains(focused);
+    const inPanel = !!focused.closest('.js-wordsmith-panel');
+    const inOtherTextField = !inEditor && !inPanel && (focused.matches('input, textarea, select') || focused.isContentEditable);
+
+    if (key === 'z' && !event.shiftKey && store.canUndoReplaceAll && !inOtherTextField) {
+      event.preventDefault();
+      store.undoReplaceAll();
+      return;
+    }
+
+    if (!inEditor && !inPanel) return;
+    if (key === 'f' && !event.shiftKey) {
+      if (focused.matches('.js-wordsmith-search')) return;
+      event.preventDefault();
+      store.openFind();
+    } else if (key === 'h' && (event.shiftKey || !IS_MAC)) {
+      event.preventDefault();
+      store.openFind({ replace: true });
+    }
+  }, true);
+
+  document.addEventListener('DOMContentLoaded', function() {
+    if (!editorElement() || !window.editor) return;
+
+    // Keep the matches up to date as the writer edits. Any edit of theirs also ends
+    // the chance to undo the last Replace all, since the snapshot would wipe it out.
+    let rematchTimer = null;
+    window.editor.subscribe('editableInput', function() {
+      if (!window.Alpine) return;
+      const store = Alpine.store('wordsmith');
+      if (!store) return;
+
+      if (!findState.applyingEdit && store.canUndoReplaceAll) store.forgetReplaceAll();
+
+      if (!store.active || !store.findTerm) return;
+      clearTimeout(rematchTimer);
+      rematchTimer = setTimeout(() => store.refreshMatches(), REMATCH_DELAY_MS);
+    });
+  });
+
+  // Fired by the toolbar button and openFind; documentEditController opens the panel on the same event.
   window.addEventListener('wordsmith-open', function(event) {
     if (!window.Alpine) return;
-    Alpine.store('wordsmith').lookup(event.detail && event.detail.text);
+    const text = event.detail && event.detail.text;
+    if (text) Alpine.store('wordsmith').lookup(text, { fromSelection: true });
   });
 
   // Hammer button for the Medium Editor toolbar. Built lazily because
