@@ -13,7 +13,7 @@ class UniversesController < ContentController
       end
     end
 
-    @universes = @current_user_content.fetch('Universe', []).sort_by(&:name)
+    @universes = current_user_content.fetch('Universe', []).sort_by(&:name)
   end
 
   # TODO: pull list of content types out from some centralized list somewhere

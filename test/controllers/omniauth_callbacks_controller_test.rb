@@ -69,18 +69,16 @@ class OmniauthCallbacksControllerTest < ActionDispatch::IntegrationTest
     assert new_user.user_authentications.exists?(provider: 'google_oauth2', uid: 'new-user-uid')
   end
 
-  test "new OAuth signups get pending contributor invites linked" do
+  test "new OAuth signups don't claim pending contributor invites by email" do
     universe_owner = users(:one)
     universe = Universe.create!(name: 'Shared World', user: universe_owner)
-    Contributor.create!(universe: universe, email: 'invited.writer@example.com', user: nil)
+    invite = Contributor.create!(universe: universe, email: 'invited.writer@example.com', user: nil)
 
     mock_oauth(uid: 'invited-uid', email: 'invited.writer@example.com')
     complete_oauth_flow
 
-    new_user = User.find_by(email: 'invited.writer@example.com')
-    assert new_user.present?
-    assert_equal new_user.id, Contributor.find_by(universe: universe).user_id
-    assert new_user.notifications.exists?(reference_code: 'contributor-added')
+    assert User.exists?(email: 'invited.writer@example.com')
+    assert_nil invite.reload.user_id
   end
 
   test "works for discord as well" do

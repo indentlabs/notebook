@@ -8,10 +8,11 @@ name: Release draft
 on:
   push:
     branches: [ master ]
-  pull_request_target:
-    # Catches label or description edits made after a PR merged.
-    types: [ closed, labeled, unlabeled, edited ]
-    branches: [ master ]
+  # Daily, to pick up label or description edits made after a PR merged.
+  # (GitHub blocks pull_request_target in public repositories, so there's no
+  # event for those.)
+  schedule:
+    - cron: '23 9 * * *'
   workflow_dispatch:
 
 permissions:
@@ -24,13 +25,10 @@ concurrency:
 
 jobs:
   update-draft:
-    # A label change on an open PR doesn't affect the draft.
-    if: github.event_name != 'pull_request_target' || github.event.pull_request.merged
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v4
       with:
-        ref: ${{ github.event.repository.default_branch }}
         sparse-checkout: .github/scripts
     - uses: actions/github-script@v7
       with:

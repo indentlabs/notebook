@@ -37,17 +37,17 @@
           <div class="flex items-center">
             <i class="material-icons text-xs text-gray-400 mr-1 dark:text-gray-500">layers</i>
             <span class="text-gray-600 dark:text-gray-400">
-              <span class="font-semibold text-gray-900 dark:text-white"><%= @document.document_revisions.count + 1 %></span> 
-              total <%= 'version'.pluralize(@document.document_revisions.count + 1) %>
+              <span class="font-semibold text-gray-900 dark:text-white"><%= number_with_delimiter(@revision_count + 1) %></span>
+              total <%= 'version'.pluralize(@revision_count + 1) %>
             </span>
           </div>
-          <% if @document.document_revisions.any? %>
+          <% if @first_backup_at %>
             <div class="flex items-center">
               <i class="material-icons text-xs text-gray-400 mr-1 dark:text-gray-500">schedule</i>
               <span class="text-gray-600 dark:text-gray-400">
                 First backup: 
                 <span class="font-semibold text-gray-900 dark:text-white">
-                  <%= @document.document_revisions.last.created_at.strftime("%b %d, %Y") %>
+                  <%= @first_backup_at.in_time_zone.strftime("%b %d, %Y") %>
                 </span>
               </span>
             </div>
@@ -69,8 +69,21 @@
   <!-- Main Content -->
   <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
     <div class="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden dark:bg-gray-800 dark:border-gray-700">
-      <!-- Current Version Card -->
-      <div class="current-version-card border-b border-gray-200 bg-gradient-to-r from-teal-50 to-green-50 p-6 dark:border-gray-700">
+      <!-- Current Version Card: the document as it is now, which is the newest version -->
+      <div class="current-version-card border-b border-gray-200 bg-gradient-to-r from-teal-50 to-green-50 p-6 dark:border-gray-700"
+           x-data="{ showingDiff: false, diffContent: '', loadingDiff: false,
+                     async loadDiff() {
+                       if (this.diffContent) { this.showingDiff = true; return; }
+                       this.loadingDiff = true;
+                       try {
+                         const response = await fetch('<%= current_diff_document_document_revisions_path(@document) %>');
+                         if (response.ok) { this.diffContent = await response.text(); this.showingDiff = true; } else { alert('Failed to load the changes'); }
+                       } catch (error) {
+                         alert('Error loading the changes');
+                       } finally {
+                         this.loadingDiff = false;
+                       }
+                     } }">
         <div class="flex items-start justify-between">
           <div class="flex-1">
             <div class="flex items-center">
@@ -96,7 +109,37 @@
                     <i class="material-icons text-xs mr-1">update</i>
                     Last edited <%= time_ago_in_words(@document.updated_at) %> ago
                   </span>
+                  <% if @newest_revision %>
+                    <% words_since = (@document.cached_word_count || 0) - (@newest_revision.cached_word_count || 0) %>
+                    <% if words_since != 0 %>
+                      <span class="flex items-center <%= words_since > 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400' %>"
+                            title="Since the newest backup, saved <%= @newest_revision.updated_at.strftime('%B %d, %Y at %I:%M %p') %>">
+                        <i class="material-icons text-xs mr-1"><%= words_since > 0 ? 'add' : 'remove' %></i>
+                        <%= number_with_delimiter(words_since.abs) %> words
+                      </span>
+                    <% end %>
+                  <% end %>
                 </div>
+                <% if @newest_revision %>
+                  <div class="mt-3 flex items-center space-x-3">
+                    <button @click="loadDiff()" x-show="!showingDiff" :disabled="loadingDiff"
+                            class="text-xs text-blue-600 hover:text-blue-700 font-medium flex items-center disabled:opacity-50 dark:text-blue-400 dark:hover:text-blue-300">
+                      <i class="material-icons text-xs mr-1" x-text="loadingDiff ? 'hourglass_empty' : 'compare_arrows'"></i>
+                      <span x-text="loadingDiff ? 'Loading...' : 'Show Changes Since Last Backup'"></span>
+                    </button>
+                    <button @click="showingDiff = false" x-show="showingDiff"
+                            class="text-xs text-gray-600 hover:text-gray-700 font-medium flex items-center dark:text-gray-400 dark:hover:text-gray-300">
+                      <i class="material-icons text-xs mr-1">close</i>
+                      Hide Changes
+                    </button>
+                  </div>
+                <% end %>
+              </div>
+            </div>
+
+            <div x-show="showingDiff" x-collapse class="mt-3">
+              <div class="bg-gray-50 rounded-lg p-4 overflow-x-auto dark:bg-gray-900 dark:bg-opacity-50">
+                <div class="text-xs font-mono" x-html="diffContent"></div>
               </div>
             </div>
             
@@ -118,10 +161,29 @@
       
       <!-- Revisions Timeline -->
       <div class="divide-y divide-gray-200 dark:divide-gray-700">
-        <% @document_revisions.each_with_index do |revision, index| %>
+        <% @revisions_on_page.each_with_index do |revision, index| %>
+          <%
+            # The revision before this one: next in this page's list, or the first on the next page
+            prev_revision = @revisions_on_page[index + 1] || (index == @revisions_on_page.length - 1 ? @revision_before_page : nil)
+          %>
           <div class="p-6 hover:bg-gray-50 transition-colors dark:hover:bg-gray-700 dark:hover:bg-opacity-50" 
-               x-data="{ 
-                 expanded: false, 
+               x-data="{
+                 expanded: false,
+                 previewText: '',
+                 loadingPreview: false,
+                 async togglePreview() {
+                   this.expanded = !this.expanded;
+                   if (!this.expanded || this.previewText || this.loadingPreview) return;
+                   this.loadingPreview = true;
+                   try {
+                     const response = await fetch('<%= document_document_revision_path(@document, revision, format: :text) %>');
+                     this.previewText = response.ok ? await response.text() : 'Failed to load the preview.';
+                   } catch (error) {
+                     this.previewText = 'Failed to load the preview.';
+                   } finally {
+                     this.loadingPreview = false;
+                   }
+                 },
                  showingDiff: false,
                  diffContent: '',
                  loadingDiff: false,
@@ -154,7 +216,7 @@
                   <div class="w-10 h-10 bg-gray-200 rounded-full flex items-center justify-center dark:bg-gray-700">
                     <i class="material-icons text-gray-600 text-sm dark:text-gray-300">history</i>
                   </div>
-                  <% if index < @document_revisions.count - 1 %>
+                  <% if prev_revision %>
                     <div class="absolute top-10 left-1/2 transform -translate-x-1/2 w-0.5 h-24 bg-gray-200 dark:bg-gray-700"></div>
                   <% end %>
                 </div>
@@ -168,19 +230,15 @@
                       <%= revision.title || "Untitled Revision" %>
                     </h4>
                     <div class="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
-                      <span class="flex items-center" title="<%= revision.created_at.strftime('%B %d, %Y at %I:%M %p') %>">
+                      <span class="flex items-center" title="Saved <%= revision.updated_at.strftime('%B %d, %Y at %I:%M %p') %>">
                         <i class="material-icons text-xs mr-1">schedule</i>
-                        <%= time_ago_in_words(revision.created_at) %> ago
+                        <%= time_ago_in_words(revision.updated_at) %> ago
                       </span>
                       <span class="flex items-center">
                         <i class="material-icons text-xs mr-1">description</i>
                         <%= number_with_delimiter(revision.cached_word_count || 0) %> words
                       </span>
-                      <% 
-                        # Calculate word diff with previous revision
-                        prev_revision = index < @document_revisions.count - 1 ? @document_revisions[index + 1] : nil
-                        word_diff = prev_revision ? (revision.cached_word_count || 0) - (prev_revision.cached_word_count || 0) : (revision.cached_word_count || 0)
-                      %>
+                      <% word_diff = (revision.cached_word_count || 0) - (prev_revision&.cached_word_count || 0) %>
                       <% if word_diff != 0 %>
                         <span class="flex items-center <%= word_diff > 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400' %>">
                           <i class="material-icons text-xs mr-1"><%= word_diff > 0 ? 'add' : 'remove' %></i>
@@ -191,7 +249,7 @@
                     
                     <!-- Action Buttons -->
                       <div class="mt-3 flex items-center space-x-3">
-                        <button @click="expanded = !expanded" 
+                        <button @click="togglePreview()" 
                                 class="text-xs text-teal-600 hover:text-teal-700 font-medium flex items-center dark:text-teal-400 dark:hover:text-teal-300">
                           <i class="material-icons text-xs mr-1" x-text="expanded ? 'expand_less' : 'expand_more'"></i>
                           <span x-text="expanded ? 'Hide Preview' : 'Show Preview'"></span>
@@ -217,7 +275,7 @@
                       <!-- Expandable Preview -->
                       <div x-show="expanded" x-collapse class="mt-3">
                         <div class="bg-gray-50 rounded-lg p-4 text-sm text-gray-700 prose prose-sm max-w-none dark:bg-gray-900 dark:bg-opacity-50 dark:text-gray-300 dark:prose-invert">
-                          <%= truncate(strip_tags(revision.body), length: 500) %>
+                          <span x-text="loadingPreview ? 'Loading...' : previewText"></span>
                         </div>
                       </div>
                     
@@ -288,7 +346,7 @@
       <% end %>
       
       <!-- Empty State -->
-      <% if @document_revisions.empty? %>
+      <% if @revisions_on_page.empty? %>
         <div class="p-12 text-center">
           <i class="material-icons text-gray-400 text-5xl mb-4 dark:text-gray-600">history_toggle_off</i>
           <h3 class="text-lg font-medium text-gray-900 mb-2 dark:text-white">No revision history yet</h3>

@@ -19,10 +19,7 @@ class OmniauthCallbacksController < Devise::OmniauthCallbacksController
     user = User.from_omniauth(auth)
 
     if user.persisted?
-      if user.new_oauth_signup
-        UserOnboardingService.link_pending_contributor_invites(user)
-        UserOnboardingService.record_referral(user, session.delete(:referral))
-      end
+      UserOnboardingService.record_referral(user, session.delete(:referral)) if user.new_oauth_signup
 
       set_flash_message(:notice, :success, kind: provider_name) if is_navigational_format?
       sign_in_and_redirect user, event: :authentication

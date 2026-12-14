@@ -491,3 +491,19 @@
     font-size: 0.6875rem;
   }
 }
+// Links inside your own (blue) message bubbles. The default link blue is
+// nearly the same as the bubble, so links read as invisible. Received
+// (grey/white) bubbles keep the normal link color. !important beats the
+// dark-mode link overrides elsewhere, and the bubble is blue in both themes.
+.private-post-bubble--own a {
+  color: #fff !important;
+  text-decoration: underline !important;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+
+  &:hover,
+  &:focus {
+    color: #dbeafe !important; // blue-100
+    text-decoration-thickness: 2px;
+  }
+}

@@ -87,7 +87,7 @@
 
     <!-- Document content -->
     <div class="prose prose-lg md:prose-xl max-w-none prose-blue prose-headings:text-gray-900 prose-a:text-blue-600 prose-a:no-underline hover:prose-a:underline prose-p:leading-relaxed prose-headings:tracking-tight prose-headings:font-bold prose-img:rounded-lg prose-img:shadow-md dark:prose-invert dark:prose-headings:text-gray-100 dark:prose-a:text-blue-400">
-      <%= ContentFormatterService.substitute_content_links(clean_links(@document.body.try(:html_safe)) || "", current_user).html_safe %>
+      <%= formatted_document_body(@document.body) %>
     </div>
     
     <!-- Author bio -->

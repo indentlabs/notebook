@@ -86,9 +86,30 @@ module HasContent
           object.except!(key) if key.is_a?(Integer)
         end
 
+        # instantiate skips per-attribute setter dispatch, which ContentPage.new spends
+        # ~35us/row on. favorite/cached_word_count are attr_accessors, so set them too.
+        # Columns the union doesn't select read as nil (as with .new) instead of raising MissingAttributeError.
+        ContentPage.column_names.each { |column| object[column] = nil unless object.key?(column) }
+        page = ContentPage.instantiate(object)
+        page.favorite = object['favorite']
+        page.cached_word_count = object['cached_word_count']
         hash[object['page_type']] ||= []
-        hash[object['page_type']] << ContentPage.new(object)
+        hash[object['page_type']] << page
       end
+    end
+
+    # { 'Character' => 12, 'Location' => 3, ... } in one query, without loading pages.
+    def content_counts(content_types: Rails.application.config.content_type_names[:all], universe_id: nil)
+      return {} if content_types.empty?
+
+      sql = content_types.uniq.map do |page_type|
+        clause = "SELECT #{ActiveRecord::Base.connection.quote(page_type)} AS page_type, COUNT(*) AS n " \
+                 "FROM #{page_type.downcase.pluralize} WHERE user_id = #{id.to_i} AND deleted_at IS NULL AND archived_at IS NULL"
+        clause += " AND universe_id = #{universe_id.to_i}" if universe_id.present? && page_type != 'Universe'
+        clause
+      end.join(' UNION ALL ')
+
+      ActiveRecord::Base.connection.select_rows(sql).to_h { |type, n| [type, n.to_i] }
     end
 
     # [..., ...]

@@ -28,6 +28,10 @@ We require a few things in order to merge a pull request:
  - There must be no merge conflicts
  - Your new feature must be covered by tests
  - The test build must pass
+ - The description's "User-facing changes" section must be filled in (or say
+   "None (internal only)"). Those bullets, and the PR title if there are none,
+   go word for word into our public changelog, so write them for users.
+   See [docs/releases.md](../docs/releases.md).
 
 [pr]: https://github.com/indentlabs/notebook/compare/
 [create an issue report]: https://github.com/indentlabs/notebook/issues/new

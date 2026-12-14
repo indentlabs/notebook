@@ -1,5 +1,10 @@
 <!-- Heads up: this repo has two live base branches. Check that the base above is
-     the one you meant (`master` vs `tailwind-redesign`) before opening. -->
+     the one you meant (`master` vs `tailwind-redesign`) before opening.
+
+     The PR title is public too: it can show up in the changelog. Write it as a
+     short changelog line about what users get ("Timelines can have cover
+     images", "Fix tag filtering on the timelines page"), not "Today's changes"
+     or a branch name. -->
 
 Fixes #
 <!-- A GitHub issue number, or a Sentry short ID like NOTEBOOK-AI-TX.
@@ -7,9 +12,10 @@ Fixes #
 
 ## User-facing changes
 
-<!-- One bullet per thing a user would notice, written the way it'd read in the
-     release notes: plain language, no file or class names. These get lifted
-     straight into the GitHub release, which is our changelog.
+<!-- Each bullet here becomes one line of the public changelog, word for word
+     (the GitHub release notes; see docs/releases.md). Write one bullet per
+     thing a user would notice, as a complete sentence a user would understand:
+     plain language, no file, class or route names, no "this PR".
      Start a bullet with "**Bug fix:**" to list it under Bug fixes.
      Write "None (internal only)" for refactors, dependency bumps, and infra work.
      A check fails until this is filled in. See docs/releases.md. -->

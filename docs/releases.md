@@ -39,8 +39,8 @@ from the Actions tab.
   - `Bug`: the title starts with "Fix", the branch starts with `fix/`,
     `bugfix/` or `hotfix/`, or every note starts with "Bug fix:".
 - **The draft** (`.github/workflows/release_draft.yml`) is rebuilt after every
-  merge to master, and when a merged PR's labels or description change. Notes
-  are grouped into:
+  merge to master, and once a day to pick up labels or descriptions edited
+  after merging. Notes are grouped into:
   - **✨ New and improved**: everything else.
   - **🐛 Bug fixes**: notes starting with `**Bug fix:**`, and every note of a
     PR labeled `Bug` (unless some of its notes are marked "Bug fix:", in which
@@ -54,8 +54,13 @@ workflow).
 
 ## Writing a good note
 
-Write it the way a user would read it, in plain language, with no file or
-class names:
+The bullets are copied word for word into the public changelog. Write each
+one the way a user would read it: a complete sentence in plain language, with
+no file, class or route names and no "this PR".
+
+The PR title is the fallback when a PR has no notes (older PRs, or one merged
+without the check), so write titles as short changelog lines too: "Timelines
+can have cover images", not "Today's changes".
 
 ```markdown
 ## User-facing changes

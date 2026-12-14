@@ -82,6 +82,9 @@ module HasChangelog
     private
 
     def find_current_user
+      # Set for every request by ApplicationController; the stack search below covers anything else
+      return Current.user if Current.user
+
       (1..Kernel.caller.length).each do |n|
         RubyVM::DebugInspector.open do |i|
           current_user = eval "current_user rescue nil", i.frame_binding(n)
