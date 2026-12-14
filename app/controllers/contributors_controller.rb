@@ -26,6 +26,25 @@ class ContributorsController < ApplicationController
     redirect_to edit_universe_path(universe, anchor: 'contributors'), alert: 'Failed to add contributor. Please try again.'
   end
   
+  # Send a pending invite's email again, with a fresh link
+  def resend
+    contributor = Contributor.find(params[:id])
+    universe = contributor.universe
+
+    unless universe.user_id == current_user.id
+      return redirect_to(universe, alert: "You don't have permission to do that.")
+    end
+
+    if contributor.pending?
+      ContributorService.send_invite_email_to(contributor: contributor)
+      flash[:notice] = "Invitation sent again to #{contributor.email}."
+    else
+      flash[:notice] = "That invitation has already been accepted."
+    end
+
+    redirect_to edit_universe_path(universe, anchor: 'contributors'), status: 303
+  end
+
   def destroy
     contributor = Contributor.find(params[:id])
     relevant_universe = Universe.find(contributor.universe_id)
@@ -41,7 +60,7 @@ class ContributorsController < ApplicationController
 
       # Create a notification letting the user know!
       user.notifications.create(
-        message_html:     "<div>You have been removed as a contributor from the <span class='#{Universe.text_color}'>#{relevant_universe.name}</span> universe.</div>",
+        message_html:     "<div>You have been removed as a contributor from the <span class='#{Universe.text_color}'>#{ERB::Util.h(relevant_universe.name)}</span> universe.</div>",
         icon:             Universe.icon,
         icon_color:       Universe.color,
         happened_at:      DateTime.current,
@@ -51,7 +70,7 @@ class ContributorsController < ApplicationController
 
       # Create a notification letting the universe owner know
       relevant_universe.user.notifications.create(
-        message_html:     "<div><span class='#{User.text_color}'>#{user.display_name}</span> has stopped collaborating on your <span class='#{Universe.text_color}'>#{relevant_universe.name}</span> universe.</div>",
+        message_html:     "<div><span class='#{User.text_color}'>#{ERB::Util.h(user.display_name)}</span> has stopped collaborating on your <span class='#{Universe.text_color}'>#{ERB::Util.h(relevant_universe.name)}</span> universe.</div>",
         icon:             Universe.icon,
         icon_color:       Universe.color,
         happened_at:      DateTime.current,

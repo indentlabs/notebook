@@ -53,9 +53,26 @@ jobs:
         ruby-version: 3.2
 
     - name: Wait for the PR's environment to serve its latest commit
+      env:
+        GH_TOKEN: ${{ github.token }}
       run: |
         deadline=$((SECONDS + 30 * 60))
         while [ $SECONDS -lt $deadline ]; do
+          # Railway posts a "<project> - notebook" commit status. If it gave up
+          # on this commit (e.g. "Skipped - CI check suite failed"), the
+          # environment will never serve it, so stop now instead of waiting.
+          railway=$(curl -s --max-time 20 \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}/commits/$HEAD_SHA/status" |
+            jq -r --arg ours "$STATUS_CONTEXT" \
+              '[.statuses[]? | select(.context != $ours and (.context | test("railway|feature review"; "i")))][0]
+               | select(. != null and (.state == "failure" or .state == "error")) | "\(.context): \(.description)"')
+          if [ -n "$railway" ]; then
+            echo "::error::Railway didn't deploy $HEAD_SHA ($railway). Fix whatever it names (often another failing check on this commit), then push again."
+            exit 1
+          fi
+
           release=$(curl -s -o /dev/null -D - --max-time 20 "$SITE/help" | tr -d '\r' | awk -F': ' 'tolower($1)=="x-release"{print $2}')
           if [ "$release" = "$HEAD_SHA" ]; then
             echo "$SITE is serving $HEAD_SHA"

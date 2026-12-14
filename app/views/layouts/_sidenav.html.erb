@@ -17,7 +17,7 @@
         </a>
         <div class="collapsible-body blue lighten-1">
           <ul>
-            <% @current_user_content.fetch('Universe', []).sort_by(&:name).each do |universe| %>
+            <% current_user_content.fetch('Universe', []).sort_by(&:name).each do |universe| %>
               <li>
                 <%= link_to "?universe=#{universe.id}", class: 'waves-effect' do %>
                   <i class="material-icons <%= Universe.text_color %>">
@@ -63,14 +63,14 @@
                   </i>
                   <%= content_type.pluralize %>
                   <span class="badge">
-                    <%= @current_user_content.fetch(content_type, []).count %>
+                    <%= current_user_page_count(content_type) %>
                     <%#
                       pluralized_name = content_type.downcase.pluralize
                       if content_type_klass != Universe && @universe_scope
                         @universe_scope.send(pluralized_name).count
                       else
                         (
-                          @current_user_content.fetch(content_type, []) +
+                          current_user_content.fetch(content_type, []) +
                           current_user.send("contributable_#{pluralized_name}") +
                           (content_type_klass == Universe ? [] : content_type_klass.where(universe_id: current_user.universes.pluck(:id)))
                         ).uniq.count
@@ -104,7 +104,7 @@
                 </i>
                 Documents
                 <span class="badge">
-                  <%= @current_user_content.fetch('Document', []).count %>
+                  <%= current_user_page_count('Document') %>
                 </span>
               <% end %>
             </li>
@@ -113,7 +113,7 @@
                 <i class="material-icons left <%= Timeline.text_color %>"><%= Timeline.icon %></i>
                 Timelines
                 <span class="badge">
-                  <%= @current_user_content.fetch('Timeline', []).count %>
+                  <%= current_user_page_count('Timeline') %>
                 </span>
               <% end %>
             </li>

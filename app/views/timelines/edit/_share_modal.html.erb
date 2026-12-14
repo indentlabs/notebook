@@ -9,7 +9,12 @@
      x-transition:leave="transition ease-in duration-150"
      x-transition:leave-start="opacity-100"
      x-transition:leave-end="opacity-0"
-     class="fixed inset-0 z-50 overflow-y-auto"
+     x-ref="shareModal"
+     @keydown="modalKeydown($event, $el, 'share')"
+     class="fixed inset-0 z-60 overflow-y-auto"
+     role="dialog"
+     aria-modal="true"
+     aria-labelledby="timeline-share-modal-title"
      style="display: none;">
   <div class="flex items-end justify-center min-h-screen pt-4 px-4 pb-20 text-center sm:block sm:p-0">
     <!-- Backdrop -->
@@ -22,7 +27,7 @@
           <i class="material-icons text-green-600 dark:text-green-400">share</i>
         </div>
         <div class="mt-3 text-center sm:mt-0 sm:ml-4 sm:text-left flex-1">
-          <h3 class="text-lg leading-6 font-medium text-gray-900 dark:text-gray-100 mb-4">Share Timeline</h3>
+          <h3 id="timeline-share-modal-title" class="text-lg leading-6 font-medium text-gray-900 dark:text-gray-100 mb-4">Share Timeline</h3>
 
           <div class="space-y-4">
             <div>

@@ -3,6 +3,9 @@
 # TODO: we should probably spin off an Api::ContentController for #api_sort and anything else 
 #       api-wise we need
 class ContentController < ApplicationController
+  include UploadsGalleryImages
+  include FiltersByPageTags
+
   before_action :authenticate_user!, except: [:show, :changelog, :api_sort] \
     + Rails.application.config.content_types[:all_non_universe].map { |type| type.name.downcase.pluralize.to_sym }
 
@@ -10,7 +13,7 @@ class ContentController < ApplicationController
     :name_field_update, :text_field_update, :tags_field_update, :universe_field_update, :api_sort
   ]
 
-  before_action :cache_linkable_content_for_each_content_type, only: [:new, :show, :edit, :index]
+  before_action :cache_linkable_content_for_each_content_type, only: [:new, :edit]
 
   before_action :set_attributes_content_type, only: [:attributes, :export_template, :reset_template]
 
@@ -35,52 +38,34 @@ class ContentController < ApplicationController
     # TODO: uh, this probably doesn't belong here!
     @content_type_class.attribute_categories(current_user)
 
-    # Linkables cache is already scoped per-universe, includes contributor pages
-    @content = @linkables_raw.fetch(@content_type_class.name, [])
+    # Sorted, filtered and paginated in the database: only the 50 pages shown are loaded
+    pages = content_index_scope(@content_type_class)
 
     @show_scope_notice = @universe_scope.present? && @content_type_class != Universe
 
-    # For tags, we need all content IDs (not just paginated) to show all available tags
-    all_content_ids = @content.map(&:id)
-    
-    @page_tags = PageTag.where(
-      page_type: @content_type_class.name,
-      page_id:   all_content_ids
-    ).order(:tag)
-    @filtered_page_tags = []
-    if params.key?(:slug)
-      @filtered_page_tags = @page_tags.where(slug: params[:slug]).uniq(&:slug)
-      @content.select! { |content| @filtered_page_tags.pluck(:page_id).include?(content.id) }
-    end
-    @page_tags = @page_tags.uniq(&:tag)
+    # Filter before paginating, so the tag menu lists tags from every page, not just this one
+    pages = filter_by_page_tags(pages, page_type: @content_type_name)
+    pages = pages.where(favorite: true) if params.key?(:favorite_only)
+    @total_content_count = pages.count
 
-    if params.key?(:favorite_only)
-      @content.select!(&:favorite?)
-    end
+    # Favorites always first, then by the selected sort option
+    favorites_first = Arel.sql("CASE WHEN #{@content_type_class.table_name}.favorite THEN 0 ELSE 1 END")
+    pages = case params[:sort]
+            when 'alphabetical' then pages.order(favorites_first, Arel.sql("LOWER(#{@content_type_class.table_name}.name)"), :id)
+            when 'created_at'   then pages.order(favorites_first, created_at: :desc, id: :desc)
+            else                     pages.order(favorites_first, updated_at: :desc, id: :desc)
+            end
 
-    # Sort content with favorites always first, then by selected sort option
-    # Use negative timestamp to sort newest-first without reversing (which would undo favorite ordering)
-    sort_option = params[:sort] || 'updated_at'
-    sorted_content = case sort_option
-                     when 'alphabetical'
-                       @content.sort_by { |x| [x.favorite? ? 0 : 1, x.name.downcase] }
-                     when 'created_at'
-                       @content.sort_by { |x| [x.favorite? ? 0 : 1, -x.created_at.to_i] }
-                     else # 'updated_at' or default
-                       @content.sort_by { |x| [x.favorite? ? 0 : 1, -x.updated_at.to_i] }
-                     end
-    
-    # Implement pagination manually since @content is an array
-    @total_content_count = sorted_content.size
-    page = params[:page] || 1
     per_page = 50
-    @current_page = page.to_i
+    @current_page = [params[:page].to_i, 1].max
     @total_pages = (@total_content_count.to_f / per_page).ceil
-    
-    # Calculate pagination slice
-    start_index = ((@current_page - 1) * per_page)
-    end_index = start_index + per_page - 1
-    @content = sorted_content[start_index..end_index] || []
+
+    # The views expect the same generic ContentPage rows the sidebar lists use
+    fields = ContentPage.polymorphic_content_fields.map(&:to_s)
+    fields.push 'universe_id' unless @content_type_class == Universe
+    @content = pages.offset((@current_page - 1) * per_page).limit(per_page).map do |page|
+      ContentPage.new(page.attributes.slice(*fields).merge('page_type' => @content_type_name))
+    end
     @folders = current_user
       .folders
       .where(context: @content_type_name, parent_folder_id: nil)
@@ -353,8 +338,8 @@ class ContentController < ApplicationController
         upload_files params['image_uploads'], content_type.name, @content.id
       end
 
-      update_page_tags if @content.respond_to?(:page_tags)
-      
+      @content.update_tags(params.dig(:field, :value).to_s) if @content.respond_to?(:update_tags)
+
       if content_params.key?('document_entity_id')
         document_entity = DocumentEntity.find_by(id: content_params['document_entity_id'].to_i)
         if document_entity.document_owner == current_user
@@ -395,8 +380,6 @@ class ContentController < ApplicationController
         ContributorService.invite_contributor_to_universe(universe: @content, email: email.downcase)
       end
     end
-
-    # update_page_tags if @content.respond_to?(:page_tags)
 
     if @content.user == current_user
       # todo this needs some extra validation probably to ensure each attribute is one associated with this page
@@ -516,16 +499,7 @@ class ContentController < ApplicationController
     content = content_type.to_s.safe_constantize&.find_by(id: content_id)
     return if content.nil?
 
-    upload_errors = []
-
-    image_uploads_list.each do |image_data|
-      result = ImageUploadService.upload(user: current_user, content: content, file: image_data)
-      if result.success?
-        GalleryActivity.record!(content, user: current_user, action: :image_added, image: result.image)
-      else
-        upload_errors << result.error
-      end
-    end
+    upload_errors = upload_gallery_images(content, image_uploads_list)
 
     if upload_errors.any? { |error| error.include?('upload bandwidth') }
       upload_errors << "<a href='#{subscription_path}' class='btn white black-text center-align'>Get more</a>"
@@ -538,8 +512,14 @@ class ContentController < ApplicationController
     content_type = content_type_from_controller(self.class)
     @content = content_type.find_by(id: params[:id])
 
+    # Already deleted (e.g. a double-tapped delete button or a stale tab) or never existed
+    if @content.nil?
+      index_path = send("#{content_type.name.underscore.pluralize}_path")
+      return successful_response(index_path, "That page doesn't exist or has already been deleted.")
+    end
+
     unless current_user.can_delete?(@content)
-      return redirect_to :back, notice: "You don't have permission to do that!"
+      return redirect_back fallback_location: @content, notice: "You don't have permission to do that!"
     end
 
     cached_page_name = @content.try(:name)
@@ -796,7 +776,7 @@ class ContentController < ApplicationController
 
     # Create the actual page_tag models too
     @content = @entity
-    update_page_tags
+    @content.update_tags(field_params.fetch('value', ''))
 
     respond_to do |format|
       format.html { redirect_back(fallback_location: root_path, notice: "#{attribute_value.entity.name}'s #{@attribute_field.label.downcase} updated!") }
@@ -816,6 +796,25 @@ class ContentController < ApplicationController
   end
 
   private
+
+  # What a content index lists: the user's own live pages of this type, plus
+  # collaborators' pages in universes the user contributes to, scoped to the
+  # selected universe. Pages without a name can't be shown or linked, so skip them.
+  def content_index_scope(klass)
+    live    = klass.where(deleted_at: nil, archived_at: nil).where.not(name: nil)
+    scoped  = ->(relation) { @universe_scope && klass != Universe ? relation.where(universe_id: @universe_scope.id) : relation }
+
+    pages = scoped.call(live.where(user_id: current_user.id))
+
+    contributable_ids = current_user.contributable_universe_ids
+    if contributable_ids.any?
+      shared = klass == Universe ? live.where(id: contributable_ids) : live.where(universe_id: contributable_ids)
+      pages  = pages.or(scoped.call(shared.where.not(user_id: current_user.id)))
+    end
+
+    pages
+  end
+
 
   # Field updates say which page they're for in their params, so check it before writing anything.
   # Moving a page is only for its owner, and only into a universe they can use.
@@ -875,28 +874,6 @@ class ContentController < ApplicationController
     end.sort_by { |group| group[:date] }.reverse
   end
 
-  def update_page_tags
-    tag_list = field_params.fetch('value', '').split(PageTag::SUBMISSION_DELIMITER)
-    current_tags = @content.page_tags.pluck(:tag)
-
-    tags_to_add    = tag_list - current_tags
-    tags_to_remove = current_tags - tag_list
-
-    tags_to_add.each do |tag|
-      # TODO: create changelog event for AddedTag
-      @content.page_tags.find_or_create_by(
-        tag:  tag,
-        slug: PageTagService.slug_for(tag),
-        user: @content.user
-      )
-    end
-
-    tags_to_remove.each do |tag|
-      # TODO: create changelog event for RemovedTag or use destroy_all
-      @content.page_tags.find_by(tag: tag)&.destroy
-    end
-  end
-
   def render_json(content)
     render json: JSON.pretty_generate({
       name: content.try(:name),
@@ -945,15 +922,6 @@ class ContentController < ApplicationController
     )
   end
 
-  def page_tag_params
-    content_class = content_type_from_controller(self.class)
-      .name
-      .downcase
-      .to_sym
-
-    params.require(content_class).permit(:page_tags)
-  end
-
   def entity_params
     params.require(:entity).permit(:entity_id, :entity_type)
   end
@@ -967,7 +935,7 @@ class ContentController < ApplicationController
   end
 
   def content_creation_redirect_url
-    params[:redirect_override].presence || @content
+    local_return_path(params[:redirect_override]) || @content
   end
 
   def content_symbol
@@ -977,11 +945,9 @@ class ContentController < ApplicationController
   def successful_response(url, notice)
     respond_to do |format|
       format.html {
-        if params.key?(:override) && params[:override].key?(:redirect_path)
-          redirect_to params[:override][:redirect_path], notice: notice
-        else
-          redirect_to url, notice: notice
-        end
+        override = params[:override]
+        override_path = local_return_path(override[:redirect_path]) if override.respond_to?(:key?)
+        redirect_to override_path || url, notice: notice
       }
       format.json { render json: @content || {}, status: :ok }
     end

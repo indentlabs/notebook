@@ -1,4 +1,5 @@
 class DocumentsController < ApplicationController
+  include FiltersByPageTags
   layout :determine_layout
 
   before_action :authenticate_user!, except: [:show, :analysis]
@@ -98,24 +99,13 @@ class DocumentsController < ApplicationController
 
     @recent_documents = @recent_documents.limit(6)
 
-    @page_tags = PageTag.where(
-      page_type: Document.name,
-      page_id:   @documents.map(&:id)
-    ).order(:tag)
-
-    @filtered_page_tags = []
-    if params.key?(:tag)
-      @filtered_page_tags = @page_tags.where(slug: params[:tag])
-      @documents = @documents.to_a.select { |document| @filtered_page_tags.pluck(:page_id).include?(document.id) }
-      # @documents = @documents.where(page_tags: { slug: params[:tag] })
-    end
+    @documents = filter_by_page_tags(@documents, page_type: Document.name)
 
     # Filter by status (supports multiple statuses via statuses[] param)
     if params[:statuses].present?
       @documents = @documents.where(status: params[:statuses])
     end
 
-    @page_tags = @page_tags.uniq(&:tag)
     @suggested_page_tags = (@page_tags.pluck(:tag) + PageTagService.suggested_tags_for('Document')).uniq
   end
 
@@ -395,8 +385,8 @@ class DocumentsController < ApplicationController
     # Save the document first - this is critical and must succeed
     if document.update(d_params)
       # Update tags after successful save
-      update_page_tags(document) if document_tag_params
-      
+      document.update_tags(document_tag_params.fetch(:value, '')) if document_tag_params
+
       # Mentions are stored as [[Type-id]] tokens, so there's nothing to link unless the body has one.
       # enqueue_debounced never raises on Redis errors, so the save still succeeds if Redis is down.
       if document.saved_change_to_body? && document.body.to_s.include?('[[')
@@ -576,28 +566,6 @@ class DocumentsController < ApplicationController
       current_user,
       user_today.beginning_of_week..user_today
     )
-  end
-
-  def update_page_tags(document)
-    tag_list = document_tag_params.fetch('value', '').split(PageTag::SUBMISSION_DELIMITER)
-    current_tags = document.page_tags.pluck(:tag)
-
-    tags_to_add    = tag_list - current_tags
-    tags_to_remove = current_tags - tag_list
-
-    tags_to_add.each do |tag|
-      # TODO: create changelog event for AddedTag
-      document.page_tags.find_or_create_by(
-        tag:  tag,
-        slug: PageTagService.slug_for(tag),
-        user: document.user
-      )
-    end
-
-    tags_to_remove.each do |tag|
-      # TODO: create changelog event for RemovedTag or use destroy_all
-      document.page_tags.find_by(tag: tag)&.destroy
-    end
   end
 
   def document_params
