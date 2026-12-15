@@ -245,10 +245,14 @@ class ContentController < ApplicationController
     if user_signed_in? && current_user.can_create?(@content.class) \
       || PermissionService.user_has_active_promotion_for_this_content_type(user: current_user, content_type: @content.class.name)
 
-      # For users who are creating premium content in a collaborated universe without premium of their own
-      # we want to default that content into one of their collaborated unvierses.
-      if !current_user.on_premium_plan? && Rails.application.config.content_types[:premium].map(&:name).include?(@content.class.name)
-        @content.universe_id = current_user.contributable_universes.first.try(:id)
+      # Users creating Premium pages without Premium of their own can only do so in a
+      # Premium universe they contribute to, so put the page in one of those.
+      allowed_universe_ids = PermissionService.universe_ids_allowed_for_new_page(user: current_user, content_type: @content.class)
+      unless allowed_universe_ids.nil?
+        @content.universe_id = allowed_universe_ids.include?(@content.universe_id) ? @content.universe_id : allowed_universe_ids.first
+        if @content.universe_id.nil?
+          return redirect_to(subscription_path, notice: "#{@content.class.name.pluralize} require a Premium subscription to create.")
+        end
       end
 
       if params.key?(:document_entity)
@@ -320,6 +324,11 @@ class ContentController < ApplicationController
       return redirect_back(fallback_location: root_path, notice: "Creating this type of page requires an active Premium subscription.")
     end
 
+    allowed_universe_ids = PermissionService.universe_ids_allowed_for_new_page(user: current_user, content_type: content_type)
+    if allowed_universe_ids && !allowed_universe_ids.include?(@content.universe_id)
+      return redirect_back(fallback_location: root_path, notice: shared_universe_only_notice(content_type))
+    end
+
     # Default names to untitled until one has been set
     unless [AttributeCategory, AttributeField, Attribute].map(&:name).include?(@content.class.name)
       @content.name ||= "Untitled #{content_type.name.downcase}"
@@ -384,6 +393,12 @@ class ContentController < ApplicationController
       params[:contributors][:email].reject(&:blank?).each do |email|
         ContributorService.invite_contributor_to_universe(universe: @content, email: email.downcase)
       end
+    end
+
+    if @content.user == current_user && content_params.key?(:universe_id) \
+      && !PermissionService.user_can_move_page_to_universe?(user: current_user, content: @content, universe_id: content_params[:universe_id])
+      flash[:notice] = shared_universe_only_notice(content_type)
+      return redirect_back fallback_location: @content
     end
 
     if @content.user == current_user
@@ -793,6 +808,11 @@ class ContentController < ApplicationController
     @attribute_field = AttributeField.find_by(id: params[:field_id].to_i)
     new_universe_id = field_params.fetch('value', nil).to_i
     new_universe_id = nil if new_universe_id == 0
+
+    unless PermissionService.user_can_move_page_to_universe?(user: current_user, content: @entity, universe_id: new_universe_id)
+      return render json: { error: shared_universe_only_notice(@entity.class) }, status: :forbidden
+    end
+
     attribute_value = save_attribute_value!(new_universe_id)
 
     @entity.update!(universe_id: attribute_value.value)
@@ -981,6 +1001,10 @@ class ContentController < ApplicationController
   def set_navbar_color
     content_type = @content_type_class || content_type_from_controller(self.class)
     @navbar_color = content_type.try(:hex_color) || '#2196F3'
+  end
+
+  def shared_universe_only_notice(content_type)
+    "Without a Premium subscription, #{content_type.name.downcase.pluralize} can only be created in Premium universes you contribute to."
   end
 
   def set_entity
