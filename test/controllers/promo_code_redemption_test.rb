@@ -47,11 +47,24 @@ class PromoCodeRedemptionTest < ActionDispatch::IntegrationTest
     assert_equal expected_kb, @user.reload.upload_bandwidth_kb
   end
 
-  test "redeeming a code queues the upload space check for when it ends" do
-    redeem @code.code
+  test "redeeming a Premium code queues the upload space check for when it ends" do
+    premium_code = PageUnlockPromoCode.create!(
+      code: 'ALL-PREMIUM-CHECK',
+      page_types: Rails.application.config.content_types[:premium].map(&:name),
+      uses_remaining: 1,
+      days_active: 31
+    )
 
-    ends_at = @user.promotions.where(page_unlock_promo_code: @code).maximum(:expires_at)
+    redeem premium_code.code
+
+    ends_at = @user.promotions.where(page_unlock_promo_code: premium_code).maximum(:expires_at)
     assert_enqueued_with(job: PremiumDowngradeJob, args: [@user.id], at: ends_at + 1.minute)
+  end
+
+  test "a code for a few page types queues no upload space check" do
+    assert_no_enqueued_jobs(only: PremiumDowngradeJob) do
+      redeem @code.code
+    end
   end
 
   test "an unknown code is refused" do
