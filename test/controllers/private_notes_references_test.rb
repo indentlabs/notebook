@@ -42,15 +42,37 @@ class PrivateNotesReferencesTest < ActionDispatch::IntegrationTest
       reference_type: 'mentioned', cached_relation_title: 'Private Notes')
   end
 
-  test "mentions in private notes don't create references" do
+  test "mentions in private notes are listed only to the page's owner" do
     save_field(@private_field, "#{SECRET} #{mention}")
 
-    assert_equal 0, PageReference.where(attribute_field: @private_field).count
+    assert_equal 1, PageReference.where(attribute_field: @private_field).count
 
     sign_in @stranger
     get "/plan/characters/#{@page.id}/references"
     assert_response :success
     assert_not_includes response.body, SECRET
+    sign_out @stranger
+
+    get "/plan/characters/#{@page.id}/references"
+    assert_not_includes response.body, SECRET
+
+    sign_in @owner
+    get "/plan/characters/#{@page.id}/references"
+    assert_includes response.body, SECRET
+  end
+
+  test "the show page's associations tab hides private note mentions from other readers" do
+    save_field(@private_field, "#{SECRET} #{mention}")
+
+    sign_in @stranger
+    get "/plan/characters/#{@page.id}"
+    assert_response :success
+    assert_not_includes response.body, 'Referenced By'
+    sign_out @stranger
+
+    sign_in @owner
+    get "/plan/characters/#{@page.id}"
+    assert_includes response.body, 'Referenced By'
   end
 
   test "mentions in other text fields still show on the references view" do
@@ -89,24 +111,5 @@ class PrivateNotesReferencesTest < ActionDispatch::IntegrationTest
     get "/plan/characters/#{@page.id}/references"
     assert_response :success
     assert_includes response.body, SECRET
-  end
-
-  test "saving private notes clears references made before" do
-    legacy_private_reference
-
-    save_field(@private_field, "#{SECRET} #{mention} edited")
-
-    assert_equal 0, PageReference.where(attribute_field: @private_field).count
-  end
-
-  test "the cleanup migration removes private note references only" do
-    legacy_private_reference
-    save_field(@public_field, "#{PUBLIC} #{mention}")
-
-    require Rails.root.join('db/migrate/20261215090000_remove_private_notes_page_references')
-    ActiveRecord::Migration.suppress_messages { RemovePrivateNotesPageReferences.new.up }
-
-    assert_equal 0, PageReference.where(attribute_field: @private_field).count
-    assert_equal 1, PageReference.where(attribute_field: @public_field).count
   end
 end
