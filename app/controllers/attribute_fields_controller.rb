@@ -288,7 +288,7 @@ class AttributeFieldsController < ContentController
     [
       :universe_id,
       :attribute_category,
-      :name, :field_type,
+      :field_type, # name is derived from the label (AttributeField#ensure_name)
       :label, :description,
       :entity_type,
       :attribute_category_id,
