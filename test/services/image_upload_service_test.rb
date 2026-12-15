@@ -38,6 +38,18 @@ class ImageUploadServiceTest < ActiveSupport::TestCase
     assert_equal 0, @user.reload.upload_bandwidth_kb
   end
 
+  test "refuses the upload when another request spent the bandwidth first" do
+    stale_user = User.find(@user.id)
+    @user.update!(upload_bandwidth_kb: 0)
+
+    result = ImageUploadService.upload(user: stale_user, content: @character, file: png_upload)
+
+    assert_not result.success?
+    assert_match(/gallery_test\.png couldn't be uploaded because you don't have enough upload bandwidth left\. Upgrade/, result.error)
+    assert_equal 0, @user.reload.upload_bandwidth_kb
+    assert_equal 0, stale_user.upload_bandwidth_kb
+  end
+
   test "refunds the quota when the file is rejected" do
     result = ImageUploadService.upload(user: @user, content: @character, file: text_upload)
 
