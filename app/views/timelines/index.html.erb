@@ -315,7 +315,7 @@
             <% @content.each do |timeline| %>
               <div
                 class="group relative"
-                x-show="searchQuery === '' || <%= js_string(timeline.name.downcase) %>.includes(searchQuery.toLowerCase())"
+                data-search="<%= timeline.name.downcase %>" x-show="searchQuery === '' || $el.dataset.search.includes(searchQuery.toLowerCase())"
                 x-data="{
                   isFavorite: <%= timeline.favorite? %>,
                   isLoading: false
@@ -377,7 +377,7 @@
             <% @content.each_with_index do |timeline, index| %>
               <div
                 class="<%= 'border-t border-gray-200 dark:border-gray-700' if index > 0 %> hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors relative"
-                x-show="searchQuery === '' || <%= js_string(timeline.name.downcase) %>.includes(searchQuery.toLowerCase())"
+                data-search="<%= timeline.name.downcase %>" x-show="searchQuery === '' || $el.dataset.search.includes(searchQuery.toLowerCase())"
                 x-data="{
                   isFavorite: <%= timeline.favorite? %>,
                   isLoading: false

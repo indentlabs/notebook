@@ -18,16 +18,17 @@
   <!-- Event Card -->
   <div class="ml-20 bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 hover:shadow-md transition-all duration-200 timeline-event-card group cursor-pointer event-drop-zone"
        data-event-id="<%= event.id %>"
-       @click="$event.alpineProcessed = true; selectEvent(<%= event.id %>, {
-         id: <%= event.id %>,
-         title: '<%= j(event.title) %>',
-         time_label: '<%= j(event.time_label) %>',
-         end_time_label: '<%= j(event.end_time_label) %>',
-         description: '<%= j(event.description) %>',
-         event_type: '<%= event.event_type || 'general' %>',
-         status: <%= js_string(event.status || 'completed') %>,
-         tags: [<%= event.page_tags.map { |tag| "'#{j(tag.tag)}'" }.join(', ') %>]
-       })"
+       data-event="<%= {
+         id: event.id,
+         title: event.title.to_s,
+         time_label: event.time_label.to_s,
+         end_time_label: event.end_time_label.to_s,
+         description: event.description.to_s,
+         event_type: event.event_type || 'general',
+         status: event.status || 'completed',
+         tags: event.page_tags.map(&:tag)
+       }.to_json %>"
+       @click="$event.alpineProcessed = true; selectEvent(<%= event.id %>, JSON.parse($el.closest('[data-event]').dataset.event))"
        :class="{ 'ring-2 ring-green-500 ring-opacity-50': selectedEventId === <%= event.id %> }">
     <!-- Card Header -->
     <div class="px-6 py-4 border-b border-gray-100 dark:border-gray-700">
@@ -48,7 +49,7 @@
 
           <% if event.time_label.present? || true %>
             <div class="mt-2 timeline-duration-container">
-              <div class="timeline-duration-fields" x-data="{ startTime: '<%= j(event.time_label) %>' }">
+              <div class="timeline-duration-fields" data-start-time="<%= event.time_label %>" x-data="{ startTime: $el.dataset.startTime }">
                 <!-- Start Time Field -->
                 <div class="timeline-duration-start">
                   <div class="timeline-duration-field-wrapper">
@@ -178,16 +179,7 @@
       <%= render 'shared/timeline_event_linked_content', timeline_event: event %>
 
       <!-- Event Details Button (mobile only) -->
-      <button @click.stop="selectEvent(<%= event.id %>, {
-                id: <%= event.id %>,
-                title: '<%= j(event.title) %>',
-                time_label: '<%= j(event.time_label) %>',
-                end_time_label: '<%= j(event.end_time_label) %>',
-                description: '<%= j(event.description) %>',
-                event_type: '<%= event.event_type || 'general' %>',
-                status: <%= js_string(event.status || 'completed') %>,
-                tags: [<%= event.page_tags.map { |tag| "'#{j(tag.tag)}'" }.join(', ') %>]
-              }); toggleRightPanel('inspector')"
+      <button @click.stop="selectEvent(<%= event.id %>, JSON.parse($el.closest('[data-event]').dataset.event)); toggleRightPanel('inspector')"
               class="lg:hidden w-full mt-4 px-4 py-2 text-sm font-medium text-gray-600 dark:text-gray-300 bg-gray-50 dark:bg-gray-700 hover:bg-gray-100 dark:hover:bg-gray-600 border border-gray-200 dark:border-gray-600 rounded-lg transition-colors flex items-center justify-center">
         <i class="material-icons text-sm mr-2">info</i>
         Event Details

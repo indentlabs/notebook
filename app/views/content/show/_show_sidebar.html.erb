@@ -74,7 +74,8 @@
       <div class="space-y-1">
         <% categories_with_content.each do |category| %>
           <button type="button" 
-                  onclick="document.getElementById(<%= js_string(category[:label]) %>).scrollIntoView({behavior: 'smooth'})"
+                  data-anchor="<%= category[:label] %>"
+                  onclick="document.getElementById(this.dataset.anchor).scrollIntoView({behavior: 'smooth'})"
                   class="flex items-center w-full text-left px-3 py-2 text-sm rounded-md hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-500">
             <i class="material-icons text-sm <%= content.class_text_color %> mr-2"><%= category[:icon] %></i>
             <span class="text-gray-700"><%= category[:label] %></span>

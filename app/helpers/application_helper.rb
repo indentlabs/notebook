@@ -1,14 +1,5 @@
 # Helps generate HTML constructs for object owned by the user
 module ApplicationHelper
-  # Writes a value as a JavaScript string literal for Alpine.js attributes
-  # (x-show, x-data, :class, @click) and inline on* handlers. Always use this
-  # instead of '<%= value %>' for anything a user can type: the browser decodes
-  # HTML escaping before the expression runs, so only the JSON quoting keeps
-  # the value a plain string. The result stays HTML-escaped by ERB.
-  def js_string(value)
-    value.to_s.to_json
-  end
-
   # Shares outlive a page's privacy setting, so check before previewing one
   def share_preview_visible?(page)
     page&.readable_by?(current_user || User.new)

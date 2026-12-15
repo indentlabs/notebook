@@ -7,7 +7,7 @@
                   description: page_description.truncate(160) }.merge(content_social_meta(@content)))
 %>
 <div
-  x-data="{ showEditMode: <%= params.fetch('editing', false) %> }"
+  x-data="{ showEditMode: <%= params[:editing].to_s == 'true' %> }"
 >
   <nav class="bg-white h-16 border-b border-gray-200 flex sticky top-14 z-40" aria-label="Breadcrumb">
     <ol role="list" class="flex-1 mx-auto px-4 flex space-x-4 sm:px-6 lg:px-8">

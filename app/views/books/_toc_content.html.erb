@@ -66,7 +66,7 @@
                 <% if documents_not_in_book.any? %>
                   <% documents_not_in_book.each do |document| %>
                     <div
-                      x-show="searchQuery === '' || <%= js_string(document.title.to_s.downcase) %>.includes(searchQuery.toLowerCase())"
+                      data-search="<%= document.title.to_s.downcase %>" x-show="searchQuery === '' || $el.dataset.search.includes(searchQuery.toLowerCase())"
                       class="flex items-center justify-between px-4 py-3 hover:bg-gray-50 dark:hover:bg-gray-700 border-b border-gray-100 dark:border-gray-700 last:border-b-0"
                     >
                       <div class="flex items-center space-x-3 min-w-0">

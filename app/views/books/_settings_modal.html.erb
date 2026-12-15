@@ -4,9 +4,9 @@
      role="dialog"
      aria-modal="true"
      x-cloak
-     x-data="{
+     data-selected-privacy="<%= @book.privacy || 'private' %>" x-data="{
        settingsTab: 'privacy',
-       selectedPrivacy: <%= js_string(@book.privacy || 'private') %>,
+       selectedPrivacy: $el.dataset.selectedPrivacy,
        isDark: document.documentElement.classList.contains('dark'),
        isLoading: false,
        showToast: false,

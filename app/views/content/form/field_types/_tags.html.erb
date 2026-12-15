@@ -65,7 +65,8 @@
       >
         <% @suggested_page_tags.each do |tag| %>
           <a
-            @click="addTag(<%= js_string(tag) %>)"
+            data-tag="<%= tag %>"
+            @click="addTag($el.dataset.tag)"
             class="inline-block text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-700 hover:<%= @content.class.color %> hover:text-white dark:hover:text-white rounded-full px-3 py-1 text-sm cursor-pointer border border-gray-200 dark:border-gray-600 mb-2 mr-1"
           >
             <%= tag %>

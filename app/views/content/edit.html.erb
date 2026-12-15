@@ -415,7 +415,7 @@ function editPageController() {
       // Find and update the content area
       const contentArea = section.querySelector('[data-universe-content]');
       if (contentArea) {
-        const firstCategoryLabel = '<%= @serialized_content.data[:categories].first[:label] rescue "Overview" %>';
+        const firstCategoryId = <%= @serialized_content.data[:categories].first&.dig(:id).to_json %>;
         contentArea.innerHTML = `
           <div class="bg-gradient-to-br from-gray-50 to-gray-100 border border-gray-200 rounded-lg p-4">
             <div class="flex items-start">
@@ -448,7 +448,7 @@ function editPageController() {
                 </div>
               </div>
               <div class="ml-3 flex-shrink-0">
-                <button onclick="this.closest('[x-data]').__x.$data.switchView('details'); this.closest('[x-data]').__x.$data.currentCategory = null; this.closest('[x-data]').__x.$data.expandAllCategories = false; this.closest('[x-data]').__x.$data.currentCategory = '${firstCategoryLabel}';" 
+                <button onclick="this.closest('[x-data]').__x.$data.switchView('details'); this.closest('[x-data]').__x.$data.currentCategory = null; this.closest('[x-data]').__x.$data.expandAllCategories = false; this.closest('[x-data]').__x.$data.currentCategory = ${firstCategoryId};" 
                         class="inline-flex items-center px-3 py-1.5 bg-blue-600 text-white border border-blue-600 rounded text-xs font-medium hover:bg-blue-700 transition-colors">
                   <i class="material-icons text-xs mr-1">add</i>
                   Assign Universe
@@ -581,9 +581,9 @@ function editPageController() {
       if (contentArea) contentArea.scrollTop = 0;
     },
     
-    showCategory(categoryName) {
+    showCategory(categoryId) {
       this.currentView = 'details';
-      this.currentCategory = categoryName;
+      this.currentCategory = categoryId;
       this.expandAllCategories = false;
       window.location.hash = 'details';
     },
@@ -599,8 +599,8 @@ function editPageController() {
       return this.currentView === view;
     },
     
-    isCategoryActive(categoryName) {
-      return this.currentView === 'details' && this.currentCategory === categoryName && !this.expandAllCategories;
+    isCategoryActive(categoryId) {
+      return this.currentView === 'details' && this.currentCategory === categoryId && !this.expandAllCategories;
     },
     
     isExpandAllActive() {
