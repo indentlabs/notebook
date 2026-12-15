@@ -162,7 +162,7 @@
       <!-- Grid View -->
       <div x-show="viewMode === 'grid'" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
         <% @books.each do |book| %>
-          <div x-show="(searchQuery === '' || '<%= book.name.downcase.gsub("'", "\\'") %>'.includes(searchQuery.toLowerCase())) && matchesFilters('<%= book.status %>', <%= book.favorite? %>)">
+          <div x-show="(searchQuery === '' || <%= js_string(book.name.downcase) %>.includes(searchQuery.toLowerCase())) && matchesFilters('<%= book.status %>', <%= book.favorite? %>)">
             <%= render 'book_card', book: book %>
           </div>
         <% end %>
@@ -173,7 +173,7 @@
         <% @books.each_with_index do |book, index| %>
           <div
             class="<%= 'border-t border-gray-200 dark:border-gray-700' if index > 0 %> hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
-            x-show="(searchQuery === '' || '<%= book.name.downcase.gsub("'", "\\'") %>'.includes(searchQuery.toLowerCase())) && matchesFilters('<%= book.status %>', <%= book.favorite? %>)"
+            x-show="(searchQuery === '' || <%= js_string(book.name.downcase) %>.includes(searchQuery.toLowerCase())) && matchesFilters('<%= book.status %>', <%= book.favorite? %>)"
             x-data="{ isFavorite: <%= book.favorite? %>, isLoading: false }"
           >
             <div class="flex items-center p-4 space-x-4">

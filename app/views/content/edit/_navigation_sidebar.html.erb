@@ -34,22 +34,22 @@
           <% next if category[:label] == 'Contributors' && raw_content.class.name == 'Universe' %>
           <% has_content = category[:fields].any? { |field| field[:value].present? } %>
           
-          <button @click="switchView('details'); showCategory('<%= category[:label] %>')" 
-                  :class="currentView === 'details' && isCategoryActive('<%= category[:label] %>') ? '<%= content.class_color %> text-white' : 'text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700'"
+          <button @click="switchView('details'); showCategory(<%= js_string(category[:label]) %>)" 
+                  :class="currentView === 'details' && isCategoryActive(<%= js_string(category[:label]) %>) ? '<%= content.class_color %> text-white' : 'text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700'"
                   class="group flex items-center justify-between px-3 py-2 text-sm font-medium rounded-md w-full text-left transition-colors">
             <div class="flex items-center">
               <i class="material-icons text-lg mr-3" 
-                 :class="currentView === 'details' && isCategoryActive('<%= category[:label] %>') ? 'text-white' : '<%= content.class_text_color %>'"><%= category[:icon] %></i>
+                 :class="currentView === 'details' && isCategoryActive(<%= js_string(category[:label]) %>) ? 'text-white' : '<%= content.class_text_color %>'"><%= category[:icon] %></i>
               <span><%= category[:label] %></span>
             </div>
             <% if category[:percent_complete].present? && category[:percent_complete] > 0 %>
               <span class="text-xs" 
-                    :class="currentView === 'details' && isCategoryActive('<%= category[:label] %>') ? 'text-white opacity-80' : 'text-gray-500'">
+                    :class="currentView === 'details' && isCategoryActive(<%= js_string(category[:label]) %>) ? 'text-white opacity-80' : 'text-gray-500'">
                 <%= category[:percent_complete] %>%
               </span>
             <% elsif !has_content %>
               <span class="text-xs"
-                    :class="currentView === 'details' && isCategoryActive('<%= category[:label] %>') ? 'text-white opacity-60' : 'text-gray-400'">
+                    :class="currentView === 'details' && isCategoryActive(<%= js_string(category[:label]) %>) ? 'text-white opacity-60' : 'text-gray-400'">
                 Empty
               </span>
             <% end %>

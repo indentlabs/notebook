@@ -128,7 +128,7 @@
       <div class="space-y-4">
         <% if field.field_type == 'text_area' %>
           <%= form_for(field, method: :put, html: {class: 'space-y-4', 'data-type': 'json'}, remote: true) do |f| %>
-            <div x-data="{ selectedSize: '<%= field.field_options&.dig('input_size') || 'medium' %>' }">
+            <div x-data="{ selectedSize: <%= js_string(field.field_options&.dig('input_size') || 'medium') %> }">
               <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Input Size</label>
               <select x-model="selectedSize" 
                       name="attribute_field[field_options][input_size]"
@@ -186,7 +186,7 @@
                 <% end %>
               <% end %>
 
-              <div x-data="{ displayStyle: '<%= field.field_options&.dig('display_style') || 'tags' %>' }">
+              <div x-data="{ displayStyle: <%= js_string(field.field_options&.dig('display_style') || 'tags') %> }">
                 <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">Display Style</label>
 
                 <!-- Display Style Options -->

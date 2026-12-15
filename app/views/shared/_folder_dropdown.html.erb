@@ -47,7 +47,7 @@
   hierarchical_folders = build_folder_hierarchy(all_folders)
 %>
 
-<div class="relative" x-data="{ <%= dropdown_var %>: false, selectedId: '<%= selected_id || 'none' %>', selectedName: '<%= selected_name %>' }">
+<div class="relative" x-data="{ <%= dropdown_var %>: false, selectedId: '<%= selected_id || 'none' %>', selectedName: <%= js_string(selected_name) %> }">
   <!-- Hidden input to store the actual value -->
   <%= form.hidden_field field_name, "x-bind:value": "selectedId === 'none' ? '' : selectedId" %>
 
@@ -78,7 +78,7 @@
   >
     <!-- None/No folder option -->
     <div
-      @click="selectedId = 'none'; selectedName = '<%= none_label %>'; <%= dropdown_var %> = false"
+      @click="selectedId = 'none'; selectedName = <%= js_string(none_label) %>; <%= dropdown_var %> = false"
       class="cursor-pointer select-none relative py-2 pl-3 pr-9 text-gray-900 dark:text-white hover:bg-gray-100 dark:hover:bg-gray-600"
       :class="{ '<%= selected_bg %>': selectedId === 'none' }"
     >

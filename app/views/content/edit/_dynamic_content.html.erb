@@ -24,7 +24,7 @@
              1. expandAllCategories is true (show all), OR
              2. currentCategory matches this category, OR
              3. No currentCategory and this is the first category -->
-        <div x-show="expandAllCategories || currentCategory === '<%= category[:label] %>' || (!expandAllCategories && !currentCategory && <%= is_first_category %>)"
+        <div x-show="expandAllCategories || currentCategory === <%= js_string(category[:label]) %> || (!expandAllCategories && !currentCategory && <%= is_first_category %>)"
              class="category-section"
              id="category-<%= category[:label].parameterize %>">
 
@@ -104,7 +104,7 @@
     </div>
     
     <div x-data="{
-      selectedPrivacy: '<%= raw_content.privacy || 'private' %>',
+      selectedPrivacy: <%= js_string(raw_content.privacy || 'private') %>,
       publicType: 'standard',
       password: '',
       isLoading: false,
@@ -464,7 +464,7 @@
                   </div>
                 </div>
                 <div class="ml-3 flex-shrink-0">
-                  <button @click="switchView('details'); currentCategory = null; expandAllCategories = false; currentCategory = '<%= content.data[:categories].first[:label] rescue '' %>'" 
+                  <button @click="switchView('details'); currentCategory = null; expandAllCategories = false; currentCategory = <%= js_string(content.data[:categories].first&.dig(:label)) %>" 
                           class="inline-flex items-center px-3 py-1.5 bg-blue-600 text-white border border-blue-600 rounded text-xs font-medium hover:bg-blue-700 transition-colors">
                     <i class="material-icons text-xs mr-1">add</i>
                     Assign Universe

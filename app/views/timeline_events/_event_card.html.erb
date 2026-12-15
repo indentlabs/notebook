@@ -25,7 +25,7 @@
          end_time_label: '<%= j(event.end_time_label) %>',
          description: '<%= j(event.description) %>',
          event_type: '<%= event.event_type || 'general' %>',
-         status: '<%= event.status || 'completed' %>',
+         status: <%= js_string(event.status || 'completed') %>,
          tags: [<%= event.page_tags.map { |tag| "'#{j(tag.tag)}'" }.join(', ') %>]
        })"
        :class="{ 'ring-2 ring-green-500 ring-opacity-50': selectedEventId === <%= event.id %> }">
@@ -185,7 +185,7 @@
                 end_time_label: '<%= j(event.end_time_label) %>',
                 description: '<%= j(event.description) %>',
                 event_type: '<%= event.event_type || 'general' %>',
-                status: '<%= event.status || 'completed' %>',
+                status: <%= js_string(event.status || 'completed') %>,
                 tags: [<%= event.page_tags.map { |tag| "'#{j(tag.tag)}'" }.join(', ') %>]
               }); toggleRightPanel('inspector')"
               class="lg:hidden w-full mt-4 px-4 py-2 text-sm font-medium text-gray-600 dark:text-gray-300 bg-gray-50 dark:bg-gray-700 hover:bg-gray-100 dark:hover:bg-gray-600 border border-gray-200 dark:border-gray-600 rounded-lg transition-colors flex items-center justify-center">

@@ -8,7 +8,7 @@
        x-transition:leave-end="translate-x-full"
        x-data="{
          settingsTab: 'privacy',
-         selectedPrivacy: '<%= @book.privacy || 'private' %>',
+         selectedPrivacy: <%= js_string(@book.privacy || 'private') %>,
          inheritedPublic: <%= @book.universe.present? && @book.universe.privacy == 'public' %>,
          isDark: document.documentElement.classList.contains('dark'),
          isLoading: false,

@@ -22,12 +22,12 @@
           <% has_content = category[:fields].any? { |field| field[:value].present? } %>
           <% next unless has_content %>
 
-          <button @click="showCategory('<%= category[:label] %>')"
-                  :class="isCategoryActive('<%= category[:label] %>') ? '<%= content.class_color %> text-white' : 'text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700'"
+          <button @click="showCategory(<%= js_string(category[:label]) %>)"
+                  :class="isCategoryActive(<%= js_string(category[:label]) %>) ? '<%= content.class_color %> text-white' : 'text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700'"
                   class="group flex items-center justify-between px-3 py-2 text-sm rounded-md w-full text-left transition-colors">
             <div class="flex items-center">
               <i class="material-icons text-lg mr-3"
-                 :class="isCategoryActive('<%= category[:label] %>') ? 'text-white' : '<%= content.class_text_color %>'"><%= category[:icon] %></i>
+                 :class="isCategoryActive(<%= js_string(category[:label]) %>) ? 'text-white' : '<%= content.class_text_color %>'"><%= category[:icon] %></i>
               <span><%= category[:label] %></span>
             </div>
           </button>
