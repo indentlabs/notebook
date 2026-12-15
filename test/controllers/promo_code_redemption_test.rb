@@ -24,6 +24,25 @@ class PromoCodeRedemptionTest < ActionDispatch::IntegrationTest
     assert_equal 'Promo code successfully activated!', flash[:notice]
     assert_equal 0, @code.reload.uses_remaining
     assert_equal %w[Creature Flora], @user.promotions.where(page_unlock_promo_code: @code).pluck(:content_type).sort
+  end
+
+  test "a code for a few page types leaves upload space alone" do
+    assert_no_changes -> { @user.reload.upload_bandwidth_kb } do
+      redeem @code.code
+    end
+  end
+
+  test "a code covering all of Premium also gives Premium upload space" do
+    premium_code = PageUnlockPromoCode.create!(
+      code: 'ALL-PREMIUM',
+      page_types: Rails.application.config.content_types[:premium].map(&:name),
+      uses_remaining: 1,
+      days_active: 31
+    )
+
+    redeem premium_code.code
+
+    assert_equal 'Promo code successfully activated!', flash[:notice]
     expected_kb = 10_000_000 - @user.image_uploads.sum(:src_file_size) / 1000 + @user.referrals.count * 100_000
     assert_equal expected_kb, @user.reload.upload_bandwidth_kb
   end

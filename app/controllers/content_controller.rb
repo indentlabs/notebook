@@ -247,7 +247,9 @@ class ContentController < ApplicationController
 
       # For users who are creating premium content in a collaborated universe without premium of their own
       # we want to default that content into one of their collaborated unvierses.
-      if !current_user.on_premium_plan? && Rails.application.config.content_types[:premium].map(&:name).include?(@content.class.name)
+      if !current_user.on_premium_plan? \
+        && Rails.application.config.content_types[:premium].map(&:name).include?(@content.class.name) \
+        && !PermissionService.user_has_active_promotion_for_this_content_type(user: current_user, content_type: @content.class.name)
         @content.universe_id = current_user.contributable_universes.first.try(:id)
       end
 

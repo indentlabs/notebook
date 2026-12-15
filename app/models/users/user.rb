@@ -44,8 +44,18 @@ class User < ApplicationRecord
   has_many :subscriptions, dependent: :destroy
   has_many :billing_plans, through: :subscriptions
   def on_premium_plan?
-    # Use Ruby filtering on eager-loaded promotions to avoid N+1 queries
-    BillingPlan::PREMIUM_IDS.include?(self.selected_billing_plan_id) || promotions.any?(&:active?)
+    BillingPlan::PREMIUM_IDS.include?(self.selected_billing_plan_id) || premium_via_promotions?
+  end
+
+  # Promo codes unlock the page types they list. Only codes that cover every
+  # Premium page type (such as prepaid Premium) count as Premium itself; a code
+  # for a few page types unlocks just those. Uses Ruby filtering on eager-loaded
+  # promotions to avoid N+1 queries.
+  def premium_via_promotions?
+    active_types = promotions.select(&:active?).map(&:content_type)
+    return false if active_types.empty?
+
+    (Rails.application.config.content_types[:premium].map(&:name) - active_types).empty?
   end
   has_many :promotions, dependent: :destroy
   has_many :paypal_invoices
@@ -305,6 +315,18 @@ class User < ApplicationRecord
 
   def active_promo_codes
     @cached_active_promo_codes ||= PageUnlockPromoCode.where(id: active_promotions.pluck(:page_unlock_promo_code_id))
+  end
+
+  def active_promotion_content_types
+    @cached_active_promotion_content_types ||= active_promotions.distinct.pluck(:content_type)
+  end
+
+  # A promo code for one page type lets its holder create that page type, even
+  # though the page type's authorizer only knows about plans.
+  def can_create?(resource, options = {})
+    return true if super
+
+    resource.is_a?(Class) && active_promotion_content_types.include?(resource.name)
   end
 
   def initialize_stripe_customer
