@@ -3719,6 +3719,16 @@ ActiveRecord::Schema.define(version: 2026_12_10_190000) do
     t.index ["user_id"], name: "index_universes_on_user_id"
   end
 
+  create_table "user_authentications", force: :cascade do |t|
+    t.integer "user_id", null: false
+    t.string "provider", null: false
+    t.string "uid", null: false
+    t.datetime "created_at", precision: 6, null: false
+    t.datetime "updated_at", precision: 6, null: false
+    t.index ["provider", "uid"], name: "index_user_authentications_on_provider_and_uid", unique: true
+    t.index ["user_id"], name: "index_user_authentications_on_user_id"
+  end
+
   create_table "user_blockings", force: :cascade do |t|
     t.integer "user_id", null: false
     t.integer "blocked_user_id", null: false
@@ -3800,6 +3810,7 @@ ActiveRecord::Schema.define(version: 2026_12_10_190000) do
     t.integer "followers_count", default: 0, null: false
     t.integer "following_count", default: 0, null: false
     t.string "time_zone", default: "UTC", null: false
+    t.boolean "password_automatically_set", default: false
     t.datetime "time_zone_chosen_at"
     t.string "confirmation_token"
     t.datetime "confirmed_at"
@@ -4315,6 +4326,7 @@ ActiveRecord::Schema.define(version: 2026_12_10_190000) do
   add_foreign_key "towns", "users"
   add_foreign_key "traditions", "universes"
   add_foreign_key "traditions", "users"
+  add_foreign_key "user_authentications", "users"
   add_foreign_key "user_blockings", "users"
   add_foreign_key "user_content_type_activators", "users"
   add_foreign_key "user_followings", "users"

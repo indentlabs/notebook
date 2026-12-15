@@ -99,7 +99,12 @@ Rails.application.routes.draw do
   post 'customization/toggle_content_type'
 
   # User-centric stuff
-  devise_for :users, :controllers => { registrations: 'registrations', sessions: 'sessions' }
+  devise_for :users, :controllers => {
+    registrations: 'registrations',
+    sessions: 'sessions',
+    omniauth_callbacks: 'omniauth_callbacks'
+  }
+  resources :user_authentications, only: [:destroy]
   # Set the account's time zone from the device it's used on. Must come before resources :users,
   # whose PATCH /users/:id would otherwise take this path as the id of a user.
   patch 'users/update_timezone', to: 'users#update_timezone'
