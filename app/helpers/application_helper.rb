@@ -2,7 +2,7 @@
 module ApplicationHelper
   # Shares outlive a page's privacy setting, so check before previewing one
   def share_preview_visible?(page)
-    page&.readable_by?(current_user || User.new)
+    page&.readable_by?(current_user)
   end
 
   def content_class_from_name(class_name)

@@ -84,6 +84,40 @@ class PermissionService < Service
     end
   end
 
+  # Universes this user contributes to (but doesn't own) whose owner has Premium.
+  # Contributors without Premium of their own can make Premium pages there.
+  def self.shared_premium_universe_ids(user:)
+    user.contributable_universes.includes(:user).select do |universe|
+      universe.user_id != user.id && universe.user.present? && universe.user.on_premium_plan?
+    end.map(&:id)
+  end
+
+  # The universes a new page of this type may be created in: nil when it can go
+  # anywhere, or a list of universe ids when the user can only create it thanks
+  # to someone else's Premium universe they contribute to.
+  def self.universe_ids_allowed_for_new_page(user:, content_type:)
+    content_type_name = content_type.is_a?(Class) ? content_type.name : content_type.to_s
+    return nil unless Rails.application.config.content_types[:premium].map(&:name).include?(content_type_name)
+    return nil if user.on_premium_plan?
+    return nil if user_has_active_promotion_for_this_content_type(user: user, content_type: content_type_name)
+
+    shared_premium_universe_ids(user: user)
+  end
+
+  # Moving a page into another universe. Contributors who can only make this
+  # page type thanks to a shared Premium universe can't move such a page out of
+  # a universe they don't own, except into another shared Premium universe.
+  def self.user_can_move_page_to_universe?(user:, content:, universe_id:)
+    universe_id = universe_id.presence && universe_id.to_i
+    return true if universe_id == content.universe_id
+
+    allowed = universe_ids_allowed_for_new_page(user: user, content_type: content.class)
+    return true if allowed.nil?
+    return true if content.universe_id.nil? || content.universe.nil? || content.universe.user_id == user.id
+
+    allowed.include?(universe_id)
+  end
+
   def self.user_has_active_promotion_for_this_content_type(user:, content_type:)
     user.active_promotions.pluck(:content_type).include?(content_type)
   end

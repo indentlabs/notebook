@@ -111,7 +111,7 @@ class DocumentsController < ApplicationController
 
   def show
     # Password protected documents get a lock screen rather than looking like they don't exist
-    unless @document.present? && (@document.password_protected? || (current_user || User.new).can_read?(@document))
+    unless @document.present? && (@document.password_protected? || @document.readable_by?(current_user))
       return redirect_to(root_path, notice: "That document either doesn't exist or you don't have permission to view it.", status: :not_found)
     end
 
@@ -129,7 +129,7 @@ class DocumentsController < ApplicationController
   end
 
   def analysis
-    unless @document.present? && (current_user || User.new).can_read?(@document)
+    unless @document.present? && @document.readable_by?(current_user)
       redirect_to(root_path, notice: "That document either doesn't exist or you don't have permission to view it.", status: :not_found)
     end
 
@@ -400,7 +400,7 @@ class DocumentsController < ApplicationController
   end
 
   def plaintext
-    unless @document.present? && (current_user || User.new).can_read?(@document)
+    unless @document.present? && @document.readable_by?(current_user)
       return redirect_to(root_path, notice: "That document either doesn't exist or you don't have permission to view it.", status: :not_found)
     end
 
@@ -408,7 +408,7 @@ class DocumentsController < ApplicationController
   end
 
   def printable
-    unless @document.present? && (current_user || User.new).can_read?(@document)
+    unless @document.present? && @document.readable_by?(current_user)
       return redirect_to(root_path, notice: "That document either doesn't exist or you don't have permission to view it.", status: :not_found)
     end
 

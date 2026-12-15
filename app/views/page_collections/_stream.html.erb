@@ -1,6 +1,6 @@
 <% pages.each do |page| %>
   <% content = page.content %>
-  <% next unless (current_user || User.new).can_read?(content) %>
+  <% next unless content.readable_by?(current_user) %>
   <div class="hoverable card horizontal">
     <div class="card-image">
       <%= link_to content do %>
