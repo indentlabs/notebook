@@ -2,11 +2,12 @@ require 'test_helper'
 
 class UserTest < ActiveSupport::TestCase
   def setup
-    @free_user = User.new
-    @free_user.selected_billing_plan_id = BillingPlan::FREE_IDS.first
+    # Saved accounts: an unsaved User stands for a signed-out visitor, who owns nothing.
+    @free_user = User.create!(email: 'free-user@example.com', password: 'password', password_confirmation: 'password')
+    @free_user.update_columns(selected_billing_plan_id: BillingPlan::FREE_IDS.first)
 
-    @premium_user = User.new
-    @premium_user.selected_billing_plan_id = BillingPlan::PREMIUM_IDS.first
+    @premium_user = User.create!(email: 'premium-user@example.com', password: 'password', password_confirmation: 'password')
+    @premium_user.update_columns(selected_billing_plan_id: BillingPlan::PREMIUM_IDS.first)
   end
 
   test "User can create billing plan -specific pages" do

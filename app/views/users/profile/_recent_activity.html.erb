@@ -1,7 +1,7 @@
 <%# todo this looks like an unused partial %>
 <% if @stream.any? && !@user.blocked_by?(current_user)  %>
   <% @stream.each do |entity| %>
-    <% next unless User.new.can_read?(entity) || (user_signed_in? && current_user.can_read?(entity)) %>
+    <% next unless entity.readable_by?(current_user) %>
     <div class="hoverable card horizontal" style="border: 1px solid <%= entity.class.hex_color %>">
       <div class="card-image <%= entity.class.color %>" style="overflow: hidden">
         <%= content_image_tag entity, :card, style: 'max-width: 280px; object-fit: cover; min-height: 100%' %>
@@ -10,7 +10,7 @@
         <div class="card-content">
           <% if user_signed_in? && current_user.id == entity.user_id %>
             <span class="right">
-              <% if !User.new.can_read?(entity) %>
+              <% if !entity.readable_by?(nil) %>
                 <i class="material-icons tooltipped grey-text"
                   data-tooltip="This page is only visible to you and your collaborators."
                   >visibility_off</i>

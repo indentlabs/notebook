@@ -21,7 +21,7 @@ class ContentFormatterService < Service
   # https://s3.amazonaws.com/raw.paste.esk.io/Llb%2F64DJHK?versionId=19Lb_TtukDbo1J_IoCpkr.d.pwpW_vmH
   VALID_LINK_CLASSES = Rails.application.config.content_type_names[:all] + %w(Timeline Document)
 
-  def self.plaintext_show(text:, viewing_user: User.new)
+  def self.plaintext_show(text:, viewing_user: nil)
     formatted_text = markdown.render(text || '').html_safe
 
     tokens_to_replace(text).each do |token|
@@ -31,7 +31,7 @@ class ContentFormatterService < Service
     text
   end
 
-  def self.show(text:, viewing_user: User.new)
+  def self.show(text:, viewing_user: nil)
     # We want to evaluate markdown first, because the markdown engine also happens
     # to strip out HTML tags. So: markdown, _then_ insert content links.
     formatted_text = markdown.render(text || '').html_safe

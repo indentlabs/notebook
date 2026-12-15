@@ -243,7 +243,7 @@ class TimelinesController < ApplicationController
   private
 
   def require_timeline_read_permission
-    return if (current_user || User.new).can_read?(@timeline)
+    return if @timeline.readable_by?(current_user)
 
     redirect_to root_path, notice: "You don't have permission to view that timeline."
   end

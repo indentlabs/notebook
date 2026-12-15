@@ -24,7 +24,7 @@
 <%
   relations = relation_class.where("#{through_relation.downcase}_id": content.id)
     .map    { |content| content.send(inverse_class.downcase) }
-    .select { |content| content && content.readable_by?(current_user || User.new) }
+    .select { |content| content && content.readable_by?(current_user) }
 %>
 <%
   if relations.count == 1

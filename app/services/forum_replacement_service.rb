@@ -605,7 +605,7 @@ class ForumReplacementService < Service
             content_id:     $2.to_i,
             matched_string: "Invalid #{klass}"
           }
-          replacement = ContentFormatterService.replacement_for_token(token, User.new)
+          replacement = ContentFormatterService.replacement_for_token(token, nil)
           ">#{replacement}<"
         else
           match
