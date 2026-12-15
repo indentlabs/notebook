@@ -8,6 +8,7 @@ class PageCollectionsController < ApplicationController
   before_action :set_submittable_content, only: [:show, :by_user]
 
   before_action :require_collection_ownership, only: [:edit, :update, :destroy]
+  before_action :require_collection_creation_access, only: [:new, :create]
 
   # GET /page_collections
   def index
@@ -217,6 +218,14 @@ class PageCollectionsController < ApplicationController
   end
 
   private
+
+  # The Collections pages only show the create button to accounts that can create one,
+  # so make the form and its submission check the same thing.
+  def require_collection_creation_access
+    return if CollectionAuthorizer.creatable_by?(current_user)
+
+    redirect_to subscription_path, notice: "Creating a Collection requires a Premium subscription."
+  end
 
   def require_collection_ownership
     return if user_signed_in? && @page_collection.user_id == current_user.id
