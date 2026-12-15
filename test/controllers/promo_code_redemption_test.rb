@@ -47,6 +47,13 @@ class PromoCodeRedemptionTest < ActionDispatch::IntegrationTest
     assert_equal expected_kb, @user.reload.upload_bandwidth_kb
   end
 
+  test "redeeming a code queues the upload space check for when it ends" do
+    redeem @code.code
+
+    ends_at = @user.promotions.where(page_unlock_promo_code: @code).maximum(:expires_at)
+    assert_enqueued_with(job: PremiumDowngradeJob, args: [@user.id], at: ends_at + 1.minute)
+  end
+
   test "an unknown code is refused" do
     redeem 'NOT-A-CODE'
 

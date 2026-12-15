@@ -271,6 +271,10 @@ class SubscriptionsController < ApplicationController
       current_user.update(upload_bandwidth_kb: bandwidth_remaining)
     end
 
+    # Take the extra space back once the code's promotions end
+    promotions_end = code.promotions.where(user_id: current_user.id).maximum(:expires_at)
+    PremiumDowngradeJob.set(wait_until: promotions_end + 1.minute).perform_later(current_user.id) if promotions_end
+
     current_user.notifications.create(
       message_html:     "<div class='yellow-text text-darken-4'>You activated a Premium Code!</div><div>Click here to turn on your Premium pages.</div>",
       icon:             'star',
