@@ -581,6 +581,10 @@ Rails.application.routes.draw do
       patch  '/pages/:content_type/:id',    to: 'pages#update'
       delete '/pages/:content_type/:id',    to: 'pages#destroy'
 
+      # Offline sync for the mobile app (see Api::V1::SyncController, docs/mobile_sync.md)
+      get    '/sync/pull',                  to: 'sync#pull'
+      post   '/sync/push',                  to: 'sync#push'
+
       # Content index path
       Rails.application.config.content_types[:all].each do |content_type|
         get "#{content_type.name.downcase.pluralize}", to: "api##{content_type.name.downcase.pluralize}"

@@ -32,6 +32,12 @@ Doorkeeper.configure do
 
   # Authorization code with PKCE (S256) only: what MCP's authorization spec requires
   grant_flows %w[authorization_code]
+
+  # The official Notebook.ai mobile app (oauth_applications.first_party) is part of
+  # Notebook.ai itself, so signing in to it doesn't ask for consent. See lib/tasks/oauth.rake.
+  skip_authorization do |_resource_owner, client|
+    client.application.try(:first_party?)
+  end
   force_pkce
   pkce_code_challenge_methods %w[S256]
 

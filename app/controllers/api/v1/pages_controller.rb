@@ -9,7 +9,7 @@ module Api
     #   GET    /api/v1/pages/:content_type/:id      ?include_blank_fields=true
     #   POST   /api/v1/pages/:content_type          { name, universe_id, fields: { "Label" => value } }
     #   PATCH  /api/v1/pages/:content_type/:id      { name, fields: { "Label" => value } }
-    #   DELETE /api/v1/pages/:content_type/:id   (signed-in session only: tokens can't delete)
+    #   DELETE /api/v1/pages/:content_type/:id   (the site and the official app only: tokens can't delete)
     #
     # Tokens only see and change pages in the universes they were given (see UniverseScope).
     # Field values are strings, except link fields (a list of page codes like "Location-4")
@@ -108,11 +108,12 @@ module Api
       end
 
       def destroy
-        raise PageWriter::Forbidden, 'Pages can only be deleted on the website.' unless @credential.session?
+        raise PageWriter::Forbidden, 'Pages can only be deleted on the website or in the Notebook.ai app.' unless @credential.can_delete?
         raise PageWriter::Forbidden, "Only the page's owner can delete it." unless @current_api_user.can_delete?(@page)
 
         @page.destroy
         @updates_used_this_request += 1
+        ApiActivity.record!(@credential, :delete_page, @page) unless @credential.session?
 
         render json: { deleted: true, id: @page.id, type: @content_class.name }
       end
@@ -125,7 +126,8 @@ module Api
       end
 
       def set_page
-        @page = @content_class.find_by(id: params[:id].to_i)
+        # Pages can be looked up by integer id or by uuid
+        @page = Syncable.valid_uuid?(params[:id]) ? @content_class.find_by(uuid: params[:id].downcase) : @content_class.find_by(id: params[:id].to_i)
         render_api_error(:not_found, 'not_found', 'Page not found') unless @page&.readable_by?(@current_api_user) && @credential.covers?(@page)
       end
 

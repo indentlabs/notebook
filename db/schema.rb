@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema.define(version: 2026_12_10_090000) do
+ActiveRecord::Schema.define(version: 2026_12_15_090200) do
 
   create_table "active_storage_attachments", force: :cascade do |t|
     t.string "name", null: false
@@ -143,10 +143,14 @@ ActiveRecord::Schema.define(version: 2026_12_10_090000) do
     t.boolean "hidden", default: false
     t.datetime "deleted_at"
     t.integer "position"
+    t.string "uuid", limit: 36
+    t.bigint "sync_version"
     t.index ["entity_type", "name", "user_id"], name: "index_attribute_categories_on_entity_type_and_name_and_user_id"
     t.index ["entity_type"], name: "index_attribute_categories_on_entity_type"
     t.index ["name"], name: "index_attribute_categories_on_name"
+    t.index ["user_id", "sync_version"], name: "index_attribute_categories_on_user_id_and_sync_version"
     t.index ["user_id"], name: "index_attribute_categories_on_user_id"
+    t.index ["uuid"], name: "index_attribute_categories_on_uuid", unique: true
   end
 
   create_table "attribute_category_suggestions", force: :cascade do |t|
@@ -182,6 +186,8 @@ ActiveRecord::Schema.define(version: 2026_12_10_090000) do
     t.integer "position"
     t.json "field_options"
     t.boolean "migrated_from_legacy", default: false
+    t.string "uuid", limit: 36
+    t.bigint "sync_version"
     t.index ["attribute_category_id", "deleted_at"], name: "index_attribute_fields_on_attribute_category_id_and_deleted_at"
     t.index ["attribute_category_id", "label", "old_column_source", "field_type"], name: "attribute_fields_aci_label_ocs_ft"
     t.index ["attribute_category_id", "label", "old_column_source", "user_id", "field_type"], name: "attribute_fields_aci_label_ocs_ui_ft"
@@ -198,7 +204,9 @@ ActiveRecord::Schema.define(version: 2026_12_10_090000) do
     t.index ["user_id", "field_type"], name: "index_attribute_fields_on_user_id_and_field_type"
     t.index ["user_id", "name"], name: "index_attribute_fields_on_user_id_and_name"
     t.index ["user_id", "old_column_source"], name: "index_attribute_fields_on_user_id_and_old_column_source"
+    t.index ["user_id", "sync_version"], name: "index_attribute_fields_on_user_id_and_sync_version"
     t.index ["user_id"], name: "index_attribute_fields_on_user_id"
+    t.index ["uuid"], name: "index_attribute_fields_on_uuid", unique: true
   end
 
   create_table "attributes", force: :cascade do |t|
@@ -212,18 +220,23 @@ ActiveRecord::Schema.define(version: 2026_12_10_090000) do
     t.datetime "updated_at"
     t.datetime "deleted_at"
     t.integer "word_count_cache"
+    t.string "uuid", limit: 36
+    t.bigint "sync_version"
     t.index ["attribute_field_id", "deleted_at", "entity_id", "entity_type"], name: "attributes_afi_deleted_at_entity_id_entity_type"
     t.index ["attribute_field_id", "deleted_at"], name: "index_attributes_on_attribute_field_id_and_deleted_at"
     t.index ["attribute_field_id", "entity_id", "entity_type"], name: "index_attributes_unique_live_value", unique: true, where: "deleted_at IS NULL"
+    t.index ["attribute_field_id", "sync_version"], name: "index_attributes_on_attribute_field_id_and_sync_version"
     t.index ["attribute_field_id", "user_id", "entity_type", "entity_id", "deleted_at"], name: "attributes_afi_ui_et_ei_da"
     t.index ["deleted_at", "attribute_field_id", "entity_type", "entity_id"], name: "deleted_at__attribute_field_id__entity_type_and_id"
     t.index ["deleted_at", "user_id", "attribute_field_id", "entity_type", "entity_id", "id"], name: "all_the_export_fields_with_sort"
     t.index ["deleted_at", "user_id", "attribute_field_id", "entity_type", "entity_id"], name: "all_the_export_fields"
+    t.index ["entity_type", "entity_id", "sync_version"], name: "index_attributes_on_entity_and_sync_version"
     t.index ["entity_type", "entity_id"], name: "index_attributes_on_entity_type_and_entity_id"
     t.index ["user_id", "attribute_field_id"], name: "index_attributes_on_user_id_and_attribute_field_id"
     t.index ["user_id", "deleted_at"], name: "index_attributes_on_user_id_and_deleted_at"
     t.index ["user_id", "entity_type", "entity_id"], name: "index_attributes_on_user_id_and_entity_type_and_entity_id"
     t.index ["user_id"], name: "index_attributes_on_user_id"
+    t.index ["uuid"], name: "index_attributes_on_uuid", unique: true
   end
 
   create_table "basil_commissions", force: :cascade do |t|
@@ -412,9 +425,14 @@ ActiveRecord::Schema.define(version: 2026_12_10_090000) do
     t.boolean "favorite", default: false
     t.boolean "columns_migrated_from_old_style", default: true
     t.integer "cached_word_count", default: 0
+    t.string "uuid", limit: 36
+    t.bigint "sync_version"
+    t.index ["universe_id", "sync_version"], name: "index_buildings_on_universe_id_and_sync_version"
     t.index ["universe_id"], name: "index_buildings_on_universe_id"
+    t.index ["user_id", "sync_version"], name: "index_buildings_on_user_id_and_sync_version"
     t.index ["user_id", "universe_id", "deleted_at"], name: "index_buildings_on_user_id_and_universe_id_and_deleted_at"
     t.index ["user_id"], name: "index_buildings_on_user_id"
+    t.index ["uuid"], name: "index_buildings_on_uuid", unique: true
   end
 
   create_table "capital_cities_relationships", force: :cascade do |t|
@@ -567,16 +585,21 @@ ActiveRecord::Schema.define(version: 2026_12_10_090000) do
     t.boolean "favorite", default: false
     t.boolean "columns_migrated_from_old_style", default: true
     t.integer "cached_word_count", default: 0
+    t.string "uuid", limit: 36
+    t.bigint "sync_version"
     t.index ["deleted_at", "id"], name: "index_characters_on_deleted_at_and_id"
     t.index ["deleted_at", "universe_id"], name: "index_characters_on_deleted_at_and_universe_id"
     t.index ["deleted_at", "user_id"], name: "index_characters_on_deleted_at_and_user_id"
     t.index ["deleted_at"], name: "index_characters_on_deleted_at"
     t.index ["id", "deleted_at"], name: "index_characters_on_id_and_deleted_at"
+    t.index ["universe_id", "sync_version"], name: "index_characters_on_universe_id_and_sync_version"
     t.index ["universe_id"], name: "index_characters_on_universe_id"
     t.index ["user_id", "privacy", "deleted_at"], name: "index_characters_on_user_privacy_deleted"
+    t.index ["user_id", "sync_version"], name: "index_characters_on_user_id_and_sync_version"
     t.index ["user_id", "universe_id", "deleted_at"], name: "index_characters_on_user_id_and_universe_id_and_deleted_at"
     t.index ["user_id", "updated_at"], name: "index_characters_on_user_updated"
     t.index ["user_id"], name: "index_characters_on_user_id"
+    t.index ["uuid"], name: "index_characters_on_uuid", unique: true
   end
 
   create_table "childrenships", force: :cascade do |t|
@@ -616,9 +639,14 @@ ActiveRecord::Schema.define(version: 2026_12_10_090000) do
     t.boolean "favorite", default: false
     t.boolean "columns_migrated_from_old_style", default: true
     t.integer "cached_word_count", default: 0
+    t.string "uuid", limit: 36
+    t.bigint "sync_version"
+    t.index ["universe_id", "sync_version"], name: "index_conditions_on_universe_id_and_sync_version"
     t.index ["universe_id"], name: "index_conditions_on_universe_id"
+    t.index ["user_id", "sync_version"], name: "index_conditions_on_user_id_and_sync_version"
     t.index ["user_id", "universe_id", "deleted_at"], name: "index_conditions_on_user_id_and_universe_id_and_deleted_at"
     t.index ["user_id"], name: "index_conditions_on_user_id"
+    t.index ["uuid"], name: "index_conditions_on_uuid", unique: true
   end
 
   create_table "content_change_events", force: :cascade do |t|
@@ -786,12 +814,17 @@ ActiveRecord::Schema.define(version: 2026_12_10_090000) do
     t.boolean "favorite", default: false
     t.boolean "columns_migrated_from_old_style", default: true
     t.integer "cached_word_count", default: 0
+    t.string "uuid", limit: 36
+    t.bigint "sync_version"
     t.index ["deleted_at", "id", "universe_id"], name: "index_continents_on_deleted_at_and_id_and_universe_id"
     t.index ["deleted_at", "id", "user_id"], name: "index_continents_on_deleted_at_and_id_and_user_id"
     t.index ["deleted_at", "id"], name: "index_continents_on_deleted_at_and_id"
     t.index ["deleted_at", "user_id"], name: "index_continents_on_deleted_at_and_user_id"
+    t.index ["universe_id", "sync_version"], name: "index_continents_on_universe_id_and_sync_version"
     t.index ["universe_id"], name: "index_continents_on_universe_id"
+    t.index ["user_id", "sync_version"], name: "index_continents_on_user_id_and_sync_version"
     t.index ["user_id"], name: "index_continents_on_user_id"
+    t.index ["uuid"], name: "index_continents_on_uuid", unique: true
   end
 
   create_table "contributors", force: :cascade do |t|
@@ -831,13 +864,18 @@ ActiveRecord::Schema.define(version: 2026_12_10_090000) do
     t.boolean "favorite", default: false
     t.boolean "columns_migrated_from_old_style", default: true
     t.integer "cached_word_count", default: 0
+    t.string "uuid", limit: 36
+    t.bigint "sync_version"
     t.index ["deleted_at", "id"], name: "index_countries_on_deleted_at_and_id"
     t.index ["deleted_at", "universe_id"], name: "index_countries_on_deleted_at_and_universe_id"
     t.index ["deleted_at", "user_id"], name: "index_countries_on_deleted_at_and_user_id"
     t.index ["id", "deleted_at"], name: "index_countries_on_id_and_deleted_at"
+    t.index ["universe_id", "sync_version"], name: "index_countries_on_universe_id_and_sync_version"
     t.index ["universe_id"], name: "index_countries_on_universe_id"
+    t.index ["user_id", "sync_version"], name: "index_countries_on_user_id_and_sync_version"
     t.index ["user_id", "universe_id", "deleted_at"], name: "index_countries_on_user_id_and_universe_id_and_deleted_at"
     t.index ["user_id"], name: "index_countries_on_user_id"
+    t.index ["uuid"], name: "index_countries_on_uuid", unique: true
   end
 
   create_table "country_bordering_countries", force: :cascade do |t|
@@ -990,14 +1028,19 @@ ActiveRecord::Schema.define(version: 2026_12_10_090000) do
     t.boolean "favorite", default: false
     t.boolean "columns_migrated_from_old_style", default: true
     t.integer "cached_word_count", default: 0
+    t.string "uuid", limit: 36
+    t.bigint "sync_version"
     t.index ["deleted_at", "id"], name: "index_creatures_on_deleted_at_and_id"
     t.index ["deleted_at", "universe_id"], name: "index_creatures_on_deleted_at_and_universe_id"
     t.index ["deleted_at", "user_id"], name: "index_creatures_on_deleted_at_and_user_id"
     t.index ["deleted_at"], name: "index_creatures_on_deleted_at"
     t.index ["id", "deleted_at"], name: "index_creatures_on_id_and_deleted_at"
+    t.index ["universe_id", "sync_version"], name: "index_creatures_on_universe_id_and_sync_version"
     t.index ["universe_id"], name: "index_creatures_on_universe_id"
+    t.index ["user_id", "sync_version"], name: "index_creatures_on_user_id_and_sync_version"
     t.index ["user_id", "universe_id", "deleted_at"], name: "index_creatures_on_user_id_and_universe_id_and_deleted_at"
     t.index ["user_id"], name: "index_creatures_on_user_id"
+    t.index ["uuid"], name: "index_creatures_on_uuid", unique: true
   end
 
   create_table "current_ownerships", force: :cascade do |t|
@@ -1036,13 +1079,18 @@ ActiveRecord::Schema.define(version: 2026_12_10_090000) do
     t.boolean "favorite", default: false
     t.boolean "columns_migrated_from_old_style", default: true
     t.integer "cached_word_count", default: 0
+    t.string "uuid", limit: 36
+    t.bigint "sync_version"
     t.index ["deleted_at", "id"], name: "index_deities_on_deleted_at_and_id"
     t.index ["deleted_at", "universe_id"], name: "index_deities_on_deleted_at_and_universe_id"
     t.index ["deleted_at", "user_id"], name: "index_deities_on_deleted_at_and_user_id"
     t.index ["id", "deleted_at"], name: "index_deities_on_id_and_deleted_at"
+    t.index ["universe_id", "sync_version"], name: "index_deities_on_universe_id_and_sync_version"
     t.index ["universe_id"], name: "index_deities_on_universe_id"
+    t.index ["user_id", "sync_version"], name: "index_deities_on_user_id_and_sync_version"
     t.index ["user_id", "universe_id", "deleted_at"], name: "index_deities_on_user_id_and_universe_id_and_deleted_at"
     t.index ["user_id"], name: "index_deities_on_user_id"
+    t.index ["uuid"], name: "index_deities_on_uuid", unique: true
   end
 
   create_table "deity_abilities", force: :cascade do |t|
@@ -1367,17 +1415,22 @@ ActiveRecord::Schema.define(version: 2026_12_10_090000) do
     t.datetime "archived_at"
     t.integer "status", default: 2
     t.string "document_password_digest"
+    t.string "uuid", limit: 36
+    t.bigint "sync_version"
     t.index ["archived_at"], name: "index_documents_on_archived_at"
     t.index ["deleted_at", "universe_id", "user_id"], name: "index_documents_on_deleted_at_and_universe_id_and_user_id"
     t.index ["deleted_at", "universe_id"], name: "index_documents_on_deleted_at_and_universe_id"
     t.index ["folder_id"], name: "index_documents_on_folder_id"
     t.index ["status"], name: "index_documents_on_status"
     t.index ["universe_id", "deleted_at"], name: "index_documents_on_universe_id_and_deleted_at"
+    t.index ["universe_id", "sync_version"], name: "index_documents_on_universe_id_and_sync_version"
     t.index ["universe_id"], name: "index_documents_on_universe_id"
     t.index ["user_id", "archived_at", "deleted_at"], name: "index_documents_on_user_archived_deleted"
     t.index ["user_id", "deleted_at"], name: "index_documents_on_user_id_and_deleted_at"
     t.index ["user_id", "privacy", "deleted_at"], name: "index_documents_on_user_privacy_deleted"
+    t.index ["user_id", "sync_version"], name: "index_documents_on_user_id_and_sync_version"
     t.index ["user_id"], name: "index_documents_on_user_id"
+    t.index ["uuid"], name: "index_documents_on_uuid", unique: true
   end
 
   create_table "end_of_day_analytics_reports", force: :cascade do |t|
@@ -1511,14 +1564,19 @@ ActiveRecord::Schema.define(version: 2026_12_10_090000) do
     t.boolean "favorite", default: false
     t.boolean "columns_migrated_from_old_style", default: true
     t.integer "cached_word_count", default: 0
+    t.string "uuid", limit: 36
+    t.bigint "sync_version"
     t.index ["deleted_at", "id"], name: "index_floras_on_deleted_at_and_id"
     t.index ["deleted_at", "universe_id"], name: "index_floras_on_deleted_at_and_universe_id"
     t.index ["deleted_at", "user_id"], name: "index_floras_on_deleted_at_and_user_id"
     t.index ["deleted_at"], name: "index_floras_on_deleted_at"
     t.index ["id", "deleted_at"], name: "index_floras_on_id_and_deleted_at"
+    t.index ["universe_id", "sync_version"], name: "index_floras_on_universe_id_and_sync_version"
     t.index ["universe_id"], name: "index_floras_on_universe_id"
+    t.index ["user_id", "sync_version"], name: "index_floras_on_user_id_and_sync_version"
     t.index ["user_id", "universe_id", "deleted_at"], name: "index_floras_on_user_id_and_universe_id_and_deleted_at"
     t.index ["user_id"], name: "index_floras_on_user_id"
+    t.index ["uuid"], name: "index_floras_on_uuid", unique: true
   end
 
   create_table "folders", force: :cascade do |t|
@@ -1547,9 +1605,14 @@ ActiveRecord::Schema.define(version: 2026_12_10_090000) do
     t.boolean "favorite", default: false
     t.boolean "columns_migrated_from_old_style", default: true
     t.integer "cached_word_count", default: 0
+    t.string "uuid", limit: 36
+    t.bigint "sync_version"
+    t.index ["universe_id", "sync_version"], name: "index_foods_on_universe_id_and_sync_version"
     t.index ["universe_id"], name: "index_foods_on_universe_id"
+    t.index ["user_id", "sync_version"], name: "index_foods_on_user_id_and_sync_version"
     t.index ["user_id", "universe_id", "deleted_at"], name: "index_foods_on_user_id_and_universe_id_and_deleted_at"
     t.index ["user_id"], name: "index_foods_on_user_id"
+    t.index ["uuid"], name: "index_foods_on_uuid", unique: true
   end
 
   create_table "friendly_id_slugs", force: :cascade do |t|
@@ -1667,13 +1730,18 @@ ActiveRecord::Schema.define(version: 2026_12_10_090000) do
     t.boolean "favorite", default: false
     t.boolean "columns_migrated_from_old_style", default: true
     t.integer "cached_word_count", default: 0
+    t.string "uuid", limit: 36
+    t.bigint "sync_version"
     t.index ["deleted_at", "id"], name: "index_governments_on_deleted_at_and_id"
     t.index ["deleted_at", "universe_id"], name: "index_governments_on_deleted_at_and_universe_id"
     t.index ["deleted_at", "user_id"], name: "index_governments_on_deleted_at_and_user_id"
     t.index ["id", "deleted_at"], name: "index_governments_on_id_and_deleted_at"
+    t.index ["universe_id", "sync_version"], name: "index_governments_on_universe_id_and_sync_version"
     t.index ["universe_id"], name: "index_governments_on_universe_id"
+    t.index ["user_id", "sync_version"], name: "index_governments_on_user_id_and_sync_version"
     t.index ["user_id", "universe_id", "deleted_at"], name: "index_governments_on_user_id_and_universe_id_and_deleted_at"
     t.index ["user_id"], name: "index_governments_on_user_id"
+    t.index ["uuid"], name: "index_governments_on_uuid", unique: true
   end
 
   create_table "group_allyships", force: :cascade do |t|
@@ -1764,14 +1832,19 @@ ActiveRecord::Schema.define(version: 2026_12_10_090000) do
     t.boolean "favorite", default: false
     t.boolean "columns_migrated_from_old_style", default: true
     t.integer "cached_word_count", default: 0
+    t.string "uuid", limit: 36
+    t.bigint "sync_version"
     t.index ["deleted_at", "id"], name: "index_groups_on_deleted_at_and_id"
     t.index ["deleted_at", "universe_id"], name: "index_groups_on_deleted_at_and_universe_id"
     t.index ["deleted_at", "user_id"], name: "index_groups_on_deleted_at_and_user_id"
     t.index ["deleted_at"], name: "index_groups_on_deleted_at"
     t.index ["id", "deleted_at"], name: "index_groups_on_id_and_deleted_at"
+    t.index ["universe_id", "sync_version"], name: "index_groups_on_universe_id_and_sync_version"
     t.index ["universe_id"], name: "index_groups_on_universe_id"
+    t.index ["user_id", "sync_version"], name: "index_groups_on_user_id_and_sync_version"
     t.index ["user_id", "universe_id", "deleted_at"], name: "index_groups_on_user_id_and_universe_id_and_deleted_at"
     t.index ["user_id"], name: "index_groups_on_user_id"
+    t.index ["uuid"], name: "index_groups_on_uuid", unique: true
   end
 
   create_table "headquarterships", force: :cascade do |t|
@@ -1859,16 +1932,21 @@ ActiveRecord::Schema.define(version: 2026_12_10_090000) do
     t.boolean "favorite", default: false
     t.boolean "columns_migrated_from_old_style", default: true
     t.integer "cached_word_count", default: 0
+    t.string "uuid", limit: 36
+    t.bigint "sync_version"
     t.index ["deleted_at", "id"], name: "index_items_on_deleted_at_and_id"
     t.index ["deleted_at", "universe_id"], name: "index_items_on_deleted_at_and_universe_id"
     t.index ["deleted_at", "user_id"], name: "index_items_on_deleted_at_and_user_id"
     t.index ["deleted_at"], name: "index_items_on_deleted_at"
     t.index ["id", "deleted_at"], name: "index_items_on_id_and_deleted_at"
+    t.index ["universe_id", "sync_version"], name: "index_items_on_universe_id_and_sync_version"
     t.index ["universe_id"], name: "index_items_on_universe_id"
     t.index ["user_id", "privacy", "deleted_at"], name: "index_items_on_user_privacy_deleted"
+    t.index ["user_id", "sync_version"], name: "index_items_on_user_id_and_sync_version"
     t.index ["user_id", "universe_id", "deleted_at"], name: "index_items_on_user_id_and_universe_id_and_deleted_at"
     t.index ["user_id", "updated_at"], name: "index_items_on_user_updated"
     t.index ["user_id"], name: "index_items_on_user_id"
+    t.index ["uuid"], name: "index_items_on_uuid", unique: true
   end
 
   create_table "jobs", force: :cascade do |t|
@@ -1884,9 +1962,14 @@ ActiveRecord::Schema.define(version: 2026_12_10_090000) do
     t.boolean "favorite", default: false
     t.boolean "columns_migrated_from_old_style", default: true
     t.integer "cached_word_count", default: 0
+    t.string "uuid", limit: 36
+    t.bigint "sync_version"
+    t.index ["universe_id", "sync_version"], name: "index_jobs_on_universe_id_and_sync_version"
     t.index ["universe_id"], name: "index_jobs_on_universe_id"
+    t.index ["user_id", "sync_version"], name: "index_jobs_on_user_id_and_sync_version"
     t.index ["user_id", "universe_id", "deleted_at"], name: "index_jobs_on_user_id_and_universe_id_and_deleted_at"
     t.index ["user_id"], name: "index_jobs_on_user_id"
+    t.index ["uuid"], name: "index_jobs_on_uuid", unique: true
   end
 
   create_table "key_itemships", force: :cascade do |t|
@@ -1960,13 +2043,18 @@ ActiveRecord::Schema.define(version: 2026_12_10_090000) do
     t.boolean "favorite", default: false
     t.boolean "columns_migrated_from_old_style", default: true
     t.integer "cached_word_count", default: 0
+    t.string "uuid", limit: 36
+    t.bigint "sync_version"
     t.index ["deleted_at", "id"], name: "index_landmarks_on_deleted_at_and_id"
     t.index ["deleted_at", "universe_id"], name: "index_landmarks_on_deleted_at_and_universe_id"
     t.index ["deleted_at", "user_id"], name: "index_landmarks_on_deleted_at_and_user_id"
     t.index ["id", "deleted_at"], name: "index_landmarks_on_id_and_deleted_at"
+    t.index ["universe_id", "sync_version"], name: "index_landmarks_on_universe_id_and_sync_version"
     t.index ["universe_id"], name: "index_landmarks_on_universe_id"
+    t.index ["user_id", "sync_version"], name: "index_landmarks_on_user_id_and_sync_version"
     t.index ["user_id", "universe_id", "deleted_at"], name: "index_landmarks_on_user_id_and_universe_id_and_deleted_at"
     t.index ["user_id"], name: "index_landmarks_on_user_id"
+    t.index ["uuid"], name: "index_landmarks_on_uuid", unique: true
   end
 
   create_table "languages", force: :cascade do |t|
@@ -1993,14 +2081,19 @@ ActiveRecord::Schema.define(version: 2026_12_10_090000) do
     t.boolean "favorite", default: false
     t.boolean "columns_migrated_from_old_style", default: true
     t.integer "cached_word_count", default: 0
+    t.string "uuid", limit: 36
+    t.bigint "sync_version"
     t.index ["deleted_at", "id"], name: "index_languages_on_deleted_at_and_id"
     t.index ["deleted_at", "universe_id"], name: "index_languages_on_deleted_at_and_universe_id"
     t.index ["deleted_at", "user_id"], name: "index_languages_on_deleted_at_and_user_id"
     t.index ["deleted_at"], name: "index_languages_on_deleted_at"
     t.index ["id", "deleted_at"], name: "index_languages_on_id_and_deleted_at"
+    t.index ["universe_id", "sync_version"], name: "index_languages_on_universe_id_and_sync_version"
     t.index ["universe_id"], name: "index_languages_on_universe_id"
+    t.index ["user_id", "sync_version"], name: "index_languages_on_user_id_and_sync_version"
     t.index ["user_id", "universe_id", "deleted_at"], name: "index_languages_on_user_id_and_universe_id_and_deleted_at"
     t.index ["user_id"], name: "index_languages_on_user_id"
+    t.index ["uuid"], name: "index_languages_on_uuid", unique: true
   end
 
   create_table "largest_cities_relationships", force: :cascade do |t|
@@ -2105,16 +2198,21 @@ ActiveRecord::Schema.define(version: 2026_12_10_090000) do
     t.boolean "favorite", default: false
     t.boolean "columns_migrated_from_old_style", default: true
     t.integer "cached_word_count", default: 0
+    t.string "uuid", limit: 36
+    t.bigint "sync_version"
     t.index ["deleted_at", "id"], name: "index_locations_on_deleted_at_and_id"
     t.index ["deleted_at", "universe_id"], name: "index_locations_on_deleted_at_and_universe_id"
     t.index ["deleted_at", "user_id"], name: "index_locations_on_deleted_at_and_user_id"
     t.index ["deleted_at"], name: "index_locations_on_deleted_at"
     t.index ["id", "deleted_at"], name: "index_locations_on_id_and_deleted_at"
+    t.index ["universe_id", "sync_version"], name: "index_locations_on_universe_id_and_sync_version"
     t.index ["universe_id"], name: "index_locations_on_universe_id"
     t.index ["user_id", "privacy", "deleted_at"], name: "index_locations_on_user_privacy_deleted"
+    t.index ["user_id", "sync_version"], name: "index_locations_on_user_id_and_sync_version"
     t.index ["user_id", "universe_id", "deleted_at"], name: "index_locations_on_user_id_and_universe_id_and_deleted_at"
     t.index ["user_id", "updated_at"], name: "index_locations_on_user_updated"
     t.index ["user_id"], name: "index_locations_on_user_id"
+    t.index ["uuid"], name: "index_locations_on_uuid", unique: true
   end
 
   create_table "lore_believers", force: :cascade do |t|
@@ -2432,8 +2530,13 @@ ActiveRecord::Schema.define(version: 2026_12_10_090000) do
     t.datetime "created_at", precision: 6, null: false
     t.datetime "updated_at", precision: 6, null: false
     t.integer "cached_word_count", default: 0
+    t.string "uuid", limit: 36
+    t.bigint "sync_version"
+    t.index ["universe_id", "sync_version"], name: "index_lores_on_universe_id_and_sync_version"
     t.index ["universe_id"], name: "index_lores_on_universe_id"
+    t.index ["user_id", "sync_version"], name: "index_lores_on_user_id_and_sync_version"
     t.index ["user_id"], name: "index_lores_on_user_id"
+    t.index ["uuid"], name: "index_lores_on_uuid", unique: true
   end
 
   create_table "magic_deityships", force: :cascade do |t|
@@ -2469,14 +2572,19 @@ ActiveRecord::Schema.define(version: 2026_12_10_090000) do
     t.boolean "favorite", default: false
     t.boolean "columns_migrated_from_old_style", default: true
     t.integer "cached_word_count", default: 0
+    t.string "uuid", limit: 36
+    t.bigint "sync_version"
     t.index ["deleted_at", "id"], name: "index_magics_on_deleted_at_and_id"
     t.index ["deleted_at", "universe_id"], name: "index_magics_on_deleted_at_and_universe_id"
     t.index ["deleted_at", "user_id"], name: "index_magics_on_deleted_at_and_user_id"
     t.index ["deleted_at"], name: "index_magics_on_deleted_at"
     t.index ["id", "deleted_at"], name: "index_magics_on_id_and_deleted_at"
+    t.index ["universe_id", "sync_version"], name: "index_magics_on_universe_id_and_sync_version"
     t.index ["universe_id"], name: "index_magics_on_universe_id"
+    t.index ["user_id", "sync_version"], name: "index_magics_on_user_id_and_sync_version"
     t.index ["user_id", "universe_id", "deleted_at"], name: "index_magics_on_user_id_and_universe_id_and_deleted_at"
     t.index ["user_id"], name: "index_magics_on_user_id"
+    t.index ["uuid"], name: "index_magics_on_uuid", unique: true
   end
 
   create_table "maker_relationships", force: :cascade do |t|
@@ -2579,6 +2687,7 @@ ActiveRecord::Schema.define(version: 2026_12_10_090000) do
     t.datetime "metadata_fetched_at"
     t.datetime "created_at", precision: 6, null: false
     t.datetime "updated_at", precision: 6, null: false
+    t.boolean "first_party", default: false, null: false
     t.index ["uid"], name: "index_oauth_applications_on_uid", unique: true
   end
 
@@ -2908,13 +3017,18 @@ ActiveRecord::Schema.define(version: 2026_12_10_090000) do
     t.boolean "favorite", default: false
     t.boolean "columns_migrated_from_old_style", default: true
     t.integer "cached_word_count", default: 0
+    t.string "uuid", limit: 36
+    t.bigint "sync_version"
     t.index ["deleted_at", "id"], name: "index_planets_on_deleted_at_and_id"
     t.index ["deleted_at", "universe_id"], name: "index_planets_on_deleted_at_and_universe_id"
     t.index ["deleted_at", "user_id"], name: "index_planets_on_deleted_at_and_user_id"
     t.index ["id", "deleted_at"], name: "index_planets_on_id_and_deleted_at"
+    t.index ["universe_id", "sync_version"], name: "index_planets_on_universe_id_and_sync_version"
     t.index ["universe_id"], name: "index_planets_on_universe_id"
+    t.index ["user_id", "sync_version"], name: "index_planets_on_user_id_and_sync_version"
     t.index ["user_id", "universe_id", "deleted_at"], name: "index_planets_on_user_id_and_universe_id_and_deleted_at"
     t.index ["user_id"], name: "index_planets_on_user_id"
+    t.index ["uuid"], name: "index_planets_on_uuid", unique: true
   end
 
   create_table "promotions", force: :cascade do |t|
@@ -2963,12 +3077,17 @@ ActiveRecord::Schema.define(version: 2026_12_10_090000) do
     t.boolean "favorite", default: false
     t.boolean "columns_migrated_from_old_style", default: true
     t.integer "cached_word_count", default: 0
+    t.string "uuid", limit: 36
+    t.bigint "sync_version"
     t.index ["deleted_at", "id"], name: "index_races_on_deleted_at_and_id"
     t.index ["deleted_at", "universe_id"], name: "index_races_on_deleted_at_and_universe_id"
     t.index ["deleted_at", "user_id"], name: "index_races_on_deleted_at_and_user_id"
     t.index ["deleted_at"], name: "index_races_on_deleted_at"
     t.index ["id", "deleted_at"], name: "index_races_on_id_and_deleted_at"
+    t.index ["universe_id", "sync_version"], name: "index_races_on_universe_id_and_sync_version"
+    t.index ["user_id", "sync_version"], name: "index_races_on_user_id_and_sync_version"
     t.index ["user_id", "universe_id", "deleted_at"], name: "index_races_on_user_id_and_universe_id_and_deleted_at"
+    t.index ["uuid"], name: "index_races_on_uuid", unique: true
   end
 
   create_table "raceships", force: :cascade do |t|
@@ -3038,14 +3157,19 @@ ActiveRecord::Schema.define(version: 2026_12_10_090000) do
     t.boolean "favorite", default: false
     t.boolean "columns_migrated_from_old_style", default: true
     t.integer "cached_word_count", default: 0
+    t.string "uuid", limit: 36
+    t.bigint "sync_version"
     t.index ["deleted_at", "id"], name: "index_religions_on_deleted_at_and_id"
     t.index ["deleted_at", "universe_id"], name: "index_religions_on_deleted_at_and_universe_id"
     t.index ["deleted_at", "user_id"], name: "index_religions_on_deleted_at_and_user_id"
     t.index ["deleted_at"], name: "index_religions_on_deleted_at"
     t.index ["id", "deleted_at"], name: "index_religions_on_id_and_deleted_at"
+    t.index ["universe_id", "sync_version"], name: "index_religions_on_universe_id_and_sync_version"
     t.index ["universe_id"], name: "index_religions_on_universe_id"
+    t.index ["user_id", "sync_version"], name: "index_religions_on_user_id_and_sync_version"
     t.index ["user_id", "universe_id", "deleted_at"], name: "index_religions_on_user_id_and_universe_id_and_deleted_at"
     t.index ["user_id"], name: "index_religions_on_user_id"
+    t.index ["uuid"], name: "index_religions_on_uuid", unique: true
   end
 
   create_table "religious_figureships", force: :cascade do |t|
@@ -3105,14 +3229,19 @@ ActiveRecord::Schema.define(version: 2026_12_10_090000) do
     t.boolean "favorite", default: false
     t.boolean "columns_migrated_from_old_style", default: true
     t.integer "cached_word_count", default: 0
+    t.string "uuid", limit: 36
+    t.bigint "sync_version"
     t.index ["deleted_at", "id"], name: "index_scenes_on_deleted_at_and_id"
     t.index ["deleted_at", "universe_id"], name: "index_scenes_on_deleted_at_and_universe_id"
     t.index ["deleted_at", "user_id"], name: "index_scenes_on_deleted_at_and_user_id"
     t.index ["deleted_at"], name: "index_scenes_on_deleted_at"
     t.index ["id", "deleted_at"], name: "index_scenes_on_id_and_deleted_at"
+    t.index ["universe_id", "sync_version"], name: "index_scenes_on_universe_id_and_sync_version"
     t.index ["universe_id"], name: "index_scenes_on_universe_id"
+    t.index ["user_id", "sync_version"], name: "index_scenes_on_user_id_and_sync_version"
     t.index ["user_id", "universe_id", "deleted_at"], name: "index_scenes_on_user_id_and_universe_id_and_deleted_at"
     t.index ["user_id"], name: "index_scenes_on_user_id"
+    t.index ["uuid"], name: "index_scenes_on_uuid", unique: true
   end
 
   create_table "schools", force: :cascade do |t|
@@ -3128,9 +3257,14 @@ ActiveRecord::Schema.define(version: 2026_12_10_090000) do
     t.boolean "favorite", default: false
     t.boolean "columns_migrated_from_old_style", default: true
     t.integer "cached_word_count", default: 0
+    t.string "uuid", limit: 36
+    t.bigint "sync_version"
+    t.index ["universe_id", "sync_version"], name: "index_schools_on_universe_id_and_sync_version"
     t.index ["universe_id"], name: "index_schools_on_universe_id"
+    t.index ["user_id", "sync_version"], name: "index_schools_on_user_id_and_sync_version"
     t.index ["user_id", "universe_id", "deleted_at"], name: "index_schools_on_user_id_and_universe_id_and_deleted_at"
     t.index ["user_id"], name: "index_schools_on_user_id"
+    t.index ["uuid"], name: "index_schools_on_uuid", unique: true
   end
 
   create_table "sessions", force: :cascade do |t|
@@ -3178,9 +3312,14 @@ ActiveRecord::Schema.define(version: 2026_12_10_090000) do
     t.boolean "favorite", default: false
     t.boolean "columns_migrated_from_old_style", default: true
     t.integer "cached_word_count", default: 0
+    t.string "uuid", limit: 36
+    t.bigint "sync_version"
+    t.index ["universe_id", "sync_version"], name: "index_sports_on_universe_id_and_sync_version"
     t.index ["universe_id"], name: "index_sports_on_universe_id"
+    t.index ["user_id", "sync_version"], name: "index_sports_on_user_id_and_sync_version"
     t.index ["user_id", "universe_id", "deleted_at"], name: "index_sports_on_user_id_and_universe_id_and_deleted_at"
     t.index ["user_id"], name: "index_sports_on_user_id"
+    t.index ["uuid"], name: "index_sports_on_uuid", unique: true
   end
 
   create_table "stripe_event_logs", force: :cascade do |t|
@@ -3214,6 +3353,27 @@ ActiveRecord::Schema.define(version: 2026_12_10_090000) do
     t.integer "supergroup_id"
   end
 
+  create_table "sync_mutations", force: :cascade do |t|
+    t.integer "user_id", null: false
+    t.string "mutation_id", limit: 64, null: false
+    t.text "result", null: false
+    t.datetime "created_at", null: false
+    t.index ["created_at"], name: "index_sync_mutations_on_created_at"
+    t.index ["user_id", "mutation_id"], name: "index_sync_mutations_on_user_id_and_mutation_id", unique: true
+  end
+
+  create_table "sync_tombstones", force: :cascade do |t|
+    t.integer "user_id", null: false
+    t.string "collection", null: false
+    t.string "record_type", null: false
+    t.bigint "record_id"
+    t.string "uuid", limit: 36, null: false
+    t.string "reason", null: false
+    t.bigint "sync_version", null: false
+    t.datetime "created_at", null: false
+    t.index ["user_id", "sync_version"], name: "index_sync_tombstones_on_user_id_and_sync_version"
+  end
+
   create_table "technologies", force: :cascade do |t|
     t.string "name"
     t.string "description"
@@ -3243,13 +3403,18 @@ ActiveRecord::Schema.define(version: 2026_12_10_090000) do
     t.boolean "favorite", default: false
     t.boolean "columns_migrated_from_old_style", default: true
     t.integer "cached_word_count", default: 0
+    t.string "uuid", limit: 36
+    t.bigint "sync_version"
     t.index ["deleted_at", "id"], name: "index_technologies_on_deleted_at_and_id"
     t.index ["deleted_at", "universe_id"], name: "index_technologies_on_deleted_at_and_universe_id"
     t.index ["deleted_at", "user_id"], name: "index_technologies_on_deleted_at_and_user_id"
     t.index ["id", "deleted_at"], name: "index_technologies_on_id_and_deleted_at"
+    t.index ["universe_id", "sync_version"], name: "index_technologies_on_universe_id_and_sync_version"
     t.index ["universe_id"], name: "index_technologies_on_universe_id"
+    t.index ["user_id", "sync_version"], name: "index_technologies_on_user_id_and_sync_version"
     t.index ["user_id", "universe_id", "deleted_at"], name: "index_technologies_on_user_id_and_universe_id_and_deleted_at"
     t.index ["user_id"], name: "index_technologies_on_user_id"
+    t.index ["uuid"], name: "index_technologies_on_uuid", unique: true
   end
 
   create_table "technology_characters", force: :cascade do |t|
@@ -3648,9 +3813,14 @@ ActiveRecord::Schema.define(version: 2026_12_10_090000) do
     t.string "private_notes"
     t.boolean "favorite", default: false
     t.integer "cached_word_count", default: 0
+    t.string "uuid", limit: 36
+    t.bigint "sync_version"
+    t.index ["universe_id", "sync_version"], name: "index_timelines_on_universe_id_and_sync_version"
     t.index ["universe_id"], name: "index_timelines_on_universe_id"
     t.index ["user_id", "privacy", "deleted_at"], name: "index_timelines_on_user_privacy_deleted"
+    t.index ["user_id", "sync_version"], name: "index_timelines_on_user_id_and_sync_version"
     t.index ["user_id"], name: "index_timelines_on_user_id"
+    t.index ["uuid"], name: "index_timelines_on_uuid", unique: true
   end
 
   create_table "town_citizens", force: :cascade do |t|
@@ -3750,13 +3920,18 @@ ActiveRecord::Schema.define(version: 2026_12_10_090000) do
     t.boolean "favorite", default: false
     t.boolean "columns_migrated_from_old_style", default: true
     t.integer "cached_word_count", default: 0
+    t.string "uuid", limit: 36
+    t.bigint "sync_version"
     t.index ["deleted_at", "id"], name: "index_towns_on_deleted_at_and_id"
     t.index ["deleted_at", "universe_id"], name: "index_towns_on_deleted_at_and_universe_id"
     t.index ["deleted_at", "user_id"], name: "index_towns_on_deleted_at_and_user_id"
     t.index ["id", "deleted_at"], name: "index_towns_on_id_and_deleted_at"
+    t.index ["universe_id", "sync_version"], name: "index_towns_on_universe_id_and_sync_version"
     t.index ["universe_id"], name: "index_towns_on_universe_id"
+    t.index ["user_id", "sync_version"], name: "index_towns_on_user_id_and_sync_version"
     t.index ["user_id", "universe_id", "deleted_at"], name: "index_towns_on_user_id_and_universe_id_and_deleted_at"
     t.index ["user_id"], name: "index_towns_on_user_id"
+    t.index ["uuid"], name: "index_towns_on_uuid", unique: true
   end
 
   create_table "traditions", force: :cascade do |t|
@@ -3772,9 +3947,14 @@ ActiveRecord::Schema.define(version: 2026_12_10_090000) do
     t.boolean "favorite", default: false
     t.boolean "columns_migrated_from_old_style", default: true
     t.integer "cached_word_count", default: 0
+    t.string "uuid", limit: 36
+    t.bigint "sync_version"
+    t.index ["universe_id", "sync_version"], name: "index_traditions_on_universe_id_and_sync_version"
     t.index ["universe_id"], name: "index_traditions_on_universe_id"
+    t.index ["user_id", "sync_version"], name: "index_traditions_on_user_id_and_sync_version"
     t.index ["user_id", "universe_id", "deleted_at"], name: "index_traditions_on_user_id_and_universe_id_and_deleted_at"
     t.index ["user_id"], name: "index_traditions_on_user_id"
+    t.index ["uuid"], name: "index_traditions_on_uuid", unique: true
   end
 
   create_table "universes", force: :cascade do |t|
@@ -3797,13 +3977,17 @@ ActiveRecord::Schema.define(version: 2026_12_10_090000) do
     t.boolean "favorite", default: false
     t.boolean "columns_migrated_from_old_style", default: true
     t.integer "cached_word_count", default: 0
+    t.string "uuid", limit: 36
+    t.bigint "sync_version"
     t.index ["deleted_at", "id"], name: "index_universes_on_deleted_at_and_id"
     t.index ["deleted_at", "user_id"], name: "index_universes_on_deleted_at_and_user_id"
     t.index ["deleted_at"], name: "index_universes_on_deleted_at"
     t.index ["id", "deleted_at"], name: "index_universes_on_id_and_deleted_at"
     t.index ["user_id", "privacy", "deleted_at"], name: "index_universes_on_user_privacy_deleted"
+    t.index ["user_id", "sync_version"], name: "index_universes_on_user_id_and_sync_version"
     t.index ["user_id", "updated_at"], name: "index_universes_on_user_updated"
     t.index ["user_id"], name: "index_universes_on_user_id"
+    t.index ["uuid"], name: "index_universes_on_uuid", unique: true
   end
 
   create_table "user_blockings", force: :cascade do |t|
@@ -3908,9 +4092,14 @@ ActiveRecord::Schema.define(version: 2026_12_10_090000) do
     t.boolean "favorite", default: false
     t.boolean "columns_migrated_from_old_style", default: true
     t.integer "cached_word_count", default: 0
+    t.string "uuid", limit: 36
+    t.bigint "sync_version"
+    t.index ["universe_id", "sync_version"], name: "index_vehicles_on_universe_id_and_sync_version"
     t.index ["universe_id"], name: "index_vehicles_on_universe_id"
+    t.index ["user_id", "sync_version"], name: "index_vehicles_on_user_id_and_sync_version"
     t.index ["user_id", "universe_id", "deleted_at"], name: "index_vehicles_on_user_id_and_universe_id_and_deleted_at"
     t.index ["user_id"], name: "index_vehicles_on_user_id"
+    t.index ["uuid"], name: "index_vehicles_on_uuid", unique: true
   end
 
   create_table "votables", force: :cascade do |t|

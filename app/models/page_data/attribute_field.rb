@@ -1,5 +1,6 @@
 class AttributeField < ApplicationRecord
   acts_as_paranoid
+  include Syncable
 
   validates :name, presence: true
 
@@ -12,6 +13,7 @@ class AttributeField < ApplicationRecord
   validates_presence_of :user_id
 
   acts_as_list scope: [:user_id, :attribute_category_id]
+  sync_list_siblings :user_id, :attribute_category_id
 
   include HasAttributes
   include Serendipitous::Concern

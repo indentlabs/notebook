@@ -6,10 +6,17 @@ module Oauth
 
     layout 'application'
 
+    before_action :grant_first_party_everything, only: [:new]
     before_action :load_consent_choices, only: [:new]
     before_action :apply_consent_choices, only: [:create]
 
     private
+
+    # The official app skips the consent screen (Doorkeeper's skip_authorization) and always
+    # reaches every universe, which offline sync needs.
+    def grant_first_party_everything
+      params.delete(:universe_scope) if Doorkeeper::Application.find_by(uid: params[:client_id].to_s)&.first_party?
+    end
 
     def load_consent_choices
       @consent_universes = ApiPagePresenter.readable_scope(Universe, ApiCredential.session(current_user)).order(:name).to_a

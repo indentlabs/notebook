@@ -3,7 +3,8 @@
 # token issued to a connected app like Claude or ChatGPT (Doorkeeper::AccessToken), or the
 # site's own pages using the signed-in session.
 #
-# Scopes: "read" (view only) and "write" (view and edit). Agents can never delete.
+# Scopes: "read" (view only) and "write" (view and edit). Agents and third-party apps can never
+# delete; only the site itself and the official mobile app (a first-party OAuth app) can.
 # Universe scope: which universes the user allowed (see UniverseScope).
 class ApiCredential
   attr_reader :user, :scopes, :api_key, :oauth_token, :universe_scope
@@ -49,6 +50,17 @@ class ApiCredential
 
   def can_write?
     allows?(:write)
+  end
+
+  # The official Notebook.ai mobile app (see oauth_applications.first_party)
+  def first_party?
+    oauth_application&.first_party? || false
+  end
+
+  # Moving pages to the trash and deleting template fields. Never for personal access tokens
+  # or third-party apps, so an AI assistant can't delete anything.
+  def can_delete?
+    session? || (first_party? && can_write?)
   end
 
   # Whether a page, document or universe is inside the universes this credential may use
