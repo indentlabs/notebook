@@ -3,8 +3,8 @@
 
   field_id = "#{content_name}_#{field.name}"
   value = nil
-  if f.object.respond_to?(field.name.to_sym)
-    value = f.object.send(field.name.to_sym)
+  if AttributeField.page_column?(f.object, field.name)
+    value = AttributeField.page_column_value(f.object, field.name)
   else
     value = field.attribute_values.find_by(
       user: f.object.user,
