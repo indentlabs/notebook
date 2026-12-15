@@ -111,3 +111,14 @@ namespace :billing_plans do
     puts "Done. There are #{BillingPlan.count} billing plans now."
   end
 end
+namespace :promotions do
+  desc "Queue the upload space check for everyone whose promo code is still running (codes redeemed before it was queued automatically)"
+  task queue_upload_space_checks: :environment do
+    queued = 0
+    Promotion.active.group(:user_id).maximum(:expires_at).each do |user_id, expires_at|
+      PremiumDowngradeJob.set(wait_until: expires_at + 1.minute).perform_later(user_id)
+      queued += 1
+    end
+    puts "Queued upload space checks for #{queued} users."
+  end
+end

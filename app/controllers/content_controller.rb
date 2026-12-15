@@ -375,6 +375,11 @@ class ContentController < ApplicationController
       upload_files(params['image_uploads'], content_type.name, @content.id)
     end
 
+    # The gallery's no-JavaScript form posts its files as nested image fields.
+    # Store them through ImageUploadService like every other upload.
+    nested_files = nested_gallery_files(params[content_type.name.downcase])
+    upload_files(nested_files, content_type.name, @content.id) if nested_files.any?
+
     if @content.is_a?(Universe) && params.key?('contributors') && @content.user == current_user
       params[:contributors][:email].reject(&:blank?).each do |email|
         ContributorService.invite_contributor_to_universe(universe: @content, email: email.downcase)
@@ -916,8 +921,7 @@ class ContentController < ApplicationController
     params.require(content_class).except(:page_tags, :_destroy, :user_id).permit(
       content_param_list + [
         :deleted_at,
-        :document_entity_id,
-        { image_uploads_attributes: [:id, :src, :privacy, :_destroy] }
+        :document_entity_id
       ]
     )
   end
