@@ -12,7 +12,7 @@ module Api
 
       def page_name
         return 'Page not found' if @content.nil?
-        return @content.name if @content.readable_by?(current_user || User.new)
+        return @content.name if @content.readable_by?(current_user)
 
         ContentFormatterService.private_label(@content.class)
       end

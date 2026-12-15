@@ -265,7 +265,7 @@ class PageCollectionsController < ApplicationController
 
   # A page can go private after it's accepted into a collection, so check before showing it
   def hide_unreadable_pages
-    viewer = current_user || User.new
+    viewer = current_user
     @pages = @pages.select { |submission| submission.content&.readable_by?(viewer) }
     @editor_picks = @editor_picks&.select { |submission| submission.content&.readable_by?(viewer) }
   end

@@ -121,7 +121,7 @@ class ContentController < ApplicationController
     @gallery_count += @basil_images.count
 
     # The associations and timelines tabs name other pages, so they only list ones the viewer can read
-    viewer = current_user || User.new
+    viewer = current_user
 
     # Associations count
     @visible_references = []
@@ -194,7 +194,7 @@ class ContentController < ApplicationController
       end
     end
 
-    if (current_user || User.new).can_read?(@content)
+    if @content.readable_by?(current_user)
       respond_to do |format|
         format.html { render 'content/show', locals: { content: @content } }
         format.json { render json: @serialized_content.data }
@@ -456,7 +456,7 @@ class ContentController < ApplicationController
     @content = content_type.find_by(id: params[:id])
     return redirect_to(root_path, notice: "You don't have permission to view that content.") if @content.nil?
     @serialized_content = ContentSerializer.new(@content, viewing_user: current_user)
-    return redirect_to(root_path, notice: "You don't have permission to view that content.") unless @content.updatable_by?(current_user || User.new)
+    return redirect_to(root_path, notice: "You don't have permission to view that content.") unless @content.updatable_by?(current_user)
 
     # Generate changelog statistics and data
     @stats = ChangelogStatsService.new(@content)

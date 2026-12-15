@@ -16,9 +16,6 @@ class ContentPageAuthorizer < CoreContentAuthorizer
   end
 
   def readable_by?(user)
-    # Signed-out visitors arrive as a blank User.new; treat them as no user.
-    user = nil if user && user.id.nil?
-
     return true if PermissionService.content_is_public?(content: resource)
     return true if PermissionService.user_owns_content?(user: user, content: resource)
 
@@ -32,9 +29,6 @@ class ContentPageAuthorizer < CoreContentAuthorizer
   end
 
   def updatable_by?(user)
-    # Signed-out visitors arrive as a blank User.new; treat them as no user.
-    user = nil if user && user.id.nil?
-
     return true if PermissionService.user_owns_content?(user: user, content: resource)
     
     if resource.page_type == 'Universe'
@@ -47,9 +41,6 @@ class ContentPageAuthorizer < CoreContentAuthorizer
   end
 
   def deletable_by?(user)
-    # Signed-out visitors arrive as a blank User.new; treat them as no user.
-    user = nil if user && user.id.nil?
-
     [
       PermissionService.user_owns_content?(user: user, content: resource)
     ].any?

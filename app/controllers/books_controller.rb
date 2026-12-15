@@ -20,7 +20,7 @@ class BooksController < ApplicationController
       return redirect_to root_path, notice: "That book doesn't exist!"
     end
 
-    unless (current_user || User.new).can_read?(@book)
+    unless @book.readable_by?(current_user)
       return redirect_to root_path, notice: "You don't have permission to view that book."
     end
 
@@ -185,8 +185,7 @@ class BooksController < ApplicationController
       source = :universe
     end
 
-    viewer = current_user || User.new
-    [characters.select { |character| viewer.can_read?(character) }, source]
+    [characters.select { |character| character.readable_by?(current_user) }, source]
   end
 
   # Characters that document analysis has linked to one of this book's chapters.
