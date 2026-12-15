@@ -138,7 +138,7 @@ class TimelinesController < ApplicationController
   def update
     # The gallery's no-JavaScript form posts files here; everything else on
     # the editor saves over XHR and gets JSON back.
-    gallery_files = params.dig(:timeline, :image_uploads_attributes)&.values&.map { |attrs| attrs[:src] }&.compact_blank
+    gallery_files = nested_gallery_files(params[:timeline])
     if gallery_files.present?
       errors = upload_gallery_images(@timeline, gallery_files)
       flash[:alert] = errors.to_sentence if errors.any?
