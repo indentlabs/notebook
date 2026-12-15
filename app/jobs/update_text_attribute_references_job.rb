@@ -7,6 +7,15 @@ class UpdateTextAttributeReferencesJob < ApplicationJob
     attribute = Attribute.find_by(id: attribute_id)
     return unless attribute.present?
 
+    # Owner-only fields (private notes) never create references: the references view would
+    # show their text to other readers. Clear any made before this check existed.
+    if PageReference.owner_only_field?(attribute.attribute_field)
+      attribute.entity&.outgoing_page_references
+        &.where(attribute_field_id: attribute.attribute_field_id)
+        &.destroy_all
+      return
+    end
+
     # Create PageReferences for mentioned pages
     tokens = ContentFormatterService.tokens_to_replace(attribute.value)
     if tokens.any?
