@@ -48,6 +48,9 @@ module SyncSerializer
       category_uuid: category_uuid,
       category_id:   field.attribute_category_id,
       name:          field.name,
+      # The default template's key for this field ("role"), kept when the field is renamed;
+      # nil for fields the user added. Lets a device match its default fields to the user's.
+      source:        field.old_column_source.presence,
       label:         field.label,
       field_type:    field.field_type,
       field_options: field.field_options.presence || {},

@@ -45,6 +45,12 @@ templates those pages use, and their field values. Four collections:
 Templates of other people whose pages the user can see (universe owners and co-contributors)
 are included, since their pages use their own templates.
 
+Default template rows carry the key they have in `config/attributes/*.yml`: a category's `name`
+(`"overview"`) and a field's `source` (`"role"`, null for fields the user added). Both stay the
+same when the user renames the row, so a device can match its built-in default templates to the
+user's. Deleted template rows come in the pull too (with `deleted_at`), so a device can tell a
+field the user deleted from one they never had.
+
 Rows refer to each other by `uuid`. Integer `id`s are included for the REST API. Link values
 are stored as a JSON list of page codes with integer ids (`["Location-4"]`); match them to
 local pages by `type` + `id`. Tag values are tags joined by `,,,|||,,,`. The universe field's
