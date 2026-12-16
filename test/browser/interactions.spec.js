@@ -243,4 +243,15 @@ test.describe('document editor: Wordsmith', () => {
     expect((await linked).ok()).toBeTruthy();
     await expect(link).toHaveCount(0);
   });
+
+  test('finds the other forms of a word', async ({ page }) => {
+    await openWordsmith(page);
+    await search(page).fill('lift');
+    await expect(panel(page)).toContainText('Not in this document');
+    await page.keyboard.press('Enter');
+    await panel(page).locator('.js-wordsmith-forms').click();
+    await expect(panel(page)).toContainText('Used once');
+    await panel(page).getByRole('button', { name: 'Next match' }).click();
+    await expect(panel(page)).toContainText('1 of 1');
+  });
 });

@@ -87,6 +87,28 @@ class Wordsmith::LookupTest < ActiveSupport::TestCase
     assert_equal ['cunning'], running[:rhymes].flat_map { |group| group[:words] }
   end
 
+  test "lists the other forms of a word, so the editor can find them all" do
+    assert_equal %w(run ran runs running), lookup('run')[:forms]
+    assert_equal %w(run ran runs running), lookup('ran')[:forms], 'forms are those of the base form'
+    assert_equal %w(grief griefs griefing griefed), lookup('grief')[:forms]
+  end
+
+  test "works out the forms a word might take" do
+    forms = ->(word, **options) { Wordsmith::Lookup.possible_forms(word, **options) }
+
+    assert_equal %w(glance glances glancing glanced), forms.('glance')
+    assert_equal %w(carry carries carrying carried), forms.('carry')
+    assert_equal %w(die dies dying died), forms.('die')
+    assert_equal %w(watch watches watching watched), forms.('watch')
+    assert_equal %w(hop hops hopping hopped), forms.('hop', syllables: 1)
+    assert_equal %w(travel travels traveling travelling traveled travelled), forms.('travel', syllables: 2)
+    assert_equal %w(big bigs bigging bigged bigger biggest), forms.('big', adjective: true, syllables: 1)
+    assert_equal %w(see saw seen sees seeing), forms.('see'), 'irregular words skip the regular past tense'
+    assert_equal %w(good better best goods gooding), forms.('good', adjective: true)
+    assert_equal %w(be am is are was were been being), forms.('be')
+    assert_equal ['ice cream'], forms.('ice cream')
+  end
+
   test "words without thesaurus entries use their base form's related words" do
     result = lookup('vehemently')
 

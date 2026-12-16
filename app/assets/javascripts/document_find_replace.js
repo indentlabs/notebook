@@ -91,6 +91,20 @@
     return matches;
   }
 
+  // Every match of any of several terms (the forms of a word, say), in document
+  // order. Where two overlap, the one that starts first wins, then the longer.
+  function findAnyInText(text, terms, options) {
+    var all = [];
+    terms.forEach(function (term) { all = all.concat(findInText(text, term, options)); });
+    all.sort(function (a, b) { return a.start - b.start || b.end - a.end; });
+
+    var matches = [];
+    all.forEach(function (match) {
+      if (!matches.length || match.start >= matches[matches.length - 1].end) matches.push(match);
+    });
+    return matches;
+  }
+
   var CLOSING_PUNCTUATION = /[.,;:!?)\]}"'”’…—-]/;
   var OPENING_PUNCTUATION = /[(\[{"'“‘]/;
 
@@ -274,10 +288,12 @@
   }
 
   // Every match in the editor: { index, matches: [{ start, end, range }] }, where each
-  // range is a StaticRange that's only good until the editor next changes.
+  // range is a StaticRange that's only good until the editor next changes. The term
+  // can be a list of terms, to find any of them.
   function find(root, term, options) {
     var index = indexText(root);
-    var matches = findInText(index.text, term, options).map(function (m) {
+    var found = Array.isArray(term) ? findAnyInText(index.text, term, options) : findInText(index.text, term, options);
+    var matches = found.map(function (m) {
       m.range = staticRangeFor(index, m.start, m.end);
       return m;
     });
@@ -390,6 +406,7 @@
     cleanTerm: cleanTerm,
     buildPattern: buildPattern,
     findInText: findInText,
+    findAnyInText: findAnyInText,
     deletionSpan: deletionSpan,
     editSpans: editSpans,
     matchCapitals: matchCapitals,

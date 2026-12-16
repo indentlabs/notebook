@@ -38,8 +38,17 @@ module Wordsmith
       'woke' => 'wake', 'woken' => 'wake', 'wept' => 'weep', 'crept' => 'creep', 'knelt' => 'kneel', 'dealt' => 'deal',
       'dreamt' => 'dream', 'leapt' => 'leap', 'clung' => 'cling', 'flung' => 'fling', 'stung' => 'sting', 'swung' => 'swing',
       'children' => 'child', 'feet' => 'foot', 'teeth' => 'tooth', 'mice' => 'mouse', 'geese' => 'goose', 'people' => 'person',
-      'better' => 'good', 'best' => 'good', 'worse' => 'bad', 'worst' => 'bad'
+      'better' => 'good', 'best' => 'good', 'worse' => 'bad', 'worst' => 'bad',
+      'rode' => 'ride', 'ridden' => 'ride', 'drank' => 'drink', 'drunk' => 'drink', 'blew' => 'blow', 'blown' => 'blow',
+      'shot' => 'shoot', 'sold' => 'sell', 'won' => 'win', 'laid' => 'lay', 'shone' => 'shine', 'stuck' => 'stick',
+      'sank' => 'sink', 'sunk' => 'sink', 'hung' => 'hang', 'dug' => 'dig', 'fed' => 'feed', 'bled' => 'bleed',
+      'bent' => 'bend', 'lent' => 'lend', 'swept' => 'sweep', 'left' => 'leave', 'lit' => 'light', 'bound' => 'bind',
+      'spun' => 'spin', 'sprang' => 'spring', 'sprung' => 'spring', 'shrank' => 'shrink', 'shrunk' => 'shrink',
+      'women' => 'woman', 'knives' => 'knife', 'wives' => 'wife', 'wolves' => 'wolf'
     }.freeze
+
+    # Forms of "be" don't follow any rule, and the rules would offer "bed" and "bing".
+    FORMS_OF_BE = %w(be am is are was were been being).freeze
 
     ARPABET_IPA = {
       'AA' => 'ɑ', 'AE' => 'æ', 'AH' => 'ʌ', 'AO' => 'ɔ', 'AW' => 'aʊ', 'AY' => 'aɪ', 'B' => 'b', 'CH' => 'tʃ', 'D' => 'd',
@@ -98,18 +107,80 @@ module Wordsmith
         related:       related_entry&.parsed_related || [],
         related_to:    related_entry && related_entry != (lemma || surface) ? related_entry.word : nil,
         rhymes:        rhymes_for(sounds),
-        near_rhymes:   near_rhymes_for(sounds)
+        near_rhymes:   near_rhymes_for(sounds),
+        forms:         forms_for(lemma || surface)
       }
+    end
+
+    # The spellings a word may take in a sentence, the word itself first: "run", "ran",
+    # "runs", "running". It's SUFFIX_RULES and IRREGULAR_FORMS run in reverse, so some
+    # of what it returns aren't words ("bigs"); that's harmless, since nobody writes
+    # them. What isn't harmless is a real but different word, which forms_for removes.
+    def self.possible_forms(word, adjective: false, syllables: nil)
+      return [word] if word.include?(' ') || word.length < 2 || word !~ /\A[a-z]+\z/
+      return FORMS_OF_BE if word == 'be'
+
+      irregular      = IRREGULAR_FORMS.select { |_, base| base == word }.keys
+      stem_without_e = word.end_with?('e') && !word.end_with?('ee', 'ye', 'oe') ? word.chomp('e') : nil
+      consonant_y    = word =~ /[^aeiou]y\z/
+      doubled        = word =~ /[^aeiou][aeiou][^aeiouwxy]\z/ ? word + word[-1] : nil
+
+      forms = [word] + irregular
+
+      # Plurals and "she runs"
+      forms << (consonant_y ? "#{word.chomp('y')}ies" : (word =~ /(s|x|z|ch|sh)\z/ ? "#{word}es" : "#{word}s"))
+
+      # A word with irregular forms doesn't also take the regular ones ("runned", "gooder")
+      endings = ['ing']
+      endings << 'ed' if irregular.empty?
+      endings += %w(er est) if adjective && irregular.empty?
+
+      endings.each do |ending|
+        if word.end_with?('ie') && ending == 'ing'
+          forms << "#{word.chomp('ie')}ying"
+        elsif consonant_y && ending != 'ing'
+          forms << "#{word.chomp('y')}i#{ending}"
+        elsif stem_without_e
+          forms << "#{stem_without_e}#{ending}"
+        else
+          # "running" doubles its consonant; longer words do or don't by dialect
+          # ("traveled", "travelled"), and one-syllable words always do
+          forms << "#{word}#{ending}" unless doubled && syllables == 1
+          forms << "#{doubled}#{ending}" if doubled
+        end
+      end
+
+      forms.uniq
     end
 
     private
 
-    def base_form_entry
-      candidates = [IRREGULAR_FORMS[@query]].compact
-      SUFFIX_RULES.each do |suffix, replacement|
-        next unless @query.end_with?(suffix)
+    # The forms of a word the editor should find along with it ("runs", "running" and
+    # "ran" for "run"): possible_forms, less any that the dictionary knows as a
+    # different word ("hoping" is not a form of "hop").
+    def forms_for(entry)
+      adjective = entry.parsed_senses.any? { |sense| sense['pos'].to_s.start_with?('adj') }
+      candidates = self.class.possible_forms(entry.word, adjective: adjective, syllables: entry.syllables)
+      return candidates if entry.word == 'be'
 
-        stem = @query.delete_suffix(suffix) + replacement
+      words_of_their_own = WordsmithEntry.where(word: candidates).where.not(senses: nil).pluck(:word).to_set
+
+      candidates.select do |candidate|
+        candidate == entry.word ||
+          !words_of_their_own.include?(candidate) ||
+          IRREGULAR_FORMS[candidate] == entry.word ||
+          candidate.end_with?('ying') && entry.word.end_with?('ie') ||
+          candidate.start_with?(entry.word + entry.word[-1]) || # a doubled consonant can only be this word's
+          base_form_entry(candidate)&.word == entry.word
+      end
+    end
+
+    def base_form_entry(word = @query)
+      candidates = [IRREGULAR_FORMS[word]].compact
+      SUFFIX_RULES.each do |suffix, replacement|
+        next unless word.end_with?(suffix)
+
+        stem = word.delete_suffix(suffix) + replacement
         next if stem.length < 3
 
         candidates << stem

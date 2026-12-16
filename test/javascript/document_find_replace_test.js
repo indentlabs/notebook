@@ -140,3 +140,13 @@ test('names and acronyms in a sentence do not capitalise their replacement', () 
   assert.equal(swap('WALKED HOME', 'walked', 'McStride'), 'McStride');
   assert.equal(swap('Walked home', 'walked', ''), '');
 });
+
+test('finding any of several forms returns them in document order without overlaps', () => {
+  const text = 'He ran. She runs, and running is what runners do. Run!';
+  const matches = DocumentFind.findAnyInText(text, ['run', 'ran', 'runs', 'running'], { wholeWord: true });
+  assert.deepEqual(matches.map(m => text.slice(m.start, m.end)), ['ran', 'runs', 'running', 'Run']);
+
+  // Without whole words, "run" is inside "running": the longer match is the one kept
+  const loose = DocumentFind.findAnyInText('running', ['run', 'running'], {});
+  assert.deepEqual(loose.map(m => 'running'.slice(m.start, m.end)), ['running']);
+});

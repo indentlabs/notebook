@@ -13,6 +13,7 @@
 (function() {
   const MAX_SELECTION_LENGTH = 60;
   const MAX_SELECTION_WORDS = 4;
+  const MAX_SPOKEN_LENGTH = 2000;
   const RELATED_PREVIEW_COUNT = 30;
   const COLLAPSED_SECTIONS_KEY = 'wordsmithCollapsedSections';
   const FIND_OPTIONS_KEY = 'wordsmithFindOptions';
@@ -267,7 +268,7 @@
   }
 
   document.addEventListener('alpine:init', function() {
-    const findOptions = readStoredJSON(FIND_OPTIONS_KEY, { matchCase: false, wholeWord: true });
+    const findOptions = readStoredJSON(FIND_OPTIONS_KEY, { matchCase: false, wholeWord: true, otherForms: false });
 
     Alpine.store('wordsmith', {
       active: false,
@@ -287,6 +288,8 @@
       findTerm: '',
       matchCase: findOptions.matchCase,
       wholeWord: findOptions.wholeWord,
+      otherForms: findOptions.otherForms, // also find "runs", "running" and "ran" for "run"
+      formsFound: 0,     // how many different forms the matches are, while otherForms is on
       matchCount: 0,
       current: -1,       // index of the current match, or -1 before the writer steps through them
       currentSnippet: null,
@@ -301,6 +304,11 @@
       checkItem: null,   // key of the item picked in it, or null while its overview is lit
       checkGroups: [],   // what the open check found: [{ id, title, hint, empty, items }]
       checkSummaries: {},
+
+      // Hear it
+      canSpeak: typeof window.speechSynthesis !== 'undefined' && typeof window.SpeechSynthesisUtterance === 'function',
+      speaking: false,
+      selectedText: '',  // what's highlighted in the editor right now
 
       // The writer's Notebook pages
       linkedPages: {},   // { "Character-12": true } for the pages linked to this document
@@ -396,6 +404,8 @@
       show(data) {
         this.result = data;
         this.status = !data.available ? 'unavailable' : (data.found ? 'found' : 'not_found');
+        // The entry says which other forms the word has; find those too if that's switched on
+        if (this.includingForms) this.refreshMatches();
       },
 
       // Back to the word before this one, or out of the word view when there wasn't one.
@@ -503,7 +513,7 @@
 
         if (editor && typeof DocumentFind !== 'undefined') {
           if (view === 'word') {
-            if (this.findTerm) findState.found = DocumentFind.find(editor, this.findTerm, { matchCase: this.matchCase, wholeWord: this.wholeWord });
+            if (this.findTerm) findState.found = DocumentFind.find(editor, this.includingForms ? this.formsToFind : this.findTerm, { matchCase: this.matchCase, wholeWord: this.wholeWord });
           } else if (this.active) {
             const index = DocumentFind.indexText(editor);
             if (view === 'check') {
@@ -515,6 +525,9 @@
         }
 
         this.matchCount = findState.found ? findState.found.matches.length : 0;
+        this.formsFound = this.includingForms && findState.found
+          ? new Set(findState.found.matches.map(m => findState.found.index.text.slice(m.start, m.end).toLowerCase())).size
+          : 0;
 
         let current = -1;
         if (findState.marker && this.matchCount) {
@@ -574,9 +587,32 @@
         this.saveFindOptions();
       },
 
+      toggleOtherForms() {
+        this.otherForms = !this.otherForms;
+        this.saveFindOptions();
+      },
+
       saveFindOptions() {
-        writeStoredJSON(FIND_OPTIONS_KEY, { matchCase: this.matchCase, wholeWord: this.wholeWord });
+        writeStoredJSON(FIND_OPTIONS_KEY, { matchCase: this.matchCase, wholeWord: this.wholeWord, otherForms: this.otherForms });
+        findState.marker = null;
         this.refreshMatches();
+      },
+
+      // The forms of the word in the search box, when the dictionary entry showing is
+      // for that word: ["run", "ran", "runs", "running"]. Null when there's only one.
+      get formsToFind() {
+        const forms = this.status === 'found' && this.result && this.result.forms;
+        if (!forms || forms.length < 2 || !forms.includes(normalize(this.findTerm))) return null;
+        return forms;
+      },
+
+      get includingForms() {
+        return this.otherForms && !!this.formsToFind;
+      },
+
+      get otherFormsLabel() {
+        const forms = this.formsToFind;
+        return 'Include other forms' + (forms ? ' (' + forms.filter(form => form !== normalize(this.findTerm)).slice(0, 2).join(', ') + '\u2026)' : '');
       },
 
       toggleReplace(open = !this.replaceOpen) {
@@ -623,6 +659,7 @@
         if (this.current >= 0) return (this.current + 1).toLocaleString() + ' of ' + total;
         if (this.view === 'check') return this.matchCount ? total + ' highlighted' : 'Nothing to highlight';
         if (!this.matchCount) return 'Not in this document';
+        if (this.formsFound > 1) return plural(this.matchCount, 'use', 'uses') + ', ' + plural(this.formsFound, 'form', 'forms');
         return this.matchCount === 1 ? 'Used once' : 'Used ' + total + ' times';
       },
 
@@ -684,6 +721,37 @@
         findState.marker = null;
         this.refreshMatches();
         if (this.checkItem) this.next();
+      },
+
+      // What the speaker button would read: a passage highlighted in the editor (to hear
+      // how a line sounds), or else the word being looked at.
+      get textToSpeak() {
+        const selected = this.selectedText;
+        if (selected && normalize(selected) !== this.query) return selected.slice(0, MAX_SPOKEN_LENGTH);
+        return this.input || (this.result && this.result.word) || '';
+      },
+
+      get speakLabel() {
+        if (this.speaking) return 'Stop';
+        return this.selectedText && normalize(this.selectedText) !== this.query ? 'Hear the selected text' : 'Hear it';
+      },
+
+      // Read it aloud with the device's own voice; pressing again stops.
+      speak() {
+        if (!this.canSpeak) return;
+
+        window.speechSynthesis.cancel();
+        if (this.speaking) {
+          this.speaking = false;
+          return;
+        }
+
+        const utterance = new SpeechSynthesisUtterance(this.textToSpeak);
+        utterance.lang = document.documentElement.lang || 'en';
+        utterance.rate = 0.9;
+        utterance.onend = utterance.onerror = () => { this.speaking = false; };
+        this.speaking = true;
+        window.speechSynthesis.speak(utterance);
       },
 
       // The writer's pages called what's in the search box, for the card above the
@@ -833,9 +901,14 @@
         }
       },
 
+      // "ran" and "running" can't all become the same word, so Replace all is for one form
+      get canReplaceAll() {
+        return this.matchCount > 0 && !this.includingForms;
+      },
+
       replaceAll() {
         this.refreshMatches();
-        if (!this.matchCount) return;
+        if (!this.canReplaceAll) return;
 
         const editor = editorElement();
         findState.undoSnapshot = editor.innerHTML;
@@ -944,6 +1017,7 @@
     if (selection.rangeCount && editor.contains(selection.anchorNode)) {
       findState.caret = startOf(selection.getRangeAt(0));
     }
+    if (store.active) store.selectedText = editorSelectionText();
 
     clearTimeout(selectionTimer);
     selectionTimer = setTimeout(() => store.active ? store.lookupSelection() : nudgeTab(store), 300);

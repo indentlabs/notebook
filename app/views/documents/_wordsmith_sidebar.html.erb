@@ -13,7 +13,7 @@
   with js-wordsmith-* classes rather than ids, since there are two copies.
 %>
 <div class="js-wordsmith-panel p-4 space-y-4 text-sm"
-     data-watch-words="<%= current_user.wordsmith_watch_words.order(:word).pluck(:word).to_json %>">
+     data-watch-words="<%= (@wordsmith_watch_words ||= current_user.wordsmith_watch_words.order(:word).pluck(:word)).to_json %>">
   <!-- Search -->
   <form @submit.prevent="$store.wordsmith.onSearchEnter(false)" class="flex items-center gap-1.5" role="search">
     <button type="button"
@@ -56,6 +56,11 @@
               :class="$store.wordsmith.wholeWord ? 'bg-teal-100 text-teal-800 dark:bg-teal-900 dark:text-teal-100' : 'text-gray-400 hover:bg-gray-100 hover:text-gray-700 dark:text-gray-500 dark:hover:bg-gray-700 dark:hover:text-gray-200'"
               class="tooltip-bottom w-7 h-7 rounded-md text-xs font-semibold transition-colors"
               data-tooltip="Whole words only" aria-label="Whole words only"><span class="border-b-2 border-current leading-none">ab</span></button>
+      <button type="button" x-show="$store.wordsmith.formsToFind" @click="$store.wordsmith.toggleOtherForms()"
+              :aria-pressed="$store.wordsmith.otherForms.toString()"
+              :class="$store.wordsmith.otherForms ? 'bg-teal-100 text-teal-800 dark:bg-teal-900 dark:text-teal-100' : 'text-gray-400 hover:bg-gray-100 hover:text-gray-700 dark:text-gray-500 dark:hover:bg-gray-700 dark:hover:text-gray-200'"
+              class="js-wordsmith-forms tooltip-bottom-end w-7 h-7 rounded-md text-xs font-semibold transition-colors"
+              :data-tooltip="$store.wordsmith.otherFormsLabel" aria-label="Include other forms">+s</button>
 
       <span class="w-px h-4 mx-1 bg-gray-200 dark:bg-gray-600" aria-hidden="true"></span>
 
@@ -97,11 +102,14 @@
                 class="tooltip-bottom-start flex-1 px-3 py-2 rounded-md border border-gray-300 dark:border-gray-600 text-xs font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-40 disabled:pointer-events-none transition-colors"
                 :data-tooltip="($store.wordsmith.isDeleting ? 'Delete' : 'Replace') + ' and go to the next match (Enter)'"
                 x-text="$store.wordsmith.isDeleting ? 'Delete' : 'Replace'"></button>
-        <button type="button" @click="$store.wordsmith.replaceAll()" :disabled="!$store.wordsmith.matchCount"
+        <button type="button" @click="$store.wordsmith.replaceAll()" :disabled="!$store.wordsmith.canReplaceAll"
                 class="flex-1 px-3 py-2 rounded-md bg-teal-600 hover:bg-teal-700 text-xs font-medium text-white disabled:opacity-40 disabled:pointer-events-none transition-colors"
                 x-text="$store.wordsmith.isDeleting ? 'Delete all' : 'Replace all'"></button>
       </div>
-      <p x-show="$store.wordsmith.status === 'found' && !$store.wordsmith.replacedCount" class="text-xs text-gray-400 dark:text-gray-500">
+      <p x-show="$store.wordsmith.includingForms" class="text-xs text-gray-400 dark:text-gray-500">
+        Replace all is off while other forms are included: they can't all become the same word.
+      </p>
+      <p x-show="$store.wordsmith.status === 'found' && !$store.wordsmith.replacedCount && !$store.wordsmith.includingForms" class="text-xs text-gray-400 dark:text-gray-500">
         Click a word below to replace with it.
       </p>
     </div>
@@ -323,6 +331,14 @@
       <div>
         <h3 class="text-2xl font-semibold text-gray-900 dark:text-white break-words" x-text="$store.wordsmith.result.word"></h3>
         <div class="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1 text-xs text-gray-500 dark:text-gray-400">
+          <template x-if="$store.wordsmith.canSpeak">
+            <button type="button" @click="$store.wordsmith.speak()"
+                    :class="$store.wordsmith.speaking ? 'text-teal-600 dark:text-teal-300' : 'text-gray-400 hover:text-teal-600 dark:hover:text-teal-300'"
+                    class="js-wordsmith-speak tooltip-bottom-start -ml-1 p-1 rounded-md transition-colors"
+                    :data-tooltip="$store.wordsmith.speakLabel" :aria-label="$store.wordsmith.speakLabel">
+              <i class="material-icons text-base leading-none" aria-hidden="true" x-text="$store.wordsmith.speaking ? 'stop_circle' : 'volume_up'"></i>
+            </button>
+          </template>
           <template x-if="$store.wordsmith.result.pronunciation">
             <span class="font-mono" x-text="'/' + $store.wordsmith.result.pronunciation.ipa + '/'"></span>
           </template>
