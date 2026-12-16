@@ -55,6 +55,8 @@ module Syncable
     when Attribute         then 'values'
     when Document          then 'documents'
     when Timeline          then 'timelines'
+    when TimelineEvent     then 'timeline_events'
+    when Folder            then 'folders'
     else                        'pages'
     end
   end
@@ -65,13 +67,21 @@ module Syncable
     when Attribute
       entity = entity_type.safe_constantize&.with_deleted&.find_by(id: entity_id)
       entity ? entity.sync_audience_ids : [user_id]
-    when AttributeCategory, AttributeField
+    when AttributeCategory, AttributeField, Folder
       [user_id]
+    when TimelineEvent
+      timeline = Timeline.with_deleted.find_by(id: timeline_id)
+      timeline ? timeline.sync_audience_ids : []
     when Universe
       [user_id] + SyncTombstone.universe_viewer_ids(id)
     else
       [user_id] + SyncTombstone.universe_viewer_ids(try(:universe_id))
     end.compact.uniq
+  end
+
+  # Tells devices to drop this row for good
+  def record_sync_tombstones_for_hard_delete
+    SyncTombstone.record!(user_ids: sync_audience_ids, record: self, collection: sync_collection, reason: 'deleted')
   end
 
   private
@@ -87,10 +97,6 @@ module Syncable
     scopes.uniq.each do |conditions|
       SyncVersion.bump_all!(self.class.unscoped.where(conditions).where(deleted_at: nil).where.not(id: id))
     end
-  end
-
-  def record_sync_tombstones_for_hard_delete
-    SyncTombstone.record!(user_ids: sync_audience_ids, record: self, collection: sync_collection, reason: 'deleted')
   end
 
   # Contributors of the old universe who can't see the new one lose this page

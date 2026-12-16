@@ -79,4 +79,98 @@ module SyncSerializer
       version:    value.sync_version
     }
   end
+
+  # Writing: documents, their folders, timelines and timeline events. Tags are a list of tag
+  # names; linked pages are a list of page codes ("Character-12"), like link field values.
+
+  def document(document, universe_uuid:, folder_uuid:, tags:, linked_pages:)
+    {
+      uuid:              document.uuid,
+      id:                document.id,
+      user_id:           document.user_id,
+      title:             document.title,
+      body:              document.body,
+      synopsis:          document.synopsis,
+      notes_text:        document.notes_text,
+      universe_uuid:     universe_uuid,
+      universe_id:       document.universe_id,
+      folder_uuid:       folder_uuid,
+      folder_id:         document.folder_id,
+      privacy:           document.privacy,
+      status:            document.status,
+      favorite:          document.favorite ? true : false,
+      cached_word_count: document.cached_word_count,
+      tags:              tags,
+      linked_pages:      linked_pages,
+      archived_at:       document.archived_at,
+      deleted_at:        document.deleted_at,
+      created_at:        document.created_at,
+      updated_at:        document.updated_at,
+      version:           document.sync_version
+    }
+  end
+
+  def folder(folder, parent_folder_uuid:)
+    {
+      uuid:               folder.uuid,
+      id:                 folder.id,
+      user_id:            folder.user_id,
+      title:              folder.title,
+      context:            folder.context,
+      parent_folder_uuid: parent_folder_uuid,
+      parent_folder_id:   folder.parent_folder_id,
+      deleted_at:         nil,
+      created_at:         folder.created_at,
+      updated_at:         folder.updated_at,
+      version:            folder.sync_version
+    }
+  end
+
+  def timeline(timeline, universe_uuid:, tags:)
+    {
+      uuid:          timeline.uuid,
+      id:            timeline.id,
+      user_id:       timeline.user_id,
+      name:          timeline.name,
+      subtitle:      timeline.subtitle,
+      description:   timeline.description,
+      notes:         timeline.notes,
+      private_notes: timeline.private_notes,
+      universe_uuid: universe_uuid,
+      universe_id:   timeline.universe_id,
+      privacy:       timeline.privacy,
+      favorite:      timeline.favorite ? true : false,
+      tags:          tags,
+      archived_at:   timeline.archived_at,
+      deleted_at:    timeline.deleted_at,
+      created_at:    timeline.created_at,
+      updated_at:    timeline.updated_at,
+      version:       timeline.sync_version
+    }
+  end
+
+  def timeline_event(event, timeline_uuid:, tags:, linked_pages:)
+    {
+      uuid:             event.uuid,
+      id:               event.id,
+      timeline_uuid:    timeline_uuid,
+      timeline_id:      event.timeline_id,
+      title:            event.title,
+      time_label:       event.time_label,
+      end_time_label:   event.end_time_label,
+      description:      event.description,
+      notes:            event.notes,
+      private_notes:    event.private_notes,
+      event_type:       event.event_type,
+      importance_level: event.importance_level,
+      status:           event.status,
+      position:         event.position,
+      tags:             tags,
+      linked_pages:     linked_pages,
+      deleted_at:       event.deleted_at,
+      created_at:       event.created_at,
+      updated_at:       event.updated_at,
+      version:          event.sync_version
+    }
+  end
 end
