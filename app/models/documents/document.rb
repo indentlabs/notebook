@@ -22,6 +22,7 @@ class Document < ApplicationRecord
   include HasPageTags
   include BelongsToUniverse
   include HasPrivacy
+  include Syncable
 
   PRIVACY_LABELS = {
     'private'  => 'Private',

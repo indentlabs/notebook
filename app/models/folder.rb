@@ -1,4 +1,8 @@
 class Folder < ApplicationRecord
+  include Syncable
+  # Folders have no trash: deleting one is permanent, so devices get a tombstone
+  after_destroy :record_sync_tombstones_for_hard_delete
+
   has_many :documents
 
   belongs_to :parent_folder, optional: true, class_name: Folder.name, foreign_key: :parent_folder_id

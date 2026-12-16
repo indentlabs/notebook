@@ -2,7 +2,8 @@
 # See docs/mobile_sync.md for the protocol.
 #
 # A device syncs the user's own pages plus every page in universes they own or contribute to,
-# the templates (categories and fields) those pages use, and their field values. Rows are
+# the templates (categories and fields) those pages use, and their field values. Documents and
+# timelines (with their events) follow the same rule; document folders are the user's own. Rows are
 # returned in sync_version order across all collections, soft-deleted rows included (with
 # deleted_at set), along with tombstones for rows the device must drop.
 #
@@ -49,7 +50,9 @@ class SyncFeed
       changes:    serialize(rows.reject { |collection, _| collection == :tombstones }),
       tombstones: rows.select { |collection, _| collection == :tombstones }.map { |_, tombstone| tombstone.as_sync_json },
       cursor:     next_cursor(rows, has_more),
-      has_more:   has_more
+      has_more:   has_more,
+      # What this server syncs, so an app can hold back changes to collections it doesn't know yet
+      collections: SyncPush::COLLECTIONS
     }
   end
 
@@ -85,6 +88,13 @@ class SyncFeed
       end
     end
 
+    documents = Document.with_deleted.where(user_id: user.id).or(Document.with_deleted.where(universe_id: accessible_universe_ids))
+    timelines = Timeline.with_deleted.where(user_id: user.id).or(Timeline.with_deleted.where(universe_id: accessible_universe_ids))
+    list << [:folders,         Folder.where(user_id: user.id, context: 'Document')]
+    list << [:documents,       documents]
+    list << [:timelines,       timelines]
+    list << [:timeline_events, TimelineEvent.with_deleted.where(timeline_id: timelines.select(:id))]
+
     list << [:tombstones, SyncTombstone.where(user_id: user.id)]
     list
   end
@@ -96,6 +106,11 @@ class SyncFeed
       list << [:pages,  pages]
       list << [:values, Attribute.with_deleted.where(entity_type: klass.name, entity_id: pages.select(:id))]
     end
+
+    timelines = Timeline.with_deleted.where(universe_id: universe.id)
+    list << [:documents,       Document.with_deleted.where(universe_id: universe.id)]
+    list << [:timelines,       timelines]
+    list << [:timeline_events, TimelineEvent.with_deleted.where(timeline_id: timelines.select(:id))]
 
     owners = ([universe.user_id] + Contributor.where(universe_id: universe.id).where.not(user_id: nil).pluck(:user_id)).uniq
     list << [:categories, AttributeCategory.with_deleted.where(user_id: owners)]
@@ -169,7 +184,11 @@ class SyncFeed
       pages:      pages.map { |page| SyncSerializer.page(page, universe_uuid: universe_uuids[page.try(:universe_id)]) },
       categories: categories.map { |category| SyncSerializer.category(category) },
       fields:     fields.map { |field| SyncSerializer.field(field, category_uuid: category_uuids[field.attribute_category_id]) },
-      values:     values.map { |value| SyncSerializer.value(value, page_uuid: page_uuids[[value.entity_type, value.entity_id]], field_uuid: field_uuids[value.attribute_field_id]) }
+      values:     values.map { |value| SyncSerializer.value(value, page_uuid: page_uuids[[value.entity_type, value.entity_id]], field_uuid: field_uuids[value.attribute_field_id]) },
+      folders:         SyncWriting.serialize_folders(Array(grouped[:folders])),
+      documents:       SyncWriting.serialize_documents(Array(grouped[:documents])),
+      timelines:       SyncWriting.serialize_timelines(Array(grouped[:timelines])),
+      timeline_events: SyncWriting.serialize_timeline_events(Array(grouped[:timeline_events]))
     }
   end
 end

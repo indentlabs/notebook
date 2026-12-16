@@ -8,7 +8,9 @@ module SyncBackfill
   # Fills in every row of `relation` that doesn't have a version yet
   def fill!(relation)
     loop do
-      ids = relation.unscope(:order, :limit, :select).where(sync_version: nil).limit(BATCH).pluck(:id)
+      base = relation.unscope(:order, :limit, :select)
+      # Rows bumped with update_all (SyncVersion.bump_all!) before their first pull have a version but no uuid
+      ids  = base.where(sync_version: nil).or(base.where(uuid: nil)).limit(BATCH).pluck(:id)
       break if ids.empty?
 
       fill_ids!(relation.klass, ids)

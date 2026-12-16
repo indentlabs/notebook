@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema.define(version: 2026_12_15_090200) do
+ActiveRecord::Schema.define(version: 2026_12_16_090000) do
 
   create_table "active_storage_attachments", force: :cascade do |t|
     t.string "name", null: false
@@ -1586,10 +1586,14 @@ ActiveRecord::Schema.define(version: 2026_12_15_090200) do
     t.integer "user_id", null: false
     t.datetime "created_at", precision: 6, null: false
     t.datetime "updated_at", precision: 6, null: false
+    t.string "uuid", limit: 36
+    t.bigint "sync_version"
     t.index ["parent_folder_id"], name: "index_folders_on_parent_folder_id"
     t.index ["user_id", "context", "parent_folder_id"], name: "index_folders_on_user_id_and_context_and_parent_folder_id"
     t.index ["user_id", "context"], name: "index_folders_on_user_id_and_context"
+    t.index ["user_id", "sync_version"], name: "index_folders_on_user_id_and_sync_version"
     t.index ["user_id"], name: "index_folders_on_user_id"
+    t.index ["uuid"], name: "index_folders_on_uuid", unique: true
   end
 
   create_table "foods", force: :cascade do |t|
@@ -3791,10 +3795,14 @@ ActiveRecord::Schema.define(version: 2026_12_15_090200) do
     t.string "status", default: "completed"
     t.text "private_notes"
     t.integer "cached_word_count", default: 0
+    t.string "uuid", limit: 36
+    t.bigint "sync_version"
     t.index ["event_type"], name: "index_timeline_events_on_event_type"
     t.index ["importance_level"], name: "index_timeline_events_on_importance_level"
     t.index ["status"], name: "index_timeline_events_on_status"
+    t.index ["timeline_id", "sync_version"], name: "index_timeline_events_on_timeline_id_and_sync_version"
     t.index ["timeline_id"], name: "index_timeline_events_on_timeline_id"
+    t.index ["uuid"], name: "index_timeline_events_on_uuid", unique: true
   end
 
   create_table "timelines", force: :cascade do |t|

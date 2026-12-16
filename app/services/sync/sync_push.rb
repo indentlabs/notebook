@@ -3,7 +3,8 @@
 #
 # Each mutation is
 #
-#   { id: "<device-made id>", collection: "pages" | "values" | "categories" | "fields",
+#   { id: "<device-made id>", collection: "pages" | "values" | "categories" | "fields" |
+#     "folders" | "documents" | "timelines" | "timeline_events",
 #     op: "upsert" | "delete", uuid: "<row uuid>", base_version: <version the device last saw>,
 #     data: { ... } }
 #
@@ -18,7 +19,7 @@
 # Mutations are idempotent by id: a retried push gets the first answer back.
 class SyncPush
   MAX_MUTATIONS = 100
-  COLLECTIONS   = %w[pages values categories fields].freeze
+  COLLECTIONS   = %w[pages values categories fields folders documents timelines timeline_events].freeze
   CREATABLE_FIELD_TYPES = %w[text_area link].freeze
 
   class Rejected < StandardError
@@ -342,6 +343,220 @@ class SyncPush
     options
   end
 
+  # --- writing: folders, documents, timelines, timeline events ---
+
+  def upsert_folder(uuid, data, _base_version)
+    folder = Folder.find_by(uuid: uuid)
+    if folder
+      raise PageWriter::Forbidden, 'You can only change your own folders.' unless folder.user_id == user.id
+    else
+      folder = Folder.new(user: user, uuid: uuid, context: 'Document')
+    end
+
+    folder.title = data[:title].to_s if data.key?(:title)
+    if data.key?(:parent_folder_uuid) || data.key?(:parent_folder_id)
+      parent = find_folder(data[:parent_folder_uuid], data[:parent_folder_id])
+      raise Rejected.new('invalid', "A folder can't go inside itself.") if parent && folder_ancestor?(folder, parent)
+
+      folder.parent_folder_id = parent&.id
+    end
+    folder.save!
+    applied(folder.reload)
+  end
+
+  # Folders have no trash, so this deletes for good. Like the website, what was in the folder
+  # moves up to its parent.
+  def delete_folder(uuid, _data, _base_version)
+    folder = Folder.find_by(uuid: uuid)
+    return { status: 'applied', uuid: uuid } if folder.nil?
+    raise PageWriter::Forbidden, 'You can only change your own folders.' unless folder.user_id == user.id
+
+    moved = Document.with_deleted.where(folder_id: folder.id).pluck(:id)
+    Document.with_deleted.where(id: moved).update_all(folder_id: folder.parent_folder_id)
+    SyncVersion.bump_all!(Document.with_deleted.where(id: moved))
+    Folder.where(parent_folder_id: folder.id).find_each { |child| child.update!(parent_folder_id: folder.parent_folder_id) }
+    folder.destroy!
+    { status: 'applied', uuid: uuid }
+  end
+
+  def upsert_document(uuid, data, _base_version)
+    document = Document.with_deleted.find_by(uuid: uuid)
+    if document.nil?
+      document = Document.new(user: user, uuid: uuid)
+    else
+      check_readable!(document)
+      raise Rejected.new('deleted', 'This document was deleted.', record: document) if document.deleted?
+      raise PageWriter::Forbidden, "You don't have permission to edit that." unless document.updatable_by?(user)
+    end
+
+    %i[title body synopsis notes_text].each { |key| document[key] = data[key] if data.key?(key) }
+    document.status   = data[:status].to_s if data.key?(:status) && Document.statuses.key?(data[:status].to_s)
+    document.favorite = ActiveModel::Type::Boolean.new.cast(data[:favorite]) || false if data.key?(:favorite)
+    document.archived_at = (ActiveModel::Type::Boolean.new.cast(data[:archived]) ? (document.archived_at || Time.current) : nil) if data.key?(:archived)
+    if data.key?(:folder_uuid) || data.key?(:folder_id)
+      folder = find_folder(data[:folder_uuid], data[:folder_id])
+      document.folder_id = folder&.id
+    end
+    assign_universe!(document, data)
+    if data.key?(:privacy)
+      privacy = data[:privacy].to_s
+      raise Rejected.new('invalid', 'privacy must be "private" or "public". Set a password on the website.') unless %w[private public].include?(privacy)
+
+      if document.password_protected?
+        document.remove_password_protection(privacy) || raise(ActiveRecord::RecordInvalid, document)
+      else
+        document.privacy = privacy
+      end
+    end
+
+    document.save!
+    SyncWriting.write_tags!(document, data[:tags], user) if data.key?(:tags)
+    SyncWriting.write_document_links!(document, data[:linked_pages], user) if data.key?(:linked_pages)
+    applied(document.reload)
+  end
+
+  def delete_document(uuid, _data, _base_version)
+    document = Document.with_deleted.find_by(uuid: uuid)
+    return { status: 'applied', uuid: uuid } if document.nil?
+
+    check_readable!(document)
+    raise Rejected.new('forbidden', 'Documents can only be deleted on the website or in the Notebook.ai app.') unless credential.can_delete?
+    raise PageWriter::Forbidden, "Only the document's owner can delete it." unless document.user_id == user.id
+
+    document.destroy unless document.deleted?
+    applied(Document.with_deleted.find(document.id))
+  end
+
+  def upsert_timeline(uuid, data, _base_version)
+    timeline = Timeline.with_deleted.find_by(uuid: uuid)
+    if timeline.nil?
+      raise PageWriter::Forbidden, 'Creating timelines needs a Premium account.' unless user.can_create?(Timeline)
+
+      # The app sends the new timeline's first event itself
+      timeline = Timeline.new(user: user, uuid: uuid, skip_first_event: true)
+    else
+      check_readable!(timeline)
+      raise Rejected.new('deleted', 'This timeline was deleted.', record: timeline) if timeline.deleted?
+      raise PageWriter::Forbidden, "You don't have permission to edit that." unless timeline.updatable_by?(user)
+    end
+
+    %i[name subtitle description notes private_notes].each { |key| timeline[key] = data[key] if data.key?(key) }
+    timeline.favorite    = ActiveModel::Type::Boolean.new.cast(data[:favorite]) || false if data.key?(:favorite)
+    timeline.archived_at = (ActiveModel::Type::Boolean.new.cast(data[:archived]) ? (timeline.archived_at || Time.current) : nil) if data.key?(:archived)
+    assign_universe!(timeline, data)
+    if data.key?(:privacy)
+      raise PageWriter::Forbidden, "Only the timeline's owner can change its privacy." unless timeline.user_id == user.id
+      raise Rejected.new('invalid', 'privacy must be "private" or "public".') unless %w[private public].include?(data[:privacy].to_s)
+
+      timeline.privacy = data[:privacy].to_s
+    end
+
+    timeline.save!
+    SyncWriting.write_tags!(timeline, data[:tags], user) if data.key?(:tags)
+    applied(timeline.reload)
+  end
+
+  def delete_timeline(uuid, _data, _base_version)
+    timeline = Timeline.with_deleted.find_by(uuid: uuid)
+    return { status: 'applied', uuid: uuid } if timeline.nil?
+
+    check_readable!(timeline)
+    raise Rejected.new('forbidden', 'Timelines can only be deleted on the website or in the Notebook.ai app.') unless credential.can_delete?
+    raise PageWriter::Forbidden, "Only the timeline's owner can delete it." unless timeline.user_id == user.id
+
+    timeline.destroy unless timeline.deleted?
+    applied(Timeline.with_deleted.find(timeline.id))
+  end
+
+  def upsert_timeline_event(uuid, data, _base_version)
+    event = TimelineEvent.with_deleted.find_by(uuid: uuid)
+    if event.nil?
+      timeline = find_timeline!(data[:timeline_uuid], data[:timeline_id])
+      event = timeline.timeline_events.build(uuid: uuid)
+    else
+      timeline = Timeline.with_deleted.find_by(id: event.timeline_id)
+      check_readable!(timeline)
+      raise Rejected.new('deleted', 'This event was deleted.', record: event) if event.deleted?
+    end
+    raise Rejected.new('deleted', 'The timeline was deleted.', record: timeline) if timeline.deleted?
+    raise PageWriter::Forbidden, "You don't have permission to edit that." unless timeline.updatable_by?(user)
+
+    %i[title time_label end_time_label description notes private_notes].each { |key| event[key] = data[key] if data.key?(key) }
+    event.event_type       = data[:event_type].to_s if data.key?(:event_type)
+    event.importance_level = data[:importance_level].to_s if data[:importance_level].present?
+    event.status           = data[:status].to_s if data[:status].present?
+    event.save!
+    event.insert_at(data[:position].to_i) if data[:position].present? && data[:position].to_i != event.position
+
+    SyncWriting.write_tags!(event, data[:tags], user) if data.key?(:tags)
+    SyncWriting.write_event_links!(event, data[:linked_pages], user) if data.key?(:linked_pages)
+    applied(event.reload)
+  end
+
+  # Moves the event to the trash, as on the website
+  def delete_timeline_event(uuid, _data, _base_version)
+    event = TimelineEvent.with_deleted.find_by(uuid: uuid)
+    return { status: 'applied', uuid: uuid } if event.nil?
+
+    timeline = Timeline.with_deleted.find_by(id: event.timeline_id)
+    check_readable!(timeline)
+    raise PageWriter::Forbidden, "You don't have permission to edit that." unless timeline.updatable_by?(user)
+
+    event.destroy unless event.deleted?
+    applied(TimelineEvent.with_deleted.find(event.id))
+  end
+
+  def find_folder(folder_uuid, folder_id)
+    return nil if folder_uuid.blank? && folder_id.blank?
+
+    folder = folder_uuid.present? ? Folder.find_by(uuid: folder_uuid.to_s.downcase) : Folder.find_by(id: folder_id.to_i)
+    raise Rejected.new('folder_not_found', 'No such folder.') unless folder && folder.user_id == user.id
+
+    folder
+  end
+
+  def folder_ancestor?(folder, candidate)
+    seen = Set.new
+    while candidate && seen.add?(candidate.id)
+      return true if folder.persisted? && candidate.id == folder.id
+
+      candidate = candidate.parent_folder
+    end
+    false
+  end
+
+  def find_timeline!(timeline_uuid, timeline_id)
+    timeline = timeline_uuid.present? ? Timeline.with_deleted.find_by(uuid: timeline_uuid.to_s.downcase) : Timeline.with_deleted.find_by(id: timeline_id.to_i)
+    raise Rejected.new('page_not_found', 'No such timeline.') unless timeline
+
+    check_readable!(timeline)
+    timeline
+  end
+
+  # Documents and timelines keep their universe in a column (no universe field)
+  def assign_universe!(record, data)
+    return unless data.key?(:universe_uuid) || data.key?(:universe_id)
+
+    universe_id = resolve_universe_id(data)
+    return if universe_id == record.universe_id
+
+    if record.persisted? && record.user_id != user.id
+      raise PageWriter::Forbidden, "Only the owner can move this to another universe."
+    end
+    raise PageWriter::Forbidden, "You can only use your own universes and ones you contribute to." unless record.can_move_to_universe?(universe_id)
+    raise PageWriter::Forbidden, "This connection can't use that universe." unless credential.covers_universe_id?(universe_id)
+
+    record.universe_id = universe_id
+  end
+
+  def check_readable!(record)
+    return if record.user_id == user.id
+    return if !record.deleted? && record.readable_by?(user)
+    return if record.deleted? && universe_accessible?(record)
+
+    raise Rejected.new('page_not_found', 'No such page.')
+  end
+
   # --- helpers ---
 
   def page_class!(type)
@@ -400,6 +615,10 @@ class SyncPush
 
   def serialize(record)
     case record
+    when Document      then SyncWriting.serialize_documents([record]).first
+    when Folder        then SyncWriting.serialize_folders([record]).first
+    when Timeline      then SyncWriting.serialize_timelines([record]).first
+    when TimelineEvent then SyncWriting.serialize_timeline_events([record]).first
     when AttributeCategory then SyncSerializer.category(record)
     when AttributeField
       SyncSerializer.field(record, category_uuid: SyncBackfill.uuids_for(AttributeCategory, [record.attribute_category_id])[record.attribute_category_id])

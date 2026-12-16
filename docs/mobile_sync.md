@@ -1,15 +1,15 @@
 # Mobile app: sign-in and offline sync
 
 The Notebook.ai mobile app keeps a copy of the user's notebook in a local database, works
-offline, and syncs with these two endpoints. Everything else (images, documents, the Stream)
+offline, and syncs with these two endpoints. Everything else (images, books, the Stream)
 uses the regular `/api/v1` REST endpoints.
 
 | | |
 |---|---|
 | `GET /api/v1/sync/pull` | Everything that changed after a cursor |
 | `POST /api/v1/sync/push` | Apply the device's queued changes |
-| Code | `Api::V1::SyncController`, `SyncFeed`, `SyncPush`, `SyncSerializer`, `Syncable` |
-| Tests | `test/controllers/api/v1/sync_api_test.rb`, `test/integration/mobile_app_oauth_test.rb` |
+| Code | `Api::V1::SyncController`, `SyncFeed`, `SyncPush`, `SyncSerializer`, `SyncWriting`, `Syncable` |
+| Tests | `test/controllers/api/v1/sync_api_test.rb`, `test/controllers/api/v1/sync_writing_api_test.rb`, `test/integration/mobile_app_oauth_test.rb` |
 
 ## Signing in
 
@@ -33,7 +33,8 @@ needs `read`; pushing needs `write`.
 ## What syncs
 
 A device syncs the user's own pages, every page in universes they own or contribute to, the
-templates those pages use, and their field values. Four collections:
+templates those pages use, and their field values. The same goes for documents and timelines
+(with their events); document folders are the user's own. Eight collections:
 
 | Collection | Rows | Server tables |
 |---|---|---|
@@ -41,6 +42,18 @@ templates those pages use, and their field values. Four collections:
 | `categories` | Template categories (`entity_type`: "Character", ...) | `attribute_categories` |
 | `fields` | Template fields, in a category (`category_uuid`) | `attribute_fields` |
 | `values` | One per page per field (`page_type` + `page_uuid`, `field_uuid`) | `attributes` |
+| `folders` | Document folders (`parent_folder_uuid`) | `folders` (context "Document") |
+| `documents` | Documents, in a folder (`folder_uuid`) and universe (`universe_uuid`) | `documents` |
+| `timelines` | Timelines (`universe_uuid`) | `timelines` |
+| `timeline_events` | Events on a timeline (`timeline_uuid`), ordered by `position` | `timeline_events` |
+
+Documents, timelines and events carry their tags as a list (`tags: ["draft"]`); documents and
+events carry their linked pages as a list of page codes (`linked_pages: ["Character-12"]`),
+like link values. Changing a tag or a linked page on the website gives the row a new version.
+Document bodies are HTML, as the website's editor writes them.
+
+A pull's `collections` lists the collections the server syncs. An app that knows more than
+that (talking to an older server) keeps its changes to the others in its outbox.
 
 Templates of other people whose pages the user can see (universe owners and co-contributors)
 are included, since their pages use their own templates.
@@ -56,8 +69,8 @@ are stored as a JSON list of page codes with integer ids (`["Location-4"]`); mat
 local pages by `type` + `id`. Tag values are tags joined by `,,,|||,,,`. The universe field's
 value is a universe id.
 
-Not synced yet: documents, folders, books, timelines, images, tags with colors, mentions
-("mentioned in" backlinks). Use REST for those.
+Not synced yet: books, document revisions and analyses, document passwords, images, tags
+with colors, mentions ("mentioned in" backlinks). Use REST for those.
 
 ## Pull
 
@@ -116,6 +129,14 @@ change in the outbox until its result comes back.
 | `categories` | delete | Not allowed for a category holding the name, universe or tags field. |
 | `fields` | upsert | `category_uuid` (required when new; moves the field otherwise), `label`, `field_type` ("text_area" or "link", new only), `field_options` (`linkable_types`), `description`, `hidden`, `position` |
 | `fields` | delete | Not allowed for name, universe and tags fields. Deleting a category's last field deletes the category, as on the website. |
+| `folders` | upsert | `title`, `parent_folder_uuid` (null for the top level) |
+| `folders` | delete | Deletes for good (folders have no trash). Documents and folders in it move up to its parent, as on the website. Gives a `deleted` tombstone. |
+| `documents` | upsert | `title`, `body` (HTML), `synopsis`, `notes_text`, `status` ("idea" ... "complete"), `folder_uuid`, `universe_uuid`, `favorite`, `archived`, `privacy` ("private"/"public"; a password can only be set on the website, and setting privacy removes one), `tags`, `linked_pages`. Owner only. |
+| `documents` | delete | Moves the document to the trash. Owner only. |
+| `timelines` | upsert | `name`, `subtitle`, `description`, `notes`, `private_notes`, `universe_uuid`, `favorite`, `archived`, `privacy` (owner only), `tags`. Creating one needs Premium, as on the website. A timeline made here gets no automatic first event: send it. |
+| `timelines` | delete | Moves the timeline to the trash. Owner only. |
+| `timeline_events` | upsert | `timeline_uuid` (new only), `title`, `time_label`, `end_time_label`, `description`, `notes`, `private_notes`, `event_type` (general, setup, exposition, inciting_incident, complication, obstacle, conflict, progress, revelation, transformation, climax, resolution, aftermath), `position` (1-based; moves the event and renumbers the rest), `tags`, `linked_pages` |
+| `timeline_events` | delete | Moves the event to the trash. |
 
 Results, in the same order:
 
@@ -141,7 +162,8 @@ Pull again after pushing to pick up side effects (page names from the name field
 
 ## How versions work (server side)
 
-`Syncable` (included in every page type, `Attribute`, `AttributeCategory`, `AttributeField`)
+`Syncable` (included in every page type, `Attribute`, `AttributeCategory`, `AttributeField`,
+`Document`, `Folder`, `Timeline`, `TimelineEvent`)
 sets `uuid` on create and gives a row a new `sync_version` on every save, soft delete and
 restore. Versions come from the `sync_version_seq` Postgres sequence (`SyncVersion`).
 

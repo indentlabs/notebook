@@ -17,7 +17,10 @@ class Timeline < ApplicationRecord
 
   has_many :timeline_events, -> { order(position: :asc) }, dependent: :destroy
 
-  after_create :initialize_first_event
+  after_create :initialize_first_event, unless: :skip_first_event
+
+  # The mobile app creates a new timeline's first event itself, offline (SyncPush)
+  attr_accessor :skip_first_event
 
   def self.content_name
     'timeline'
