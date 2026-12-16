@@ -153,3 +153,40 @@ test.describe('timeline editor', () => {
     await expect(titleInputs(page)).toHaveCount(before + 1);
   });
 });
+
+test.describe('document editor: Wordsmith', () => {
+  const editorUrl = `/documents/${ids.wordsmith_document}/edit`;
+  const editor = (page) => page.locator('#editor');
+  // The panel is on the page twice (desktop sidebar and phone sheet).
+  const panel = (page) => page.locator('.js-wordsmith-panel:visible');
+  const search = (page) => panel(page).locator('.js-wordsmith-search');
+  const savedDocument = (page) =>
+    page.waitForResponse((r) => r.request().method() !== 'GET' && new RegExp(`/documents/${ids.wordsmith_document}(\\.json)?$`).test(r.url()));
+
+  // Opens the editor and the panel, the way Ctrl+F does while writing.
+  async function openWordsmith(page) {
+    await visit(page, editorUrl);
+    await editor(page).locator('p').first().click();
+    await page.keyboard.press('Control+f');
+    await expect(search(page)).toBeFocused();
+  }
+
+  test('finds a word, replaces every use of it, and saves', async ({ page }) => {
+    await openWordsmith(page);
+    await search(page).fill('old');
+    await expect(panel(page)).toContainText('Used 2 times');
+
+    await page.keyboard.press('Control+h');
+    await expect(panel(page).locator('.js-wordsmith-replace')).toBeFocused();
+    await page.keyboard.type('ancient');
+    const saved = savedDocument(page);
+    await panel(page).getByRole('button', { name: 'Replace all' }).click();
+    await expect(editor(page)).toContainText('the ancient door');
+    await expect(editor(page)).not.toContainText('old');
+    const response = await saved;
+    expect(response.ok(), `saving the document responded with ${response.status()}`).toBeTruthy();
+
+    await visit(page, editorUrl);
+    await expect(editor(page)).toContainText('lifted the ancient candle');
+  });
+});

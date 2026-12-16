@@ -256,3 +256,24 @@
     background-color: rgba(245, 158, 11, 0.22);
   }
 }
+
+// Wordsmith find matches -- see document_find_replace.js. Drawn with the CSS
+// Custom Highlight API, so nothing is added to the document's HTML.
+::highlight(wordsmith-match) {
+  background-color: #fef08a; // yellow-200
+  color: inherit;
+}
+
+::highlight(wordsmith-current) {
+  background-color: #fb923c; // orange-400
+  color: #111827; // gray-900
+}
+
+.dark ::highlight(wordsmith-match) {
+  background-color: rgba(250, 204, 21, 0.3); // yellow-400
+}
+
+.dark ::highlight(wordsmith-current) {
+  background-color: #f97316; // orange-500
+  color: #ffffff;
+}

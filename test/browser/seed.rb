@@ -93,6 +93,8 @@ class BrowserSeed
                                 body: "<p>#{ERB::Util.html_escape(tricky('Body'))}</p>", privacy: 'public')
     book     = Book.create!(user: user, universe: universe, name: tricky('Tome'), privacy: 'public')
     BookDocument.create!(book: book, document: document, position: 1)
+    wordsmith_document = Document.create!(user: user, universe: universe, title: 'Wordsmith draft', body: WORDSMITH_BODY)
+    wordsmith_entries!
     WritingGoal.create!(user: user, title: tricky('Goal'), target_word_count: 1000,
                         start_date: Date.current - 7, end_date: Date.current + 7)
 
@@ -104,9 +106,38 @@ class BrowserSeed
         universe: universe.id, character: character.id, plain_character: plain.id,
         location: location.id, item: item.id, timeline: timeline.id,
         timeline_events: events.map(&:id), document: document.id, book: book.id,
+        wordsmith_document: wordsmith_document.id,
         category: category.id, twin_category: twin.id, field: field.id
       }
     }
+  end
+
+  # Plain prose for the Wordsmith panel's specs (interactions.spec.js). Each spec
+  # works on words of its own, since they all edit this one document.
+  WORDSMITH_BODY = [
+    'The candle swung by the old door. Mara lifted the old candle again.',
+    'Plain Bob really, really liked the candle. The candle was just a candle.',
+    'The rain fell slow',
+    'under a yellow glow'
+  ].map { |line| "<p>#{line}</p>" }.join.freeze
+
+  # A few dictionary entries, in the shape rake wordsmith:import writes them.
+  def wordsmith_entries!
+    sense = ->(pos, definition, synonyms = []) do
+      { pos: pos, definition: definition, examples: [], synonyms: synonyms, antonyms: [], similar: [] }
+    end
+    [
+      ['door',   'D AO1 R',       1, 'AO R',   [sense.call('noun', 'a barrier that closes an entrance', %w[doorway threshold])]],
+      ['lift',   'L IH1 F T',     1, 'IH F T', [sense.call('verb', 'raise from a lower to a higher position', %w[raise])]],
+      ['slow',   'S L OW1',       1, 'OW',     [sense.call('adjective', 'not moving quickly')]],
+      ['glow',   'G L OW1',       1, 'OW',     [sense.call('noun', 'a steady even light without flames')]],
+      ['mara',   'M AA1 R AH0',   2, 'AA R AH', []],
+      ['tamara', 'T AH0 M AA1 R AH0', 3, 'AA R AH', []],
+      ['marla',  'M AA1 R L AH0', 2, 'AA R L AH', []]
+    ].each do |word, pronunciation, syllables, rhyme_key, senses|
+      WordsmithEntry.create!(word: word, pronunciation: pronunciation, syllables: syllables, rhyme_key: rhyme_key,
+                             near_rhyme_key: rhyme_key, senses: senses.presence&.to_json, related: '[]', common: senses.any?, frequency: 100)
+    end
   end
 end
 

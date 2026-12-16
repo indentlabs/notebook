@@ -24,14 +24,18 @@
 .tooltip-left,
 .tooltip-right,
 .tooltip-top,
-.tooltip-bottom {
+.tooltip-bottom,
+.tooltip-bottom-start,
+.tooltip-bottom-end {
   position: relative;
 }
 
 .tooltip-left::after,
 .tooltip-right::after,
 .tooltip-top::after,
-.tooltip-bottom::after {
+.tooltip-bottom::after,
+.tooltip-bottom-start::after,
+.tooltip-bottom-end::after {
   content: attr(data-tooltip);
   position: absolute;
   padding: 8px 12px;
@@ -75,10 +79,24 @@
   transform: translateX(-50%);
 }
 
+/* Bottom tooltips lined up with the element's left or right edge, for elements near
+   the edge of a panel that would cut off a centered tooltip */
+.tooltip-bottom-start::after {
+  top: calc(100% + 8px);
+  left: 0;
+}
+
+.tooltip-bottom-end::after {
+  top: calc(100% + 8px);
+  right: 0;
+}
+
 /* Show tooltip on hover */
 .tooltip-left:hover::after,
 .tooltip-right:hover::after,
 .tooltip-top:hover::after,
-.tooltip-bottom:hover::after {
+.tooltip-bottom:hover::after,
+.tooltip-bottom-start:hover::after,
+.tooltip-bottom-end:hover::after {
   opacity: 1;
 }
