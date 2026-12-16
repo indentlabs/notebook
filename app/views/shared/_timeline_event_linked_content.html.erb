@@ -25,7 +25,7 @@
           <%
             # Like link fields on other pages: a linked page the viewer can't read shows only its type,
             # and private images only show to the page's owner.
-            viewer = current_user || User.new
+            viewer = current_user
             entity_readable = entity.readable_by?(viewer)
             show_private_images = user_signed_in? && entity.respond_to?(:user_id) && entity.user_id == current_user.id
             entity_label = if entity_readable

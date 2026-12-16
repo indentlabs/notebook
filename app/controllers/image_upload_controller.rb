@@ -48,16 +48,12 @@ class ImageUploadController < ApplicationController
 
   # DELETE /delete/image/:id
   def delete
-    reclaimed_space_kb = (@image.src_file_size || 0) / 1000.0
-    # Credit the quota back to whoever paid for the upload.
+    # ImageUpload credits the uploader's bandwidth back when it's destroyed.
+    reclaimed_space_kb = @image.bandwidth_kb
     content = @image.content
-    owner = @image.user || content&.user
 
     result = @image.destroy
 
-    if result && owner
-      owner.update(upload_bandwidth_kb: owner.upload_bandwidth_kb + reclaimed_space_kb)
-    end
     GalleryActivity.record!(content, user: current_user, action: :image_removed, image: @image) if result
 
     respond_to do |format|
@@ -65,7 +61,7 @@ class ImageUploadController < ApplicationController
       format.all do
         render json: {
           success:      result ? true : false,
-          reclaimed_kb: reclaimed_space_kb.round(2),
+          reclaimed_kb: result ? reclaimed_space_kb : 0,
           remaining_kb: current_user.reload.upload_bandwidth_kb
         }, status: 200
       end

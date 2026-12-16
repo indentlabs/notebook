@@ -90,7 +90,8 @@ function deleteWritingGoal(goalTitle, deletePath) {
 
                 <!-- Actions -->
                 <div class="mt-4 flex flex-wrap gap-3">
-                  <button onclick="deleteWritingGoal('<%= j goal.title %>', '<%= writing_goal_path(goal) %>')"
+                  <button data-title="<%= goal.title %>"
+                          onclick="deleteWritingGoal(this.dataset.title, '<%= writing_goal_path(goal) %>')"
                           class="inline-flex items-center px-3 py-1.5 bg-red-100 dark:bg-red-900 hover:bg-red-200 dark:hover:bg-red-800 text-red-700 dark:text-red-200 text-sm font-medium rounded-lg transition-colors">
                     <i class="material-icons mr-1.5 text-sm">delete</i>
                     Delete
@@ -136,7 +137,8 @@ function deleteWritingGoal(goalTitle, deletePath) {
 
                 <!-- Actions -->
                 <div class="mt-4 flex flex-wrap gap-3">
-                  <button onclick="deleteWritingGoal('<%= j goal.title %>', '<%= writing_goal_path(goal) %>')"
+                  <button data-title="<%= goal.title %>"
+                          onclick="deleteWritingGoal(this.dataset.title, '<%= writing_goal_path(goal) %>')"
                           class="inline-flex items-center px-3 py-1.5 bg-red-100 dark:bg-red-900 hover:bg-red-200 dark:hover:bg-red-800 text-red-700 dark:text-red-200 text-sm font-medium rounded-lg transition-colors">
                     <i class="material-icons mr-1.5 text-sm">delete</i>
                     Delete

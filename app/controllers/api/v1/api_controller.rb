@@ -92,7 +92,7 @@ module Api
         define_method(content_type.name.downcase) do
           page = content_type.find_by(id: params[:id].to_i)
 
-          if page && page.readable_by?(@current_api_user || User.new)
+          if page && page.readable_by?(@current_api_user)
             render json: ApiContentSerializer.new(page, include_blank_fields: params.fetch(:include_blank_fields, false)).data
           else
             render json: { error: "Page not found" }
@@ -102,7 +102,7 @@ module Api
 
       def timeline
         timeline = Timeline.find_by(id: params[:id].to_i)
-        return render json: { error: "Page not found" } unless timeline&.readable_by?(@current_api_user || User.new)
+        return render json: { error: "Page not found" } unless timeline&.readable_by?(@current_api_user)
 
         events = timeline.timeline_events
 

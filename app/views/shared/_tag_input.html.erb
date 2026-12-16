@@ -28,9 +28,11 @@ Example usage:
 <% static_suggestions ||= [] %>
 
 <div class="tag-input-component space-y-2"
+     data-tags="<%= tags_array.to_json %>"
+     data-suggestions="<%= static_suggestions.to_json %>"
      x-data="{
-       currentTags: <%= tags_array.to_json %>,
-       availableSuggestions: <%= static_suggestions.to_json %>,
+       currentTags: JSON.parse($el.dataset.tags),
+       availableSuggestions: JSON.parse($el.dataset.suggestions),
        tagInput: '',
        showSuggestions: false,
        loadingTags: [],
