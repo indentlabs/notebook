@@ -80,6 +80,7 @@
     marker: null,       // collapsed live Range at the current match, so edits elsewhere don't lose our place
     caret: null,        // collapsed live Range where the writer last was, so "next" starts from there
     scope: null,        // live Range the Verse check is limited to, or null for the whole document
+    lastCheckMs: 0,     // how long the document checks last took to run
     undoSnapshot: null, // editor HTML from before the last Replace all
     applyingEdit: false // true while we tell the editor about our own edit
   };
@@ -575,12 +576,14 @@
           if (view === 'word') {
             if (this.findTerm) findState.found = DocumentFind.find(editor, this.includingForms ? this.formsToFind : this.findTerm, { matchCase: this.matchCase, wholeWord: this.wholeWord });
           } else if (this.active) {
+            const started = performance.now();
             const index = DocumentFind.indexText(editor);
             if (view === 'check') {
               findState.found = this.runCheck(index);
             } else {
               this.summarizeChecks(index);
             }
+            findState.lastCheckMs = performance.now() - started;
           }
         }
 
@@ -1213,7 +1216,10 @@
 
       if (!store.active) return;
       clearTimeout(rematchTimer);
-      rematchTimer = setTimeout(() => store.refreshMatches(), store.view === 'word' ? REMATCH_DELAY_MS : RECHECK_DELAY_MS);
+      // The checks read the whole document, so on a very long one they wait for a
+      // longer pause in the typing: several times what the last run took.
+      const delay = store.view === 'word' ? REMATCH_DELAY_MS : Math.max(RECHECK_DELAY_MS, findState.lastCheckMs * 6);
+      rematchTimer = setTimeout(() => store.refreshMatches(), delay);
     });
   });
 
