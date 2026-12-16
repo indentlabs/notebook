@@ -1,8 +1,10 @@
 # Crawls each pull request's Railway environment once its code is deployed,
 # and fails if any page returns a 5xx.
 #
-# Railway deploys a PR to https://notebook-notebook-pr-<number>.up.railway.app
-# after the Tests workflow passes. This workflow starts when Tests finishes,
+# Only PRs with the "preview" label have an environment (see
+# preview_environment.yml), at https://notebook-notebook-pr-<number>.up.railway.app,
+# and Railway deploys each push there after the Tests workflow passes. This
+# workflow starts when Tests finishes, skips PRs without the label,
 # waits for that environment to serve the PR's latest commit (the X-Release
 # header, see config/initializers/release_header.rb), runs
 # script/smoke_check.rb against it, and reports the result on the PR as the
@@ -25,20 +27,44 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read
   statuses: write
 
 jobs:
-  smoke:
-    # Only PRs from this repository (forks get no Railway environment) whose
-    # tests passed (Railway doesn't deploy otherwise). Dependabot's PRs are
-    # left out too: Railway doesn't make environments for bot PRs, so every
-    # one of them used to sit out the full wait below and fail. (If you turn
-    # on bot PR environments in Railway, drop the last line.)
+  # PRs without the "preview" label get no Railway environment, so there's
+  # nothing to crawl. Labels aren't in the workflow_run event, so ask for them.
+  # Only PRs from this repository (forks get no environment) whose tests
+  # passed (Railway doesn't deploy otherwise), and not Dependabot's (bots get
+  # no secrets, so preview_environment.yml can't make them one).
+  label:
     if: >-
       github.event.workflow_run.event == 'pull_request' &&
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.pull_requests[0] != null &&
       !startsWith(github.event.workflow_run.head_branch, 'dependabot/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      preview: ${{ steps.labels.outputs.preview }}
+    steps:
+    - id: labels
+      env:
+        GH_TOKEN: ${{ github.token }}
+        PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
+      run: |
+        labels=$(curl -sS --fail --max-time 20 \
+          -H "Authorization: Bearer $GH_TOKEN" \
+          -H "Accept: application/vnd.github+json" \
+          "https://api.github.com/repos/${{ github.repository }}/issues/$PR_NUMBER/labels")
+        if jq -e 'any(.[]; .name == "preview")' <<<"$labels" > /dev/null; then
+          echo "preview=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "PR #$PR_NUMBER has no preview label, so no Railway environment to check."
+        fi
+
+  smoke:
+    needs: label
+    if: needs.label.outputs.preview == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     concurrency:
@@ -63,6 +89,12 @@ jobs:
         # 10 minutes means it isn't going to deploy this commit at all.
         status_deadline=$((SECONDS + 10 * 60))
         while [ $SECONDS -lt $deadline ]; do
+          release=$(curl -s -o /dev/null -D - --max-time 20 "$SITE/help" | tr -d '\r' | awk -F': ' 'tolower($1)=="x-release"{print $2}')
+          if [ "$release" = "$HEAD_SHA" ]; then
+            echo "$SITE is serving $HEAD_SHA"
+            exit 0
+          fi
+
           # Railway posts a "<project> - notebook" commit status. If it gave up
           # on this commit (e.g. "Skipped - CI check suite failed" or
           # "Deployment cancelled"), the environment will never serve it, so
@@ -82,16 +114,11 @@ jobs:
             "")
               if [ $SECONDS -ge $status_deadline ]; then
                 echo "no_deploy=true" >> "$GITHUB_OUTPUT"
-                echo "::error::Railway hasn't started a deploy of $HEAD_SHA after 10 minutes, so there's nothing to check. Look for this PR's environment on Railway (closed PRs and bot PRs get none)."
+                echo "::error::Railway hasn't started a deploy of $HEAD_SHA after 10 minutes, so there's nothing to check. Look for this PR's environment on Railway (only open PRs with the preview label have one)."
                 exit 1
               fi ;;
           esac
 
-          release=$(curl -s -o /dev/null -D - --max-time 20 "$SITE/help" | tr -d '\r' | awk -F': ' 'tolower($1)=="x-release"{print $2}')
-          if [ "$release" = "$HEAD_SHA" ]; then
-            echo "$SITE is serving $HEAD_SHA"
-            exit 0
-          fi
           echo "Waiting for $SITE to serve $HEAD_SHA (now: ${release:-not up yet})"
           sleep 30
         done
