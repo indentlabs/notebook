@@ -1,0 +1,96 @@
+// Tests for the document checks behind Wordsmith's "This document" view
+// (app/assets/javascripts/document_checks.js). Run with:
+//
+//   node --test test/javascript/document_checks_test.js
+//
+// CI runs it through test/controllers/document_editor_wordsmith_test.rb.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const DocumentChecks = require('../../app/assets/javascripts/document_checks.js');
+
+const group = (result, id) => result.groups.find(g => g.id === id).items;
+const item = (result, id, word) => group(result, id).find(i => i.word === word);
+const textsOf = (text, result, key) => result.spans[key].map(s => text.slice(s.start, s.end));
+
+test('tokenize splits words, drops possessives and notices sentence starts', () => {
+  const tokens = DocumentChecks.tokenize('"Hello," said John\'s dog. Don\'t run!\nThe end');
+  assert.deepEqual(tokens.map(t => t.word), ['hello', 'said', 'john', 'dog', "don't", 'run', 'the', 'end']);
+  assert.deepEqual(tokens.filter(t => t.opensSentence).map(t => t.word), ['hello', "don't", 'the']);
+  assert.deepEqual(tokens.filter(t => t.capital).map(t => t.word), ['hello', 'john', "don't", 'the']);
+});
+
+test('forms of a word are counted together', () => {
+  const known = words => w => words.includes(w);
+  assert.equal(DocumentChecks.baseOf('glanced', known(['glance'])), 'glance');
+  assert.equal(DocumentChecks.baseOf('glancing', known(['glance'])), 'glance');
+  assert.equal(DocumentChecks.baseOf('glances', known([])), 'glance');
+  assert.equal(DocumentChecks.baseOf('walked', known([])), 'walk');
+  assert.equal(DocumentChecks.baseOf('running', known([])), 'run');
+  assert.equal(DocumentChecks.baseOf('hoping', known(['hope', 'hop'])), 'hope');
+  assert.equal(DocumentChecks.baseOf('hopping', known(['hope', 'hop'])), 'hop');
+  assert.equal(DocumentChecks.baseOf('cities', known([])), 'city');
+  assert.equal(DocumentChecks.baseOf('ran', known([])), 'run');
+  assert.equal(DocumentChecks.baseOf('watches', known([])), 'watch');
+  // Not everything that ends like a suffix is one
+  assert.equal(DocumentChecks.baseOf('thing', known([])), 'thing');
+  assert.equal(DocumentChecks.baseOf('glass', known([])), 'glass');
+  assert.equal(DocumentChecks.baseOf('red', known([])), 'red');
+  assert.equal(DocumentChecks.baseOf('falling', known([])), 'fall');
+});
+
+test('words that come back within a few sentences are close together', () => {
+  const text = 'She glanced at the door. He glanced back, and then she was glancing away again.\n' +
+    'Much later, after a very long stretch of other writing that goes on and on about nothing in particular at all, ' +
+    'filled with plenty of different vocabulary to pad the distance between one place and another far-off place, ' +
+    'somebody finally glanced up.';
+  const result = DocumentChecks.repeatedWords(text);
+
+  const glanced = item(result, 'close', 'glanced');
+  assert.ok(glanced, JSON.stringify(group(result, 'close')));
+  assert.equal(glanced.count, 3);
+  assert.deepEqual(textsOf(text, result, glanced.key), ['glanced', 'glanced', 'glancing']);
+
+  // "place" repeats nearby too; everyday words such as "she" and "the" never count
+  assert.ok(item(result, 'close', 'place'));
+  assert.ok(!item(result, 'close', 'she'));
+  assert.ok(!item(result, 'close', 'the'));
+});
+
+test('the most used words count every use', () => {
+  const text = ('The storm rolled in. ' + 'Filler sentence number one goes here now. '.repeat(3) + '\n').repeat(4);
+  const result = DocumentChecks.repeatedWords(text);
+  const storm = item(result, 'most', 'storm');
+  assert.equal(storm.count, 4);
+  assert.equal(result.spans[storm.key].length, 4);
+  assert.ok(!item(result, 'most', 'the'));
+});
+
+test('names are left out, whether they are the writer\'s pages or just always capitalised', () => {
+  const text = 'Then Marcus drew his sword. The sword felt heavy, and Marcus let the sword drop while Alia watched. Alia said Alia would go.';
+  const result = DocumentChecks.repeatedWords(text, { ignore: { alia: true } });
+  assert.ok(item(result, 'close', 'sword'));
+  assert.ok(!item(result, 'close', 'marcus'));
+  assert.ok(!item(result, 'close', 'alia'));
+  assert.ok(!item(result, 'most', 'marcus'));
+});
+
+test('a word that only opens sentences with a capital is still an ordinary word', () => {
+  const text = 'Rain fell. Rain kept falling. Rain soaked everything.';
+  const result = DocumentChecks.repeatedWords(text);
+  assert.equal(item(result, 'close', 'rain').count, 3);
+});
+
+test('checking a novel-length document is fast', () => {
+  const text = ('It was a dark and stormy night; the knight’s horse was restless and the rain fell hard. '.repeat(20) + '\n').repeat(250);
+  const started = Date.now();
+  const result = DocumentChecks.repeatedWords(text.replace(/’/g, "'"));
+  assert.ok(result.words > 80000, String(result.words));
+  assert.ok(Date.now() - started < 1500, 'took ' + (Date.now() - started) + 'ms');
+});
+
+test('words that are also JavaScript property names are counted like any other', () => {
+  const text = 'The constructor met the constructor. A prototype of the prototype, toString and hasOwnProperty.';
+  const result = DocumentChecks.repeatedWords(text, { ignore: { __proto__: null } });
+  assert.equal(item(result, 'close', 'constructor').count, 2);
+  assert.equal(item(result, 'close', 'prototype').count, 2);
+});

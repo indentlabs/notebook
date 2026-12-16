@@ -1,0 +1,233 @@
+// Document checks for Wordsmith (document_wordsmith.js): things worth a second look
+// across the whole document, such as words repeated close together.
+//
+// Everything here works on the plain text that DocumentFind.indexText builds, so it
+// runs in the browser without sending the writing anywhere, and is tested under Node
+// (test/javascript/document_checks_test.js). Each check returns groups of items for
+// the panel to list, and for each item the { start, end } spans to highlight.
+(function (root, factory) {
+  var api = factory();
+  if (typeof module === 'object' && module.exports) { module.exports = api; }
+  if (root) { root.DocumentChecks = api; }
+})(typeof window !== 'undefined' ? window : null, function () {
+  'use strict';
+
+  // Lookup tables keyed by words from the document are made with Object.create(null),
+  // so a word such as "constructor" is never mistaken for something already in them.
+
+  // ---------------------------------------------------------------------------
+  // Words
+  // ---------------------------------------------------------------------------
+
+  var WORD = /[\p{L}\p{N}]+(?:'[\p{L}]+)*/gu;
+  var SENTENCE_END = /[.!?…]/;
+  var SKIPPED_BEFORE_WORD = /[\s"'“‘(\[*_-]/;
+
+  // Every word in the text: { word (lowercase, without a possessive 's), start, end,
+  // capital, opensSentence }. Expects text folded by DocumentFind (straight apostrophes).
+  function tokenize(text) {
+    var tokens = [];
+    var match;
+    WORD.lastIndex = 0;
+    while ((match = WORD.exec(text))) {
+      var raw = match[0];
+      var word = raw.replace(/'s$/i, '');
+      var first = raw.charAt(0);
+
+      // Look back past quotes and spaces for what the word follows
+      var i = match.index - 1;
+      while (i >= 0 && text.charAt(i) !== '\n' && SKIPPED_BEFORE_WORD.test(text.charAt(i))) i--;
+      var before = i < 0 ? '\n' : text.charAt(i);
+
+      tokens.push({
+        word: word.toLowerCase(),
+        start: match.index,
+        end: match.index + word.length,
+        capital: first !== first.toLowerCase(),
+        opensSentence: before === '\n' || SENTENCE_END.test(before) || before === ':'
+      });
+    }
+    return tokens;
+  }
+
+  // Words that carry no meaning of their own and repeat in any writing.
+  var STOP_WORDS = Object.create(null);
+  ('a about above across after again against all almost along already also although always am among an and another any ' +
+   'anyone anything are around as at away back be because been before behind being below beneath beside between beyond ' +
+   'both but by came can cannot come could did do does doing done down during each either else enough even ever every ' +
+   'everyone everything few for from further get gets getting go goes going gone got had has have having he her here hers ' +
+   'herself him himself his how however i if in inside into is it its itself just know last least less let like made make ' +
+   'many may maybe me might mine more most much must my myself near neither never no nobody none nor not nothing now of ' +
+   'off often on once one only onto or other others our ours ourselves out outside over own perhaps quite rather really ' +
+   'said same say says see seem seemed seems shall she should since so some someone something sometimes soon still such ' +
+   'take than that the their theirs them themselves then there these they thing things this those though three through ' +
+   'thus to too toward towards two under until up upon us very was way we well went were what whatever when where whether ' +
+   'which while who whom whose why will with within without would yes yet you your yours yourself ' +
+   'mr mrs ms dr st').split(' ').forEach(function (word) { STOP_WORDS[word] = true; });
+
+  function isStopWord(word) {
+    return word.length < 3 || STOP_WORDS[word] === true || word.indexOf("'") !== -1 || /^\d+$/.test(word);
+  }
+
+  // Past tenses and plurals that don't follow the rules, so "ran" counts with "run".
+  var IRREGULAR = Object.create(null);
+  ('ran:run ate:eat eaten:eat began:begin begun:begin bit:bite bitten:bite blew:blow blown:blow broke:break broken:break ' +
+   'brought:bring built:build bought:buy caught:catch chose:choose chosen:choose crept:creep dealt:deal drew:draw ' +
+   'drawn:draw drank:drink drunk:drink drove:drive driven:drive fell:fall fallen:fall felt:feel fought:fight found:find ' +
+   'fled:flee flew:fly flown:fly forgot:forget forgotten:forget froze:freeze frozen:freeze gave:give given:give grew:grow ' +
+   'grown:grow heard:hear held:hold hid:hide hidden:hide kept:keep knelt:kneel knew:know known:know laid:lay led:lead ' +
+   'left:leave lost:lose meant:mean met:meet paid:pay rode:ride ridden:ride rang:ring rung:ring rose:rise risen:rise ' +
+   'sang:sing sung:sing sank:sink sunk:sink sat:sit saw:see seen:see sent:send shook:shake shaken:shake shone:shine ' +
+   'shot:shoot slept:sleep slid:slide sold:sell sought:seek spoke:speak spoken:speak spent:spend stood:stand stole:steal ' +
+   'stolen:steal struck:strike stuck:stick sung:sing swam:swim swore:swear sworn:swear swung:swing taught:teach ' +
+   'thought:think threw:throw thrown:throw told:tell took:take taken:take tore:tear torn:tear understood:understand ' +
+   'woke:wake woken:wake wore:wear worn:wear wept:weep won:win wrote:write written:write ' +
+   'children:child feet:foot teeth:tooth mice:mouse geese:goose men:man women:woman people:person lives:life ' +
+   'knives:knife wives:wife wolves:wolf leaves:leaf selves:self shelves:shelf thieves:thief halves:half')
+    .split(' ').forEach(function (pair) { var parts = pair.split(':'); IRREGULAR[parts[0]] = parts[1]; });
+
+  var HAS_VOWEL = /[aeiouy]/;
+  var DOUBLED_CONSONANT = /([b-df-hj-np-tv-z])\1$/;
+
+  // What a word is counted under, so "glance", "glanced", "glances" and "glancing"
+  // are one word. `known` says whether a spelling is a word in this document: there
+  // is no dictionary here, so "hoping" goes with "hope" when the document uses
+  // "hope", and "hopping" with "hop".
+  function baseOf(word, known) {
+    if (IRREGULAR[word]) return IRREGULAR[word];
+
+    var pick = function (candidates, fallback) {
+      for (var i = 0; i < candidates.length; i++) {
+        if (candidates[i].length >= 3 && known(candidates[i])) return candidates[i];
+      }
+      return fallback;
+    };
+    var usable = function (stem) { return stem.length >= 3 && HAS_VOWEL.test(stem); };
+    var stem;
+
+    if (word.length > 4 && /ies$/.test(word)) return word.slice(0, -3) + 'y';
+    if (/(ss|us|is|ous)$/.test(word)) return word;
+
+    if (/(ches|shes|sses|xes|zes)$/.test(word)) return word.slice(0, -2);
+    if (/s$/.test(word) && usable(word.slice(0, -1))) return word.slice(0, -1);
+
+    if (/ied$/.test(word) && word.length > 4) return word.slice(0, -3) + 'y';
+
+    var suffix = /ing$/.test(word) ? 3 : (/ed$/.test(word) ? 2 : 0);
+    if (suffix) {
+      stem = word.slice(0, -suffix);
+      if (!usable(stem)) return word;
+      if (DOUBLED_CONSONANT.test(stem) && !/(ll|ss|ff|zz)$/.test(stem)) return pick([stem.slice(0, -1), stem], stem.slice(0, -1));
+      return pick([stem + 'e', stem], stem);
+    }
+
+    return word;
+  }
+
+  // Several lists of spans as one, in document order, without overlaps.
+  function mergeSpans(lists) {
+    var all = [].concat.apply([], lists).sort(function (a, b) { return a.start - b.start || b.end - a.end; });
+    var merged = [];
+    all.forEach(function (span) {
+      if (!merged.length || span.start >= merged[merged.length - 1].end) merged.push(span);
+    });
+    return merged;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Repeated words
+  // ---------------------------------------------------------------------------
+
+  var ECHO_DISTANCE = 30;  // a word used again within this many words is "close together"
+  var MAX_CLOSE = 40;
+  var MAX_MOST_USED = 15;
+  var MIN_MOST_USED = 3;
+
+  // options.ignore: lowercase words to leave out (the names of the writer's pages).
+  //
+  // Returns { words, groups: [{ id, items: [{ key, word, count }] }], spans: { key: [{ start, end }] }, overview }
+  // with a "close" group (words that come back within a few sentences, counting only
+  // the uses that are close to another) and a "most" group (the words used most).
+  function repeatedWords(text, options) {
+    var ignore = (options && options.ignore) || Object.create(null);
+    var tokens = tokenize(text);
+
+    var vocabulary = Object.create(null);
+    tokens.forEach(function (token) { vocabulary[token.word] = true; });
+    var known = function (word) { return vocabulary[word] === true; };
+
+    var bases = Object.create(null);
+    var words = Object.create(null);
+    var order = [];
+
+    tokens.forEach(function (token, position) {
+      if (isStopWord(token.word) || ignore[token.word]) return;
+
+      var base = bases[token.word] || (bases[token.word] = baseOf(token.word, known));
+      if (isStopWord(base) || ignore[base]) return;
+
+      // A stem that isn't itself a word ("glanc") still has to meet the plain form
+      var key = known(base) || !known(base + 'e') ? base : base + 'e';
+      var entry = words[key];
+      if (!entry) {
+        entry = words[key] = { key: key, uses: [], forms: Object.create(null), lowercase: 0, midSentenceCapitals: 0, close: {} };
+        order.push(entry);
+      }
+
+      var previous = entry.uses[entry.uses.length - 1];
+      if (previous && position - previous.position <= ECHO_DISTANCE) {
+        entry.close[entry.uses.length - 1] = true;
+        entry.close[entry.uses.length] = true;
+      }
+      entry.uses.push({ start: token.start, end: token.end, position: position });
+      entry.forms[token.word] = (entry.forms[token.word] || 0) + 1;
+      if (!token.capital) entry.lowercase++;
+      else if (!token.opensSentence) entry.midSentenceCapitals++;
+    });
+
+    // A word that's only ever capitalised, even mid-sentence, is a name: it's meant to repeat
+    var candidates = order.filter(function (entry) {
+      return !(entry.lowercase === 0 && entry.midSentenceCapitals > 0);
+    });
+
+    // Shown as the form the writer used most
+    var display = function (entry) {
+      return Object.keys(entry.forms).sort(function (a, b) {
+        return entry.forms[b] - entry.forms[a] || a.length - b.length || (a < b ? -1 : 1);
+      })[0];
+    };
+    var span = function (use) { return { start: use.start, end: use.end }; };
+    var byCount = function (a, b) { return b.count - a.count || (a.word < b.word ? -1 : 1); };
+    var spans = Object.create(null);
+
+    var close = candidates.map(function (entry) {
+      var uses = entry.uses.filter(function (use, i) { return entry.close[i]; });
+      return { key: 'close:' + entry.key, word: display(entry), count: uses.length, uses: uses };
+    }).filter(function (item) { return item.count > 0; }).sort(byCount).slice(0, MAX_CLOSE);
+
+    var most = candidates.map(function (entry) {
+      return { key: 'most:' + entry.key, word: display(entry), count: entry.uses.length, uses: entry.uses };
+    }).filter(function (item) { return item.count >= MIN_MOST_USED; }).sort(byCount).slice(0, MAX_MOST_USED);
+
+    close.concat(most).forEach(function (item) {
+      spans[item.key] = item.uses.map(span);
+      delete item.uses;
+    });
+
+    return {
+      words: tokens.length,
+      groups: [{ id: 'close', items: close }, { id: 'most', items: most }],
+      spans: spans,
+      // Lit before a word is picked: the close repeats, which is what a reader notices
+      overview: mergeSpans(close.map(function (item) { return spans[item.key]; }))
+    };
+  }
+
+  return {
+    tokenize: tokenize,
+    isStopWord: isStopWord,
+    baseOf: baseOf,
+    mergeSpans: mergeSpans,
+    repeatedWords: repeatedWords
+  };
+});

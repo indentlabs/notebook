@@ -284,6 +284,14 @@
     return { index: index, matches: matches };
   }
 
+  // The same shape as find()'s matches for spans worked out some other way (the
+  // document checks): [{ start, end, range }].
+  function matchesAt(index, spans) {
+    return spans.map(function (span) {
+      return { start: span.start, end: span.end, range: staticRangeFor(index, span.start, span.end) };
+    });
+  }
+
   // Removes an emptied text node, and any inline element it leaves empty (a <b> that
   // only held the deleted word, say), so no empty formatting is left in the document.
   function removeIfEmpty(node, root) {
@@ -390,6 +398,7 @@
     rangeFor: rangeFor,
     toLiveRange: toLiveRange,
     find: find,
+    matchesAt: matchesAt,
     replaceAll: replaceAll,
     highlight: highlight,
     clearHighlights: clearHighlights,

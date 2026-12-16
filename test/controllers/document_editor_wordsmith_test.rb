@@ -13,7 +13,7 @@ class DocumentEditorWordsmithTest < ActionDispatch::IntegrationTest
 
     assert_response :success
     assert_select '[data-tooltip="Wordsmith"]', 2 # desktop + mobile toggle tabs
-    assert_equal 2, response.body.scan('Find the right word').size # panel in desktop + mobile sidebars
+    assert_select '.js-wordsmith-panel', 2 # panel in desktop + mobile sidebars
   end
 
   test "both copies of the Wordsmith panel have find and replace" do
@@ -42,14 +42,28 @@ class DocumentEditorWordsmithTest < ActionDispatch::IntegrationTest
     assert_equal 10, response.body.scan('$store.wordsmith.swap(word)').size
   end
 
-  # The text matching behind find and replace (app/assets/javascripts/document_find_replace.js)
-  # is tested under Node in test/javascript/document_find_replace_test.js.
-  test "the find and replace JavaScript tests pass" do
-    node = ENV.fetch('NODE', 'node')
-    skip 'node is not installed' unless system(node, '--version', out: File::NULL, err: File::NULL)
+  test "the Wordsmith panel opens on the document checks" do
+    user = users(:one)
+    document = Document.create!(title: 'Draft', body: '<p>She ran constantly.</p>', user: user)
 
-    test_file = Rails.root.join('test/javascript/document_find_replace_test.js').to_s
-    output, status = Open3.capture2e(node, '--test', test_file)
-    assert status.success?, "document_find_replace_test.js failed:\n#{output}"
+    sign_in user
+    get edit_document_path(document)
+
+    assert_select '.js-wordsmith-panel h3', text: 'This document', count: 2
+    # The checks themselves are listed by Alpine from the store
+    assert_equal 2, response.body.scan('$store.wordsmith.openCheck(check.id)').size
+    assert_equal 2, response.body.scan('$store.wordsmith.pickCheckItem(item.key)').size
+  end
+
+  # The text logic behind Wordsmith (find and replace in document_find_replace.js,
+  # the document checks in document_checks.js) is tested under Node.
+  Dir[Rails.root.join('test/javascript/*_test.js').to_s].sort.each do |test_file|
+    test "the JavaScript tests in #{File.basename(test_file)} pass" do
+      node = ENV.fetch('NODE', 'node')
+      skip 'node is not installed' unless system(node, '--version', out: File::NULL, err: File::NULL)
+
+      output, status = Open3.capture2e(node, '--test', test_file)
+      assert status.success?, "#{File.basename(test_file)} failed:\n#{output}"
+    end
   end
 end

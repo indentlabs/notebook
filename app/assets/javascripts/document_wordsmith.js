@@ -3,9 +3,12 @@
 // While the panel is open, whatever the writer highlights in the editor is
 // looked up against Notebook's own offline dictionary, thesaurus and rhyming
 // data (see WordsmithController), and every place it appears in the document is
-// highlighted, with Word/Google Docs style find and replace on top. State lives
-// in a shared Alpine store so the desktop and mobile copies of the panel always
-// show the same word. The text matching lives in document_find_replace.js.
+// highlighted, with Word/Google Docs style find and replace on top. With no word
+// in the search box the panel is about the whole document instead: a short list of
+// checks (see CHECKS below), each of which lights up its findings the way Find does.
+// State lives in a shared Alpine store so the desktop and mobile copies of the
+// panel always show the same thing. The text matching lives in
+// document_find_replace.js and the checks' analysis in document_checks.js.
 
 (function() {
   const MAX_SELECTION_LENGTH = 60;
@@ -14,6 +17,7 @@
   const COLLAPSED_SECTIONS_KEY = 'wordsmithCollapsedSections';
   const FIND_OPTIONS_KEY = 'wordsmithFindOptions';
   const REMATCH_DELAY_MS = 200;
+  const RECHECK_DELAY_MS = 500;
   const IS_MAC = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent);
 
   function normalize(text) {
@@ -126,6 +130,47 @@
     }
   }
 
+  function plural(count, one, many) {
+    return count === 1 ? '1 ' + one : count.toLocaleString() + ' ' + many;
+  }
+
+  // The words in the names of the writer's pages, which the checks leave alone: a
+  // character's name is supposed to repeat.
+  let pageNameWords = null;
+  function namesOfPages() {
+    if (!pageNameWords) {
+      pageNameWords = Object.create(null);
+      (window.notebookLinkables || []).forEach(page => {
+        DocumentChecks.tokenize(DocumentFind.fold(page.name || '')).forEach(token => { pageNameWords[token.word] = true; });
+      });
+    }
+    return pageNameWords;
+  }
+
+  // The document checks, in the order the panel lists them. Each one's run(index)
+  // takes DocumentFind.indexText's result and returns:
+  //   groups    [{ id, items: [{ key, word, count }] }] to list, titled by `groups` here
+  //   spans     { item key: [{ start, end }] } to highlight when an item is picked
+  //   overview  [{ start, end }] to highlight before one is
+  // and summary(result) is its one line on the panel's home view.
+  const CHECKS = {
+    repeats: {
+      title: 'Repeated words',
+      icon: 'repeat',
+      groups: {
+        close: { title: 'Close together', hint: 'Used again within a few sentences.', empty: 'No words repeated close together.' },
+        most:  { title: 'Most used', hint: 'Not counting everyday words and names.', empty: 'Nothing stands out yet.' }
+      },
+      run(index) {
+        return DocumentChecks.repeatedWords(index.text, { ignore: namesOfPages() });
+      },
+      summary(result) {
+        const close = result.groups[0].items.length;
+        return close ? plural(close, 'word', 'words') + ' repeated close together' : 'No words repeated close together';
+      }
+    }
+  };
+
   document.addEventListener('alpine:init', function() {
     const findOptions = readStoredJSON(FIND_OPTIONS_KEY, { matchCase: false, wholeWord: true });
 
@@ -155,6 +200,18 @@
       replacedCount: 0,  // matches the last Replace all changed, while it can still be undone
       replacedDeleted: false,
       searchInputTimer: null,
+
+      // Document checks
+      check: null,       // id of the open check (a key of CHECKS), or null
+      checkItem: null,   // key of the item picked in it, or null while its overview is lit
+      checkGroups: [],   // what the open check found: [{ id, title, hint, empty, items }]
+      checkSummaries: {},
+
+      // What the panel is showing: one word, one document check, or the list of checks.
+      get view() {
+        if (this.findTerm || this.status !== 'idle') return 'word';
+        return this.check ? 'check' : 'home';
+      },
 
       setActive(active) {
         this.active = active;
@@ -235,9 +292,35 @@
         this.status = !data.available ? 'unavailable' : (data.found ? 'found' : 'not_found');
       },
 
+      // Back to the word before this one, or out of the word view when there wasn't one.
       back() {
         const previous = this.history.pop();
-        if (previous) this.lookup(previous, { fromHistory: true });
+        if (previous) {
+          this.lookup(previous, { fromHistory: true });
+        } else {
+          this.closeWord();
+        }
+      },
+
+      get backLabel() {
+        const previous = this.history[this.history.length - 1];
+        if (previous) return 'Back to \u201C' + previous + '\u201D';
+        return 'Back to ' + (this.check ? CHECKS[this.check].title : 'this document');
+      },
+
+      // Leave the word view for the document: the open check, or the list of them.
+      closeWord() {
+        clearTimeout(this.searchInputTimer);
+        this.requestId++;
+        this.status = 'idle';
+        this.query = '';
+        this.input = '';
+        this.result = null;
+        this.history = [];
+        this.findTerm = '';
+        this.replaceOpen = false;
+        findState.marker = null;
+        this.refreshMatches();
       },
 
       // A word in the results was clicked: with Replace open it becomes the
@@ -287,7 +370,7 @@
         clearTimeout(this.searchInputTimer);
         this.searchInputTimer = setTimeout(() => {
           if (this.input.trim() === '') {
-            this.clearFind();
+            this.closeWord();
           } else {
             this.setFindTerm(this.input);
           }
@@ -305,20 +388,24 @@
         backwards ? this.previous() : this.next();
       },
 
-      clearFind() {
-        this.findTerm = '';
-        findState.marker = null;
-        this.refreshMatches();
-      },
-
-      // Find every match again, keeping the current match if it's still there (or
-      // moving on to the next one if it was edited away).
+      // Find every match again (of the word, or of the open check), keeping the current
+      // match if it's still there (or moving on to the next one if it was edited away).
       refreshMatches() {
         const editor = editorElement();
-        if (!editor || !this.findTerm || typeof DocumentFind === 'undefined') {
-          findState.found = null;
-        } else {
-          findState.found = DocumentFind.find(editor, this.findTerm, { matchCase: this.matchCase, wholeWord: this.wholeWord });
+        const view = this.view;
+        findState.found = null;
+
+        if (editor && typeof DocumentFind !== 'undefined') {
+          if (view === 'word') {
+            if (this.findTerm) findState.found = DocumentFind.find(editor, this.findTerm, { matchCase: this.matchCase, wholeWord: this.wholeWord });
+          } else if (this.active) {
+            const index = DocumentFind.indexText(editor);
+            if (view === 'check') {
+              findState.found = this.runCheck(index);
+            } else {
+              this.summarizeChecks(index);
+            }
+          }
         }
 
         this.matchCount = findState.found ? findState.found.matches.length : 0;
@@ -426,10 +513,71 @@
       },
 
       get matchLabel() {
-        if (!this.matchCount) return 'Not in this document';
         const total = this.matchCount.toLocaleString();
-        if (this.current < 0) return this.matchCount === 1 ? 'Used once' : 'Used ' + total + ' times';
-        return (this.current + 1).toLocaleString() + ' of ' + total;
+        if (this.current >= 0) return (this.current + 1).toLocaleString() + ' of ' + total;
+        if (this.view === 'check') return this.matchCount ? total + ' highlighted' : 'Nothing to highlight';
+        if (!this.matchCount) return 'Not in this document';
+        return this.matchCount === 1 ? 'Used once' : 'Used ' + total + ' times';
+      },
+
+      // ---------------------------------------------------------------------
+      // Document checks
+      // ---------------------------------------------------------------------
+
+      // The checks for the home view: [{ id, title, icon, summary }]
+      get checkList() {
+        return Object.keys(CHECKS).map(id => ({
+          id: id,
+          title: CHECKS[id].title,
+          icon: CHECKS[id].icon,
+          summary: this.checkSummaries[id] || ''
+        }));
+      },
+
+      get checkInfo() {
+        return this.check ? CHECKS[this.check] : { title: '', icon: '' };
+      },
+
+      summarizeChecks(index) {
+        const summaries = {};
+        Object.keys(CHECKS).forEach(id => { summaries[id] = CHECKS[id].summary(CHECKS[id].run(index)); });
+        this.checkSummaries = summaries;
+      },
+
+      // Runs the open check and returns what to highlight, in the shape find() does.
+      runCheck(index) {
+        const check = CHECKS[this.check];
+        const result = check.run(index);
+
+        this.checkGroups = result.groups.map(group => Object.assign({ id: group.id, items: group.items }, check.groups[group.id]));
+        if (this.checkItem && !result.spans[this.checkItem]) this.checkItem = null;
+
+        const spans = this.checkItem ? result.spans[this.checkItem] : result.overview;
+        return { index: index, matches: DocumentFind.matchesAt(index, spans) };
+      },
+
+      openCheck(id) {
+        this.check = id;
+        this.checkItem = null;
+        findState.marker = null;
+        this.refreshMatches();
+      },
+
+      closeCheck() {
+        this.check = null;
+        this.checkItem = null;
+        this.checkGroups = [];
+        findState.marker = null;
+        this.refreshMatches();
+      },
+
+      // Picking an item lights only its uses and goes to the nearest one; picking it
+      // again goes back to the check's overview.
+      pickCheckItem(key) {
+        this.checkItem = this.checkItem === key ? null : key;
+        findState.marker = null;
+        this.refreshMatches();
+        if (this.checkItem) this.next();
       },
 
       // Whether results can be swapped straight into the document: the word is in it.
@@ -674,9 +822,9 @@
 
       if (!findState.applyingEdit && store.canUndoReplaceAll) store.forgetReplaceAll();
 
-      if (!store.active || !store.findTerm) return;
+      if (!store.active) return;
       clearTimeout(rematchTimer);
-      rematchTimer = setTimeout(() => store.refreshMatches(), REMATCH_DELAY_MS);
+      rematchTimer = setTimeout(() => store.refreshMatches(), store.view === 'word' ? REMATCH_DELAY_MS : RECHECK_DELAY_MS);
     });
   });
 

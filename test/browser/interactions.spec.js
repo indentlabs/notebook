@@ -171,6 +171,13 @@ test.describe('document editor: Wordsmith', () => {
     await expect(search(page)).toBeFocused();
   }
 
+  async function openCheck(page, name) {
+    await openWordsmith(page);
+    await panel(page).locator('.js-wordsmith-check').filter({ hasText: name }).click();
+  }
+
+  const checkItem = (page, word) => panel(page).locator('.js-wordsmith-check-item').filter({ hasText: word }).first();
+
   test('finds a word, replaces every use of it, and saves', async ({ page }) => {
     await openWordsmith(page);
     await search(page).fill('old');
@@ -196,5 +203,16 @@ test.describe('document editor: Wordsmith', () => {
     await page.keyboard.press('Enter');
     await panel(page).getByRole('button', { name: 'Swap “doorway” into your sentence' }).click();
     await expect(editor(page)).toContainText('doorway. Mara');
+  });
+
+  test('lists repeated words and steps through one', async ({ page }) => {
+    await openCheck(page, 'Repeated words');
+    await checkItem(page, 'candle').click();
+    // It starts from the use nearest the cursor.
+    const position = panel(page).getByText(/^\d of 5$/).filter({ visible: true });
+    await expect(position).toBeVisible();
+    const before = await position.innerText();
+    await panel(page).getByRole('button', { name: 'Next', exact: true }).click();
+    await expect(position).not.toHaveText(before);
   });
 });
