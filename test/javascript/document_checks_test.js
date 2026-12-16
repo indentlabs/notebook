@@ -88,9 +88,38 @@ test('checking a novel-length document is fast', () => {
   assert.ok(Date.now() - started < 1500, 'took ' + (Date.now() - started) + 'ms');
 });
 
+test('words to watch lists the fillers and hedges a document uses', () => {
+  const text = 'She was very tired. Very, very tired, and she just began to cry. It was sort of sad.';
+  const result = DocumentChecks.wordsToWatch(text);
+
+  assert.deepEqual(result.groups.map(g => g.id), ['fillers', 'hedges', 'mine']);
+  assert.deepEqual(group(result, 'fillers').map(i => [i.word, i.count]), [['very', 3], ['just', 1]]);
+  assert.deepEqual(group(result, 'hedges').map(i => i.word).sort(), ['began to', 'sort of']);
+  assert.deepEqual(textsOf(text, result, 'fillers:very'), ['very', 'Very', 'very']);
+  assert.equal(result.overview.length, 6);
+});
+
+test('the writer\'s own words to watch are always listed, and never listed twice', () => {
+  const text = 'He nodded. She nodded back, really slowly.';
+  const result = DocumentChecks.wordsToWatch(text, { mine: ['nodded', 'really', 'shrugged'] });
+
+  assert.deepEqual(group(result, 'mine').map(i => [i.word, i.count]), [['nodded', 2], ['really', 1], ['shrugged', 0]]);
+  assert.deepEqual(group(result, 'fillers'), []);
+});
+
+test('a list that is switched off is not searched or highlighted', () => {
+  const text = 'She was very tired and almost asleep.';
+  const result = DocumentChecks.wordsToWatch(text, { hidden: { fillers: true } });
+
+  assert.deepEqual(group(result, 'fillers'), []);
+  assert.equal(result.groups[0].hidden, true);
+  assert.equal(result.overview.length, 1);
+});
+
 test('words that are also JavaScript property names are counted like any other', () => {
   const text = 'The constructor met the constructor. A prototype of the prototype, toString and hasOwnProperty.';
   const result = DocumentChecks.repeatedWords(text, { ignore: { __proto__: null } });
   assert.equal(item(result, 'close', 'constructor').count, 2);
   assert.equal(item(result, 'close', 'prototype').count, 2);
+  assert.doesNotThrow(() => DocumentChecks.wordsToWatch(text, { mine: ['constructor', '__proto__'] }));
 });

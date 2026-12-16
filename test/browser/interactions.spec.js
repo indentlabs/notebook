@@ -215,4 +215,21 @@ test.describe('document editor: Wordsmith', () => {
     await panel(page).getByRole('button', { name: 'Next', exact: true }).click();
     await expect(position).not.toHaveText(before);
   });
+
+  test('keeps a personal list of words to watch for', async ({ page }) => {
+    await openCheck(page, 'Words to watch');
+    await expect(checkItem(page, 'really')).toBeVisible();
+
+    const added = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('/wordsmith/watch_words'));
+    await panel(page).locator('.js-wordsmith-watch-input').filter({ visible: true }).fill('swung');
+    await page.keyboard.press('Enter');
+    expect((await added).ok()).toBeTruthy();
+    await expect(checkItem(page, 'swung')).toBeVisible();
+
+    await openCheck(page, 'Words to watch');
+    const removed = page.waitForResponse((r) => r.request().method() === 'DELETE' && r.url().includes('/wordsmith/watch_words'));
+    await panel(page).getByRole('button', { name: 'Stop watching for “swung”' }).click();
+    expect((await removed).ok()).toBeTruthy();
+    await expect(panel(page).locator('.js-wordsmith-check-item').filter({ hasText: 'swung' })).toHaveCount(0);
+  });
 });

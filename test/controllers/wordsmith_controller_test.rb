@@ -36,4 +36,55 @@ class WordsmithControllerTest < ActionDispatch::IntegrationTest
     assert_equal 'grief', body['word']
     assert_equal %w(heartache heartbreak), body['senses'].first['synonyms']
   end
+
+  test "a writer keeps their own words to watch" do
+    user = users(:one)
+    sign_in user
+
+    post wordsmith_watch_words_path, params: { word: '  Shrugged ' }, as: :json
+    assert_response :success
+    assert_equal %w(shrugged), response.parsed_body['words']
+
+    # Adding it again changes nothing
+    post wordsmith_watch_words_path, params: { word: 'shrugged' }, as: :json
+    post wordsmith_watch_words_path, params: { word: 'a moment' }, as: :json
+    assert_equal ['a moment', 'shrugged'], response.parsed_body['words']
+    assert_equal 2, user.wordsmith_watch_words.count
+
+    delete wordsmith_watch_words_path, params: { word: 'Shrugged' }, as: :json
+    assert_response :success
+    assert_equal ['a moment'], response.parsed_body['words']
+  end
+
+  test "words to watch belong to one writer and have limits" do
+    users(:two).wordsmith_watch_words.create!(word: 'theirs')
+    sign_in users(:one)
+
+    delete wordsmith_watch_words_path, params: { word: 'theirs' }, as: :json
+    assert_equal 1, users(:two).wordsmith_watch_words.count
+
+    post wordsmith_watch_words_path, params: { word: '' }, as: :json
+    assert_response :unprocessable_entity
+
+    post wordsmith_watch_words_path, params: { word: 'x' * (WordsmithWatchWord::MAX_LENGTH + 1) }, as: :json
+    assert_response :unprocessable_entity
+    assert_equal 0, users(:one).wordsmith_watch_words.count
+  end
+
+  test "words to watch require sign in" do
+    post wordsmith_watch_words_path, params: { word: 'shrugged' }, as: :json
+    assert_response :unauthorized
+    assert_equal 0, WordsmithWatchWord.count
+  end
+
+  test "the document editor carries the writer's words to watch" do
+    user = users(:one)
+    user.wordsmith_watch_words.create!(word: 'shrugged')
+    document = Document.create!(title: 'Draft', body: '<p>She shrugged.</p>', user: user)
+
+    sign_in user
+    get edit_document_path(document)
+
+    assert_select '.js-wordsmith-panel[data-watch-words=?]', '["shrugged"]', 2
+  end
 end

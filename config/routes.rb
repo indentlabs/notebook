@@ -147,6 +147,8 @@ Rails.application.routes.draw do
 
   # Word lookups for the Wordsmith panel in the document editor
   get '/wordsmith/lookup', to: 'wordsmith#lookup', as: :wordsmith_lookup
+  post   '/wordsmith/watch_words', to: 'wordsmith#watch',   as: :wordsmith_watch_words
+  delete '/wordsmith/watch_words', to: 'wordsmith#unwatch'
 
   resources :documents do
     # Document Analysis routes

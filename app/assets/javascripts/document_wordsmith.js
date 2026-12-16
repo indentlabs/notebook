@@ -16,6 +16,7 @@
   const RELATED_PREVIEW_COUNT = 30;
   const COLLAPSED_SECTIONS_KEY = 'wordsmithCollapsedSections';
   const FIND_OPTIONS_KEY = 'wordsmithFindOptions';
+  const WATCH_HIDDEN_KEY = 'wordsmithWatchHidden';
   const REMATCH_DELAY_MS = 200;
   const RECHECK_DELAY_MS = 500;
   const IS_MAC = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent);
@@ -168,8 +169,49 @@
         const close = result.groups[0].items.length;
         return close ? plural(close, 'word', 'words') + ' repeated close together' : 'No words repeated close together';
       }
+    },
+
+    watch: {
+      title: 'Words to watch',
+      icon: 'visibility',
+      canDelete: true,
+      groups: {
+        fillers: { title: 'Fillers', hint: 'Words that often add nothing.', empty: 'None in this document.', toggle: true },
+        hedges:  { title: 'Hedges', hint: 'Phrases that soften what happens.', empty: 'None in this document.', toggle: true },
+        mine:    { title: 'Your own', hint: 'Saved to your account.', empty: 'Add words you tend to overuse.', toggle: true, editable: true }
+      },
+      run(index, store) {
+        return DocumentChecks.wordsToWatch(index.text, { mine: store.watchWords, hidden: store.watchHidden });
+      },
+      summary(result) {
+        const count = result.overview.length;
+        return count ? plural(count, 'word', 'words') + ' you might cut' : 'Nothing to cut';
+      }
     }
   };
+
+  // The writer's own words to watch come with the page, on the panel itself.
+  function storedWatchWords() {
+    const panel = document.querySelector('.js-wordsmith-panel[data-watch-words]');
+    try {
+      return panel ? JSON.parse(panel.dataset.watchWords) : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function sendWatchWord(method, word) {
+    const token = document.querySelector('meta[name="csrf-token"]');
+    return fetch('/wordsmith/watch_words', {
+      method: method,
+      headers: { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-CSRF-Token': token ? token.content : '' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ word: word })
+    }).then(response => response.json().then(data => {
+      if (!response.ok) throw new Error(data.error || 'Could not save that word.');
+      return data.words;
+    }));
+  }
 
   document.addEventListener('alpine:init', function() {
     const findOptions = readStoredJSON(FIND_OPTIONS_KEY, { matchCase: false, wholeWord: true });
@@ -206,6 +248,12 @@
       checkItem: null,   // key of the item picked in it, or null while its overview is lit
       checkGroups: [],   // what the open check found: [{ id, title, hint, empty, items }]
       checkSummaries: {},
+
+      // Words to watch
+      watchWords: storedWatchWords(), // the writer's own list
+      watchHidden: readStoredJSON(WATCH_HIDDEN_KEY, {}),
+      watchInput: '',
+      watchError: '',
 
       // What the panel is showing: one word, one document check, or the list of checks.
       get view() {
@@ -540,16 +588,16 @@
 
       summarizeChecks(index) {
         const summaries = {};
-        Object.keys(CHECKS).forEach(id => { summaries[id] = CHECKS[id].summary(CHECKS[id].run(index)); });
+        Object.keys(CHECKS).forEach(id => { summaries[id] = CHECKS[id].summary(CHECKS[id].run(index, this)); });
         this.checkSummaries = summaries;
       },
 
       // Runs the open check and returns what to highlight, in the shape find() does.
       runCheck(index) {
         const check = CHECKS[this.check];
-        const result = check.run(index);
+        const result = check.run(index, this);
 
-        this.checkGroups = result.groups.map(group => Object.assign({ id: group.id, items: group.items }, check.groups[group.id]));
+        this.checkGroups = result.groups.map(group => Object.assign({}, group, check.groups[group.id]));
         if (this.checkItem && !result.spans[this.checkItem]) this.checkItem = null;
 
         const spans = this.checkItem ? result.spans[this.checkItem] : result.overview;
@@ -578,6 +626,55 @@
         findState.marker = null;
         this.refreshMatches();
         if (this.checkItem) this.next();
+      },
+
+      // Delete the current match of a check that allows it, and go to the next.
+      deleteCurrent() {
+        this.replaceCurrentWith('');
+      },
+
+      // Switch one of the Words to watch lists off or on.
+      toggleWatchList(id) {
+        this.watchHidden[id] = !this.watchHidden[id];
+        writeStoredJSON(WATCH_HIDDEN_KEY, this.watchHidden);
+        this.checkItem = null;
+        findState.marker = null;
+        this.refreshMatches();
+      },
+
+      // Add what's in the box to the writer's own list. It shows at once; the account
+      // is updated behind it, and the word comes back out if that fails.
+      addWatchWord() {
+        const word = DocumentFind.cleanTerm(this.watchInput).toLowerCase();
+        if (!word) return;
+
+        this.watchInput = '';
+        this.watchError = '';
+        if (this.watchWords.includes(word)) return;
+
+        this.setWatchWords(this.watchWords.concat(word));
+        sendWatchWord('POST', word)
+          .then(words => this.setWatchWords(words))
+          .catch(error => {
+            this.setWatchWords(this.watchWords.filter(w => w !== word));
+            this.watchError = error.message;
+          });
+      },
+
+      removeWatchWord(word) {
+        this.watchError = '';
+        this.setWatchWords(this.watchWords.filter(w => w !== word));
+        sendWatchWord('DELETE', word)
+          .then(words => this.setWatchWords(words))
+          .catch(error => {
+            this.setWatchWords(this.watchWords.concat(word));
+            this.watchError = error.message;
+          });
+      },
+
+      setWatchWords(words) {
+        this.watchWords = words;
+        if (this.active) this.refreshMatches();
       },
 
       // Whether results can be swapped straight into the document: the word is in it.
@@ -795,6 +892,8 @@
       event.preventDefault();
       editor.focus({ preventScroll: true });
       document.execCommand(event.shiftKey ? 'redo' : 'undo');
+      // Undo leaves what it put back highlighted; that isn't the writer picking a word
+      store.lastSelection = editorSelectionText();
       focused.focus({ preventScroll: true });
       return;
     }

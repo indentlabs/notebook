@@ -223,7 +223,68 @@
     };
   }
 
+  // ---------------------------------------------------------------------------
+  // Words to watch
+  // ---------------------------------------------------------------------------
+
+  // The text matching lives in document_find_replace.js, which loads after this file
+  // in the browser, so it's looked up when first needed.
+  function finder() {
+    return typeof DocumentFind !== 'undefined' ? DocumentFind : require('./document_find_replace.js');
+  }
+
+  // Words writers commonly cut in revision.
+  var WATCH_LISTS = {
+    fillers: ('very really just quite rather actually basically literally simply totally completely absolutely ' +
+              'definitely suddenly somehow somewhat').split(' '),
+    hedges: ['seem to', 'seems to', 'seemed to', 'begin to', 'begins to', 'began to', 'start to', 'starts to', 'started to',
+             'tried to', 'managed to', 'appeared to', 'sort of', 'kind of', 'a bit', 'a little', 'almost', 'nearly',
+             'slightly', 'perhaps', 'maybe', 'could see', 'could hear', 'could feel']
+  };
+
+  // options.mine: the writer's own words and phrases; options.hidden: { group id: true }
+  // for the lists the writer has switched off.
+  //
+  // Returns the same shape as repeatedWords, with a group per list. The built-in lists
+  // only include words the document uses; the writer's own list includes them all, so
+  // each can be removed.
+  function wordsToWatch(text, options) {
+    options = options || {};
+    var hidden = options.hidden || {};
+    var lists = { fillers: WATCH_LISTS.fillers, hedges: WATCH_LISTS.hedges, mine: options.mine || [] };
+    var claimed = Object.create(null);
+    var spans = Object.create(null);
+
+    var groups = ['mine', 'fillers', 'hedges'].map(function (id) {
+      var items = [];
+      lists[id].forEach(function (word) {
+        // A word on the writer's own list isn't listed again under a built-in one
+        if (claimed[word]) return;
+        claimed[word] = true;
+
+        var found = hidden[id] ? [] : finder().findInText(text, word, { wholeWord: true });
+        if (!found.length && id !== 'mine') return;
+
+        var key = id + ':' + word;
+        spans[key] = found;
+        items.push({ key: key, word: word, count: found.length });
+      });
+      items.sort(function (a, b) { return b.count - a.count || (a.word < b.word ? -1 : 1); });
+      return { id: id, items: items, hidden: !!hidden[id] };
+    });
+
+    // Listed as fillers, hedges, then the writer's own
+    groups.push(groups.shift());
+
+    return {
+      groups: groups,
+      spans: spans,
+      overview: mergeSpans(Object.keys(spans).map(function (key) { return spans[key]; }))
+    };
+  }
+
   return {
+    wordsToWatch: wordsToWatch,
     tokenize: tokenize,
     isStopWord: isStopWord,
     baseOf: baseOf,

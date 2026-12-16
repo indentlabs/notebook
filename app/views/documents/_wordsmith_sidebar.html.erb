@@ -12,7 +12,8 @@
   so both copies stay in sync. Controls that scripts need to find are marked
   with js-wordsmith-* classes rather than ids, since there are two copies.
 %>
-<div class="js-wordsmith-panel p-4 space-y-4 text-sm">
+<div class="js-wordsmith-panel p-4 space-y-4 text-sm"
+     data-watch-words="<%= current_user.wordsmith_watch_words.order(:word).pluck(:word).to_json %>">
   <!-- Search -->
   <form @submit.prevent="$store.wordsmith.onSearchEnter(false)" class="flex items-center gap-1.5" role="search">
     <button type="button"
@@ -175,6 +176,11 @@
               data-tooltip="Next" aria-label="Next">
         <i class="material-icons text-lg">keyboard_arrow_down</i>
       </button>
+      <button type="button" x-show="$store.wordsmith.checkInfo.canDelete" @click="$store.wordsmith.deleteCurrent()" :disabled="!$store.wordsmith.matchCount"
+              class="tooltip-bottom-end w-7 h-7 flex items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 hover:text-gray-800 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-gray-100 disabled:opacity-40 disabled:pointer-events-none transition-colors"
+              data-tooltip="Delete this one and go to the next" aria-label="Delete this one">
+        <i class="material-icons text-lg">backspace</i>
+      </button>
     </div>
 
     <!-- The current match in its sentence, for small screens where the panel covers the document -->
@@ -184,8 +190,17 @@
 
     <template x-for="group in $store.wordsmith.checkGroups" :key="group.id">
       <section class="border-t border-gray-200 dark:border-gray-700 pt-3">
-        <h4 class="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400" x-text="group.title"></h4>
-        <p class="mt-0.5 text-xs text-gray-400 dark:text-gray-500" x-text="group.items.length ? group.hint : group.empty"></p>
+        <div class="flex items-center justify-between gap-2">
+          <h4 class="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400" x-text="group.title"></h4>
+          <button type="button" x-show="group.toggle" @click="$store.wordsmith.toggleWatchList(group.id)"
+                  :aria-pressed="(!group.hidden).toString()"
+                  :data-tooltip="group.hidden ? 'Watch for these' : 'Stop watching for these'"
+                  :aria-label="group.hidden ? 'Watch for these' : 'Stop watching for these'"
+                  class="tooltip-bottom-end -my-1 p-1 rounded-md text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 transition-colors">
+            <i class="material-icons text-base leading-none" aria-hidden="true" x-text="group.hidden ? 'visibility_off' : 'visibility'"></i>
+          </button>
+        </div>
+        <p class="mt-0.5 text-xs text-gray-400 dark:text-gray-500" x-text="group.hidden ? 'Switched off.' : (group.items.length ? group.hint : group.empty)"></p>
         <ul class="mt-2 -mx-2">
           <template x-for="item in group.items" :key="item.key">
             <li>
@@ -197,6 +212,11 @@
                   <span class="truncate text-sm text-gray-800 dark:text-gray-100" x-text="item.word"></span>
                   <span class="text-xs tabular-nums text-gray-400 dark:text-gray-400" x-text="item.count.toLocaleString()"></span>
                 </button>
+                <button type="button" x-show="group.editable" @click="$store.wordsmith.removeWatchWord(item.word)"
+                        class="tooltip-bottom-end p-1.5 rounded-md text-gray-400 hover:text-red-600 dark:hover:text-red-400 transition-colors"
+                        data-tooltip="Stop watching for this" :aria-label="'Stop watching for “' + item.word + '”'">
+                  <i class="material-icons text-base leading-none" aria-hidden="true">close</i>
+                </button>
                 <button type="button" @click="$store.wordsmith.lookup(item.word)"
                         class="tooltip-bottom-end p-1.5 mr-0.5 rounded-md text-gray-400 hover:text-teal-600 dark:hover:text-teal-300 transition-colors"
                         data-tooltip="Look up and replace" :aria-label="'Look up “' + item.word + '”'">
@@ -206,6 +226,15 @@
             </li>
           </template>
         </ul>
+        <form x-show="group.editable" @submit.prevent="$store.wordsmith.addWatchWord()" class="mt-2 flex gap-2">
+          <input type="text" x-model="$store.wordsmith.watchInput"
+                 placeholder="Add a word or phrase" aria-label="Add a word or phrase to watch for"
+                 maxlength="<%= WordsmithWatchWord::MAX_LENGTH %>" autocomplete="off"
+                 class="js-wordsmith-watch-input flex-1 min-w-0 px-3 py-1.5 text-sm rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:ring-teal-500 focus:border-teal-500">
+          <button type="submit" :disabled="!$store.wordsmith.watchInput.trim()"
+                  class="px-3 py-1.5 rounded-md bg-teal-600 hover:bg-teal-700 text-xs font-medium text-white disabled:opacity-40 disabled:pointer-events-none transition-colors">Add</button>
+        </form>
+        <p x-show="group.editable && $store.wordsmith.watchError" role="alert" class="mt-1 text-xs text-red-600 dark:text-red-400" x-text="$store.wordsmith.watchError"></p>
       </section>
     </template>
   </div>

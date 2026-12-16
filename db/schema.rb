@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema.define(version: 2026_12_13_230000) do
+ActiveRecord::Schema.define(version: 2026_12_16_090000) do
 
   create_table "active_storage_attachments", force: :cascade do |t|
     t.string "name", null: false
@@ -3885,6 +3885,13 @@ ActiveRecord::Schema.define(version: 2026_12_13_230000) do
     t.index ["near_rhyme_key", "common"], name: "index_wordsmith_entries_on_near_rhyme_key_and_common"
     t.index ["rhyme_key", "common"], name: "index_wordsmith_entries_on_rhyme_key_and_common"
     t.index ["word"], name: "index_wordsmith_entries_on_word", unique: true
+  end
+
+  create_table "wordsmith_watch_words", force: :cascade do |t|
+    t.integer "user_id", null: false
+    t.string "word", null: false
+    t.datetime "created_at", null: false
+    t.index ["user_id", "word"], name: "index_wordsmith_watch_words_on_user_id_and_word", unique: true
   end
 
   create_table "writing_goals", force: :cascade do |t|

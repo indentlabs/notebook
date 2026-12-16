@@ -56,6 +56,7 @@ class User < ApplicationRecord
     BillingPlan::PREMIUM_IDS.include?(self.selected_billing_plan_id) || promotions.any?(&:active?)
   end
   has_many :promotions, dependent: :destroy
+  has_many :wordsmith_watch_words, dependent: :delete_all
   has_many :paypal_invoices
   has_many :page_unlock_promo_codes, through: :paypal_invoices
 
