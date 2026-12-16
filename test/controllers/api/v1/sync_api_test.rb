@@ -68,6 +68,7 @@ class Api::V1::SyncApiTest < ActionDispatch::IntegrationTest
 
     role = changes['fields'].detect { |f| f['label'] == 'Role' && changes['categories'].any? { |c| c['uuid'] == f['category_uuid'] && c['entity_type'] == 'Character' } }
     assert role, 'the Character template syncs'
+    assert_equal 'role', role['source'], "a default field carries its template key"
     value = changes['values'].detect { |v| v['field_uuid'] == role['uuid'] }
     assert_equal 'Smuggler', value['value']
     assert_equal @mira.reload.uuid, value['page_uuid']
