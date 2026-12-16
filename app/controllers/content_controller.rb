@@ -419,7 +419,7 @@ class ContentController < ApplicationController
     if update_success
       successful_response(@content, t(:update_success, model_name: @content.try(:name).presence || humanized_model_name))
     else
-      failed_response('edit', :unprocessable_entity, "Unable to save page. Error code: " + @content.errors.to_json)
+      failed_update_response
     end
   end
 
@@ -974,6 +974,20 @@ class ContentController < ApplicationController
         redirect_to override_path || url, notice: notice
       }
       format.json { render json: @content || {}, status: :ok }
+    end
+  end
+
+  # Re-rendering the edit page here would 500: it needs everything #edit sets up first. Send HTML
+  # requests back to the page with the reason instead (e.g. making a page public before the owner
+  # has confirmed their email address).
+  def failed_update_response
+    respond_to do |format|
+      format.html do
+        fallback = polymorphic_path(@content, action: :edit) rescue root_path
+        message  = @content.errors.full_messages.to_sentence.presence || 'Unable to save page.'
+        redirect_back fallback_location: fallback, alert: message
+      end
+      format.json { render json: @content.errors, status: :unprocessable_entity }
     end
   end
 

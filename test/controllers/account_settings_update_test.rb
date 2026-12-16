@@ -26,7 +26,10 @@ class AccountSettingsUpdateTest < ActionDispatch::IntegrationTest
   end
 
   test "changing email waits for the new address to be confirmed, and tells the old one" do
-    update_account(email: 'new@example.com', current_password: 'password')
+    # Confirmation emails go out from Sidekiq (User#send_devise_notification)
+    perform_enqueued_jobs do
+      update_account(email: 'new@example.com', current_password: 'password')
+    end
 
     @user.reload
     assert_equal 'user.one@example.com', @user.email
@@ -72,7 +75,8 @@ class AccountSettingsUpdateTest < ActionDispatch::IntegrationTest
     perform_enqueued_jobs do
       post user_registration_path, params: { user: { email: 'brand-new@example.com', password: 'password', password_confirmation: 'password' } }
     end
-    assert ActionMailer::Base.deliveries.none? { |m| m.subject =~ /confirm/i }
+    # New accounts get a confirmation email, but don't need it to sign in (only to publish).
+    assert ActionMailer::Base.deliveries.any? { |m| m.to == ['brand-new@example.com'] && m.subject =~ /confirm/i }
     assert User.find_by(email: 'brand-new@example.com').active_for_authentication?
   end
 
@@ -100,7 +104,7 @@ class AccountSettingsUpdateTest < ActionDispatch::IntegrationTest
 
   test "forgotten-password resets still work for accounts that never confirmed an email" do
     sign_out @user
-    assert_nil @user.confirmed_at
+    @user.update_columns(confirmed_at: nil) # fixtures are confirmed, like every account from before confirmations
 
     perform_enqueued_jobs do
       post user_password_path, params: { user: { email: 'user.one@example.com' } }

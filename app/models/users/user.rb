@@ -4,10 +4,18 @@ class User < ApplicationRecord
   acts_as_paranoid
 
   # Include default devise modules. Others available are:
-  # :confirmable, :lockable, :timeoutable and :omniauthable
+  # :lockable, :timeoutable and :omniauthable
+  #
+  # :confirmable never blocks signing in (config.allow_unconfirmed_access_for is nil);
+  # see #can_publish? for what an unconfirmed account can't do yet.
   devise :database_authenticatable, :registerable,
          :recoverable, :rememberable, :trackable, :validatable,
          :confirmable
+
+  # Shown when an unconfirmed account tries something #can_publish? doesn't allow yet
+  CONFIRM_EMAIL_TO_PUBLISH_MESSAGE =
+    "Please confirm your email address first. We emailed you a confirmation link when you signed up, " \
+    "and you can have it sent again from your account settings.".freeze
 
   # Devise sends its two "your account changed" emails from after_update, while the save's
   # transaction is still open. Hold them until it commits (see #send_devise_notification).
@@ -358,14 +366,6 @@ class User < ApplicationRecord
     save
   end
 
-  # Confirmable is only used so that a new email address has to be confirmed
-  # before it replaces the old one (config.reconfirmable). Sign-up stays as it
-  # was: no confirmation email, and unconfirmed accounts can always sign in
-  # (config.allow_unconfirmed_access_for = nil).
-  def send_confirmation_notification?
-    false
-  end
-
   def update_without_password(params, *options)
     if params[:password].blank?
       params.delete(:password)
@@ -379,6 +379,19 @@ class User < ApplicationRecord
     result = update(params, *options)
     clean_up_passwords
     result
+  end
+
+  # Accounts have to confirm their email address before they can put anything in front of other
+  # people: posting on the forums, making pages public, or sharing to the stream. Everything else
+  # works the same either way. Accounts from before confirmations existed were all marked confirmed.
+  def can_publish?
+    confirmed?
+  end
+
+  # Thredded's hook for which messageboards a user can post in. Unconfirmed accounts can still read
+  # everything; Thredded hides the new topic and reply forms when this is empty.
+  def thredded_can_write_messageboards
+    can_publish? ? super : Thredded::Messageboard.none
   end
 
   def display_name
@@ -486,6 +499,8 @@ class User < ApplicationRecord
       :old_password,
       :encrypted_password,
       :reset_password_token,
+      :confirmation_token,
+      :unconfirmed_email,
       :email
     ]
   end
