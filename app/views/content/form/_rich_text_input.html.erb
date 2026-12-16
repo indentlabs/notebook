@@ -2,8 +2,8 @@
   content_name = content.class_name
 
   field_id = "#{content_name}_#{field[:id]}"
-  value ||= if content.respond_to?(field[:id].to_sym)
-    value = content.send(field[:id].to_sym)
+  value ||= if AttributeField.page_column?(content, field[:id])
+    value = AttributeField.page_column_value(content, field[:id])
   else
     value = field[:value]
   end

@@ -12,19 +12,19 @@
     <!-- Single unified loop - each category rendered ONCE -->
     <%
       # Find the first non-Gallery category for default view
-      first_category_label = content.data[:categories].find { |c| c[:label] != 'Gallery' }&.dig(:label) || ''
+      first_category_id = content.data[:categories].find { |c| c[:label] != 'Gallery' }&.dig(:id)
     %>
     <div class="space-y-12">
       <% content.data[:categories].each do |category| %>
         <% next if category[:label] == 'Gallery' %>
         <% next if category[:label] == 'Contributors' && raw_content.class.name == 'Universe' %>
-        <% is_first_category = (category[:label] == first_category_label) %>
+        <% is_first_category = (category[:id] == first_category_id) %>
 
         <!-- Category section - visible when:
              1. expandAllCategories is true (show all), OR
              2. currentCategory matches this category, OR
              3. No currentCategory and this is the first category -->
-        <div x-show="expandAllCategories || currentCategory === '<%= category[:label] %>' || (!expandAllCategories && !currentCategory && <%= is_first_category %>)"
+        <div x-show="expandAllCategories || currentCategory === <%= category[:id] %> || (!expandAllCategories && !currentCategory && <%= is_first_category %>)"
              class="category-section"
              id="category-<%= category[:label].parameterize %>">
 
@@ -103,8 +103,8 @@
       <p class="text-sm text-gray-600 dark:text-gray-400">Manage who can see and access this <%= content.class_name.downcase %></p>
     </div>
     
-    <div x-data="{
-      selectedPrivacy: '<%= raw_content.privacy || 'private' %>',
+    <div data-selected-privacy="<%= raw_content.privacy || 'private' %>" x-data="{
+      selectedPrivacy: $el.dataset.selectedPrivacy,
       publicType: 'standard',
       password: '',
       isLoading: false,
@@ -464,7 +464,7 @@
                   </div>
                 </div>
                 <div class="ml-3 flex-shrink-0">
-                  <button @click="switchView('details'); currentCategory = null; expandAllCategories = false; currentCategory = '<%= content.data[:categories].first[:label] rescue '' %>'" 
+                  <button @click="switchView('details'); currentCategory = null; expandAllCategories = false; currentCategory = <%= content.data[:categories].first&.dig(:id).to_json %>" 
                           class="inline-flex items-center px-3 py-1.5 bg-blue-600 text-white border border-blue-600 rounded text-xs font-medium hover:bg-blue-700 transition-colors">
                     <i class="material-icons text-xs mr-1">add</i>
                     Assign Universe
@@ -553,13 +553,15 @@
     <div class="max-w-2xl space-y-6">
       <!-- Archive Section -->
       <div class="bg-white dark:bg-gray-800 rounded-lg shadow border border-gray-200 dark:border-gray-700 p-6"
+           data-page-name="<%= raw_content.name %>"
            x-data="{
              isArchived: <%= raw_content.archived? %>,
+             pageName: $el.dataset.pageName,
              isLoading: false,
              async toggleArchive() {
                const confirmMsg = this.isArchived
                  ? 'This will un-archive this page.'
-                 : 'Are you sure you want to archive <%= j(raw_content.name) %>? You can restore it later from your archives.';
+                 : `Are you sure you want to archive ${this.pageName}? You can restore it later from your archives.`;
                if (!confirm(confirmMsg)) return;
 
                this.isLoading = true;
