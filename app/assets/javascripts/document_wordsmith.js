@@ -682,7 +682,9 @@
 
       get otherFormsLabel() {
         const forms = this.formsToFind;
-        return 'Include other forms' + (forms ? ' (' + forms.filter(form => form !== normalize(this.findTerm)).slice(0, 2).join(', ') + '\u2026)' : '');
+        const other = forms && forms.filter(form => form !== normalize(this.findTerm))[0];
+        // Kept short: the tooltip opens leftwards and the panel is narrow.
+        return other ? 'Also find \u201c' + other + '\u201d\u2026' : 'Include other forms';
       },
 
       toggleReplace(open = !this.replaceOpen) {
@@ -961,6 +963,16 @@
       // Whether results can be swapped straight into the document: the word is in it.
       get canSwap() {
         return this.matchCount > 0;
+      },
+
+      // Whether the word's entry offers anything to swap in: the hint about swapping
+      // only makes sense above a list of words.
+      get hasWordsToSwap() {
+        const result = this.result || {};
+        const names = this.soundsLike;
+        return (result.senses || []).some(sense => sense.synonyms.length + sense.similar.length + sense.antonyms.length > 0) ||
+          this.relatedWords.length > 0 || (result.rhymes || []).length > 0 || (result.near_rhymes || []).length > 0 ||
+          names.ends.length + names.starts.length > 0;
       },
 
       get isDeleting() {

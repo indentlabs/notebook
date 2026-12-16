@@ -264,4 +264,11 @@ test.describe('document editor: Wordsmith', () => {
     await expect(letter(3)).toHaveText(await letter(2).innerText());
     await expect(letter(0)).not.toHaveText(await letter(2).innerText());
   });
+
+  test('suggests names that sound like one of the writer\'s names', async ({ page }) => {
+    await openWordsmith(page);
+    await search(page).fill('Mara');
+    await page.keyboard.press('Enter');
+    await expect(panel(page).locator('.js-wordsmith-names')).toContainText('Tamara');
+  });
 });
