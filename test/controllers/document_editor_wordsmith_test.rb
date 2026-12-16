@@ -31,6 +31,17 @@ class DocumentEditorWordsmithTest < ActionDispatch::IntegrationTest
     assert_select '.js-wordsmith-panel button[aria-label="Previous match"]', 2
   end
 
+  test "every result word in the Wordsmith panel can be swapped into the document" do
+    user = users(:one)
+    document = Document.create!(title: 'Draft', body: '<p>She ran constantly.</p>', user: user)
+
+    sign_in user
+    get edit_document_path(document)
+
+    # Synonyms, opposites, related words, rhymes and near rhymes, in both copies of the panel
+    assert_equal 10, response.body.scan('$store.wordsmith.swap(word)').size
+  end
+
   # The text matching behind find and replace (app/assets/javascripts/document_find_replace.js)
   # is tested under Node in test/javascript/document_find_replace_test.js.
   test "the find and replace JavaScript tests pass" do

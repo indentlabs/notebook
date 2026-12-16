@@ -1,0 +1,26 @@
+<%#
+  One word in the Wordsmith results. Rendered inside an Alpine x-for, so it expects
+  `word` in the Alpine scope. Clicking the word looks it up (or fills the Replace
+  box); when the word being looked at is in the document, a swap button puts this
+  word in its place.
+
+  tone: :plain, :opposite or :outline
+%>
+<%
+  tones = {
+    plain:    'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-200 hover:bg-teal-50 hover:text-teal-700 dark:hover:bg-gray-600',
+    opposite: 'bg-red-50 dark:bg-gray-700 text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-gray-600',
+    outline:  'border border-gray-200 dark:border-gray-600 text-gray-600 dark:text-gray-300 hover:bg-teal-50 hover:text-teal-700 dark:hover:bg-gray-600'
+  }
+%>
+<span class="wordsmith-chip inline-flex items-stretch rounded-full text-xs transition-colors <%= tones.fetch(tone) %>">
+  <button type="button" @click="$store.wordsmith.pick(word)" x-text="word"
+          :class="$store.wordsmith.canSwap ? 'pr-1' : 'pr-2'"
+          class="pl-2 py-0.5 rounded-full"></button>
+  <button type="button" x-show="$store.wordsmith.canSwap" x-cloak
+          @click="$store.wordsmith.swap(word)"
+          :aria-label="'Swap “' + word + '” into your sentence'"
+          class="wordsmith-swap flex items-center pr-1.5 rounded-full">
+    <i class="material-icons text-sm leading-none" aria-hidden="true">swap_horiz</i>
+  </button>
+</span>

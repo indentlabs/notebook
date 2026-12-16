@@ -111,3 +111,32 @@ test('finding is fast on a long document', () => {
   assert.equal(matches.length, 20000);
   assert.ok(Date.now() - started < 1000, 'took ' + (Date.now() - started) + 'ms');
 });
+
+test('a lowercase replacement takes the capitals of what it replaces', () => {
+  const swap = (text, term, replacement) => {
+    const [m] = DocumentFind.findInText(text, term, { wholeWord: true });
+    return DocumentFind.matchCapitals(text, m.start, m.end, replacement);
+  };
+
+  assert.equal(swap('She walked home.', 'walked', 'strode'), 'strode');
+  assert.equal(swap('Walked all night.', 'walked', 'strode'), 'Strode');
+  assert.equal(swap('It was late. Walked all night.', 'walked', 'strode'), 'Strode');
+  assert.equal(swap('First line\nWalked all night.', 'walked', 'strode'), 'Strode');
+  assert.equal(swap('He said, “Walked all night.”', 'walked', 'strode'), 'Strode');
+  assert.equal(swap('I SAID I WALKED HOME', 'walked', 'strode'), 'STRODE');
+});
+
+test('names and acronyms in a sentence do not capitalise their replacement', () => {
+  const swap = (text, term, replacement) => {
+    const [m] = DocumentFind.findInText(text, term, { wholeWord: true });
+    return DocumentFind.matchCapitals(text, m.start, m.end, replacement);
+  };
+
+  assert.equal(swap('Then John left.', 'John', 'the captain'), 'the captain');
+  assert.equal(swap('John left.', 'John', 'the captain'), 'The captain');
+  assert.equal(swap('We called NASA today.', 'NASA', 'the agency'), 'the agency');
+  // A replacement with capitals of its own is used as typed
+  assert.equal(swap('he left. he came back.', 'he', 'Marcus'), 'Marcus');
+  assert.equal(swap('WALKED HOME', 'walked', 'McStride'), 'McStride');
+  assert.equal(swap('Walked home', 'walked', ''), '');
+});

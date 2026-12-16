@@ -189,6 +189,10 @@
           <button type="button" @click="$store.wordsmith.lookup($store.wordsmith.result.see_also)"
                   class="font-medium text-teal-600 dark:text-teal-400 hover:underline" x-text="$store.wordsmith.result.see_also"></button>
         </p>
+        <p x-show="$store.wordsmith.canSwap" class="mt-2 flex items-center gap-1 text-xs text-gray-400 dark:text-gray-500">
+          <i class="material-icons text-sm leading-none" aria-hidden="true">swap_horiz</i>
+          <span>on a word below swaps it into your sentence.</span>
+        </p>
       </div>
 
       <!-- Meanings -->
@@ -212,15 +216,13 @@
                     <div x-show="sense.synonyms.length + sense.similar.length > 0" class="flex flex-wrap items-center gap-1 mt-1.5">
                       <span class="text-xs text-gray-400 dark:text-gray-500 mr-0.5">Similar</span>
                       <template x-for="word in sense.synonyms.concat(sense.similar)" :key="word">
-                        <button type="button" @click="$store.wordsmith.pick(word)" x-text="word"
-                                class="px-2 py-0.5 rounded-full text-xs bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-200 hover:bg-teal-50 hover:text-teal-700 dark:hover:bg-gray-600 transition-colors"></button>
+                        <%= render 'documents/wordsmith_chip', tone: :plain %>
                       </template>
                     </div>
                     <div x-show="sense.antonyms.length > 0" class="flex flex-wrap items-center gap-1 mt-1">
                       <span class="text-xs text-gray-400 dark:text-gray-500 mr-0.5">Opposite</span>
                       <template x-for="word in sense.antonyms" :key="word">
-                        <button type="button" @click="$store.wordsmith.pick(word)" x-text="word"
-                                class="px-2 py-0.5 rounded-full text-xs bg-red-50 dark:bg-gray-700 text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-gray-600 transition-colors"></button>
+                        <%= render 'documents/wordsmith_chip', tone: :opposite %>
                       </template>
                     </div>
                   </li>
@@ -241,8 +243,7 @@
         <div x-show="!$store.wordsmith.isCollapsed('related')" class="mt-2">
           <div class="flex flex-wrap gap-1">
             <template x-for="word in $store.wordsmith.relatedWords" :key="word">
-              <button type="button" @click="$store.wordsmith.pick(word)" x-text="word"
-                      class="px-2 py-0.5 rounded-full text-xs bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-200 hover:bg-teal-50 hover:text-teal-700 dark:hover:bg-gray-600 transition-colors"></button>
+              <%= render 'documents/wordsmith_chip', tone: :plain %>
             </template>
           </div>
           <button type="button" x-show="$store.wordsmith.hiddenRelatedCount > 0"
@@ -265,8 +266,7 @@
               <div class="text-xs text-gray-400 dark:text-gray-500 mb-1" x-text="group.syllables + (group.syllables === 1 ? ' syllable' : ' syllables')"></div>
               <div class="flex flex-wrap gap-1">
                 <template x-for="word in group.words" :key="word">
-                  <button type="button" @click="$store.wordsmith.pick(word)" x-text="word"
-                          class="px-2 py-0.5 rounded-full text-xs bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-200 hover:bg-teal-50 hover:text-teal-700 dark:hover:bg-gray-600 transition-colors"></button>
+                  <%= render 'documents/wordsmith_chip', tone: :plain %>
                 </template>
               </div>
             </div>
@@ -275,8 +275,7 @@
             <div class="text-xs text-gray-400 dark:text-gray-500 mb-1">Near rhymes</div>
             <div class="flex flex-wrap gap-1">
               <template x-for="word in $store.wordsmith.result.near_rhymes" :key="word">
-                <button type="button" @click="$store.wordsmith.pick(word)" x-text="word"
-                        class="px-2 py-0.5 rounded-full text-xs border border-gray-200 dark:border-gray-600 text-gray-600 dark:text-gray-300 hover:bg-teal-50 hover:text-teal-700 dark:hover:bg-gray-600 transition-colors"></button>
+                <%= render 'documents/wordsmith_chip', tone: :outline %>
               </template>
             </div>
           </div>

@@ -126,6 +126,41 @@
     return spans.filter(function (s) { return s.end > s.start; }).reverse();
   }
 
+  var LOWERCASE_LETTER = /\p{Ll}/u;
+  var UPPERCASE_LETTER = /\p{Lu}/u;
+  var SENTENCE_END = /(^|[.!?\u2026:]\s+|\n)$/;
+  var OPENING_QUOTES = /["'\u201C\u2018(\[]+$/;
+
+  // A replacement typed in lowercase takes the capitals of the text it replaces, so
+  // swapping "walked" for "strode" also turns "Walked" at the start of a sentence into
+  // "Strode" and a shouted "WALKED" into "STRODE". A capital in the middle of a sentence
+  // is a name ("John" replaced with "the captain" stays lowercase), and a replacement
+  // typed with capitals of its own is used exactly as typed.
+  function matchCapitals(text, start, end, replacement) {
+    if (!replacement || UPPERCASE_LETTER.test(replacement) || !LOWERCASE_LETTER.test(replacement)) return replacement;
+
+    var original = text.slice(start, end);
+    if (!UPPERCASE_LETTER.test(original)) return replacement;
+
+    if (!LOWERCASE_LETTER.test(original)) {
+      // All capitals: only copy them when the rest of the line is in capitals too,
+      // which tells shouting and headings from an acronym in an ordinary sentence
+      var lineStart = text.lastIndexOf('\n', start - 1) + 1;
+      var lineEnd = text.indexOf('\n', end);
+      var rest = text.slice(lineStart, start) + text.slice(end, lineEnd === -1 ? text.length : lineEnd);
+      if (!LOWERCASE_LETTER.test(rest)) return replacement.toUpperCase();
+    }
+
+    if (!UPPERCASE_LETTER.test(original.charAt(0))) return replacement;
+
+    var before = text.slice(Math.max(0, start - 12), start);
+    var unquoted = before.replace(OPENING_QUOTES, '');
+    if (unquoted.length < before.length || SENTENCE_END.test(unquoted)) {
+      return replacement.charAt(0).toUpperCase() + replacement.slice(1);
+    }
+    return replacement;
+  }
+
   // The text around a match, for showing it out of context: { before, match, after }.
   function snippet(text, start, end, radius) {
     radius = radius || 40;
@@ -262,7 +297,8 @@
   }
 
   // Replaces every match of the term in the editor and returns how many it replaced.
-  // A replacement takes the formatting of the first letter it replaces.
+  // A replacement takes the formatting of the first letter it replaces, and its
+  // capitals too (see matchCapitals).
   //
   // The edits are made on a copy of the editor's contents, which then replaces them
   // in one go, so the editor changes once rather than once per match.
@@ -287,7 +323,7 @@
 
       pieces.forEach(function (piece, i) {
         if (i === 0) {
-          piece.node.replaceData(piece.from, piece.to - piece.from, replacement);
+          piece.node.replaceData(piece.from, piece.to - piece.from, matchCapitals(index.text, span.start, span.end, replacement));
         } else {
           piece.node.deleteData(piece.from, piece.to - piece.from);
         }
@@ -348,6 +384,7 @@
     findInText: findInText,
     deletionSpan: deletionSpan,
     editSpans: editSpans,
+    matchCapitals: matchCapitals,
     snippet: snippet,
     indexText: indexText,
     rangeFor: rangeFor,

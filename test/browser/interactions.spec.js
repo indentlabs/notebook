@@ -189,4 +189,12 @@ test.describe('document editor: Wordsmith', () => {
     await visit(page, editorUrl);
     await expect(editor(page)).toContainText('lifted the ancient candle');
   });
+
+  test('swaps a synonym into the sentence', async ({ page }) => {
+    await openWordsmith(page);
+    await search(page).fill('door');
+    await page.keyboard.press('Enter');
+    await panel(page).getByRole('button', { name: 'Swap “doorway” into your sentence' }).click();
+    await expect(editor(page)).toContainText('doorway. Mara');
+  });
 });

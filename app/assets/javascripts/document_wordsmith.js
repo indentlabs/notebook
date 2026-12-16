@@ -432,6 +432,11 @@
         return (this.current + 1).toLocaleString() + ' of ' + total;
       },
 
+      // Whether results can be swapped straight into the document: the word is in it.
+      get canSwap() {
+        return this.matchCount > 0;
+      },
+
       get isDeleting() {
         return this.replacement === '';
       },
@@ -448,13 +453,24 @@
       // Replace the current match and move on to the next. With no current match yet,
       // the first press just moves to one, as in Word and Google Docs.
       replaceCurrent() {
+        this.replaceCurrentWith(this.replacement);
+      },
+
+      // A word in the results was sent straight into the sentence: it takes the place
+      // of the current match, without going through the Replace box.
+      swap(word) {
+        this.replaceCurrentWith(word);
+      },
+
+      replaceCurrentWith(replacement) {
         this.refreshMatches();
         if (this.current < 0) return this.next();
 
         const editor = editorElement();
         const found = findState.found;
         const match = found.matches[this.current];
-        const span = this.isDeleting ? DocumentFind.deletionSpan(found.index.text, match.start, match.end) : match;
+        const deleting = replacement === '';
+        const span = deleting ? DocumentFind.deletionSpan(found.index.text, match.start, match.end) : match;
         const range = DocumentFind.rangeFor(found.index, span.start, span.end);
         const returnFocus = document.activeElement;
 
@@ -464,15 +480,21 @@
         selection.removeAllRanges();
         selection.addRange(range);
         this.lastSelection = '';
-        document.execCommand(this.isDeleting ? 'delete' : 'insertText', false, this.replacement);
+        if (deleting) {
+          document.execCommand('delete');
+        } else {
+          document.execCommand('insertText', false, DocumentFind.matchCapitals(found.index.text, match.start, match.end, replacement));
+        }
 
         // Carry on from just after the replacement
         findState.marker = selection.rangeCount ? startOf(selection.getRangeAt(0)) : null;
         this.refreshMatches();
         if (this.current >= 0) DocumentFind.scrollIntoView(findState.found.matches[this.current].range);
 
+        // Back to where the writer was in the panel, once Alpine has caught up. If that
+        // button has gone (the last match was just swapped), focus stays in the writing.
         if (returnFocus && returnFocus !== editor && !editor.contains(returnFocus)) {
-          returnFocus.focus({ preventScroll: true });
+          Alpine.nextTick(() => { if (returnFocus.offsetParent !== null) returnFocus.focus({ preventScroll: true }); });
         }
       },
 
@@ -595,7 +617,8 @@
   // Keyboard shortcuts:
   //   Ctrl/Cmd+F           find (pressed again in the search box, the browser's own find)
   //   Ctrl+H, Cmd+Shift+H  find and replace
-  //   Ctrl/Cmd+Z           right after Replace all, undoes it (unless in a text field elsewhere)
+  //   Ctrl/Cmd+Z           right after Replace all, undoes it (unless in a text field elsewhere);
+  //                        on a button in the panel, undoes the last change to the writing
   // Find and replace only take over the browser's shortcuts in the editor and the panel.
   document.addEventListener('keydown', function(event) {
     const editor = editorElement();
@@ -617,6 +640,17 @@
     }
 
     if (!inEditor && !inPanel) return;
+
+    // Undo and redo pressed on a button in the panel (after Replace or Swap, say) are
+    // meant for the writing. The panel's own text boxes keep their own undo.
+    if (key === 'z' && inPanel && !focused.matches('input, textarea')) {
+      event.preventDefault();
+      editor.focus({ preventScroll: true });
+      document.execCommand(event.shiftKey ? 'redo' : 'undo');
+      focused.focus({ preventScroll: true });
+      return;
+    }
+
     if (key === 'f' && !event.shiftKey) {
       if (focused.matches('.js-wordsmith-search')) return;
       event.preventDefault();
