@@ -475,7 +475,8 @@
 
           const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content;
 
-          fetch('/documents/link_entity', {
+          // Returned so callers that care (Wordsmith's Mentions) know when it's done
+          return fetch('/documents/link_entity', {
             method: 'POST',
             headers: {
               'X-CSRF-Token': csrfToken,

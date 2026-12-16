@@ -14,7 +14,9 @@
         color:       linkable_class.color,
         icon:        linkable_class.icon,
         textColor:   linkable_class.text_color,
-        placeholder: asset_path("card-headers/#{class_name.downcase.pluralize}.webp")
+        placeholder: asset_path("card-headers/#{class_name.downcase.pluralize}.webp"),
+        # Where this type's pages live; a page's own address is this plus its id
+        path:        (polymorphic_path(linkable_class) rescue nil)
       }
       linkable_pages[class_name] = collection.map do |linkable|
         image = linkable.respond_to?(:cover_image_url) ? linkable.cover_image_url(:square, include_private: true, size: :small, fallback: false) : nil
@@ -34,6 +36,7 @@
             value: '[[' + type + '-' + page[1] + ']]',
             raw_value: type + '-' + page[1],
             type: type,
+            url: meta.path ? meta.path + '/' + page[1] : null,
             imageUrl: page[2] || meta.placeholder,
             color: meta.color,
             icon: meta.icon,

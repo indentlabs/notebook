@@ -232,4 +232,15 @@ test.describe('document editor: Wordsmith', () => {
     expect((await removed).ok()).toBeTruthy();
     await expect(panel(page).locator('.js-wordsmith-check-item').filter({ hasText: 'swung' })).toHaveCount(0);
   });
+
+  test('finds a page mentioned in the text and links it', async ({ page }) => {
+    await openCheck(page, 'Mentions');
+    await expect(checkItem(page, 'Plain Bob')).toBeVisible();
+
+    const linked = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('link_entity'));
+    const link = panel(page).getByRole('button', { name: 'Link “Plain Bob” to this document' });
+    await link.click();
+    expect((await linked).ok()).toBeTruthy();
+    await expect(link).toHaveCount(0);
+  });
 });

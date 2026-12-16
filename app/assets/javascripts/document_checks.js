@@ -283,7 +283,94 @@
     };
   }
 
+  // ---------------------------------------------------------------------------
+  // Mentions
+  // ---------------------------------------------------------------------------
+
+  var MIN_NAME_LENGTH = 3;
+  var WORD_CHARACTER = /[\p{L}\p{N}]/u;
+
+  // Prepares the writer's pages ([{ id, name }]) for mentions(): their names by first
+  // word, so a document is checked against thousands of pages in one pass over its words.
+  function mentionIndex(pages) {
+    var byFirstWord = Object.create(null);
+    pages.forEach(function (page) {
+      var name = finder().fold(page.name || '').replace(/\s+/g, ' ').trim();
+      if (name.length < MIN_NAME_LENGTH) return;
+
+      WORD.lastIndex = 0;
+      var first = WORD.exec(name);
+      if (!first) return;
+
+      var word = first[0].replace(/'s$/i, '');
+      (byFirstWord[word] = byFirstWord[word] || []).push({ id: page.id, name: name, offset: first.index });
+    });
+
+    // Longest first, so "Mara Voss" is found before "Mara"
+    Object.keys(byFirstWord).forEach(function (word) {
+      byFirstWord[word].sort(function (a, b) { return b.name.length - a.name.length; });
+    });
+    return byFirstWord;
+  }
+
+  // Where the writer's pages are named in the text. Names match as whole words with
+  // their capitals ("Hope" the character, not "hope"), and a possessive still counts.
+  // linked: { page id: true } for the pages already linked to the document.
+  //
+  // Returns the same shape as repeatedWords, with items { key, word, count } keyed by
+  // page id, in an "unlinked" and a "linked" group.
+  function mentions(text, index, linked) {
+    linked = linked || {};
+    var found = Object.create(null);
+    var order = [];
+    var match;
+    var coveredUntil = 0;
+
+    WORD.lastIndex = 0;
+    while ((match = WORD.exec(text))) {
+      if (match.index < coveredUntil) continue;
+
+      var candidates = index[match[0].replace(/'s$/i, '')];
+      if (!candidates) continue;
+
+      for (var i = 0; i < candidates.length; i++) {
+        var candidate = candidates[i];
+        var start = match.index - candidate.offset;
+        var end = start + candidate.name.length;
+        if (start < 0 || text.substr(start, candidate.name.length) !== candidate.name) continue;
+        if (WORD_CHARACTER.test(text.charAt(end)) || (start > 0 && WORD_CHARACTER.test(text.charAt(start - 1)))) continue;
+
+        // Pages that share a name are all mentioned by it
+        candidates.forEach(function (page) {
+          if (page.name !== candidate.name) return;
+          if (!found[page.id]) { found[page.id] = { key: page.id, word: page.name, spans: [] }; order.push(found[page.id]); }
+          found[page.id].spans.push({ start: start, end: end });
+        });
+        coveredUntil = end;
+        break;
+      }
+    }
+
+    var spans = Object.create(null);
+    var groups = { unlinked: [], linked: [] };
+    order.forEach(function (item) {
+      spans[item.key] = item.spans;
+      groups[linked[item.key] ? 'linked' : 'unlinked'].push({ key: item.key, word: item.word, count: item.spans.length });
+    });
+    var byCount = function (a, b) { return b.count - a.count || (a.word < b.word ? -1 : 1); };
+    groups.unlinked.sort(byCount);
+    groups.linked.sort(byCount);
+
+    return {
+      groups: [{ id: 'unlinked', items: groups.unlinked }, { id: 'linked', items: groups.linked }],
+      spans: spans,
+      overview: mergeSpans((groups.unlinked.length ? groups.unlinked : groups.linked).map(function (item) { return spans[item.key]; }))
+    };
+  }
+
   return {
+    mentionIndex: mentionIndex,
+    mentions: mentions,
     wordsToWatch: wordsToWatch,
     tokenize: tokenize,
     isStopWord: isStopWord,

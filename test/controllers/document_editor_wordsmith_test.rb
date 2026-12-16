@@ -55,6 +55,20 @@ class DocumentEditorWordsmithTest < ActionDispatch::IntegrationTest
     assert_equal 2, response.body.scan('$store.wordsmith.pickCheckItem(item.key)').size
   end
 
+  test "Wordsmith knows where the writer's pages live, to open and link them" do
+    user = users(:one)
+    universe = Universe.create!(name: 'Testverse', user: user)
+    document = Document.create!(title: 'Draft', body: '<p>Testverse is big.</p>', user: user)
+
+    sign_in user
+    get edit_document_path(document)
+
+    assert_response :success
+    assert response.body.include?(%("path":"#{universes_path}")), "linkable types should carry their path"
+    assert response.body.include?(%(["Testverse",#{universe.id}])), "the page should be among the linkables"
+    assert_equal 2, response.body.scan('js-wordsmith-page').size
+  end
+
   # The text logic behind Wordsmith (find and replace in document_find_replace.js,
   # the document checks in document_checks.js) is tested under Node.
   Dir[Rails.root.join('test/javascript/*_test.js').to_s].sort.each do |test_file|

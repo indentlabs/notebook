@@ -116,6 +116,45 @@ test('a list that is switched off is not searched or highlighted', () => {
   assert.equal(result.overview.length, 1);
 });
 
+test('mentions finds the writer\'s pages by name, longest name first', () => {
+  const pages = [
+    { id: 'Character-1', name: 'Mara' },
+    { id: 'Character-2', name: 'Mara Voss' },
+    { id: 'Location-3', name: 'Aldermoor' },
+    { id: 'Character-4', name: 'Hope' },
+    { id: 'Item-5', name: 'Al' },
+    { id: 'Group-6', name: 'The Order' }
+  ];
+  const text = 'Mara Voss rode for Aldermoor. Mara\'s horse was slow, but there was hope yet.\nAl said The Order was watching Maraville.';
+  const result = DocumentChecks.mentions(text, DocumentChecks.mentionIndex(pages), { 'Location-3': true });
+
+  assert.deepEqual(group(result, 'unlinked').map(i => [i.key, i.word, i.count]),
+    [['Character-1', 'Mara', 1], ['Character-2', 'Mara Voss', 1], ['Group-6', 'The Order', 1]]);
+  assert.deepEqual(group(result, 'linked').map(i => [i.key, i.count]), [['Location-3', 1]]);
+  assert.deepEqual(textsOf(text, result, 'Character-1'), ['Mara']);
+  assert.deepEqual(textsOf(text, result, 'Character-2'), ['Mara Voss']);
+  // Not "hope" in lowercase, not the two-letter "Al", not "Mara" inside "Maraville"
+  assert.ok(!result.spans['Character-4'] && !result.spans['Item-5']);
+  assert.equal(result.overview.length, 3);
+});
+
+test('pages that share a name are both mentioned, and odd names are safe', () => {
+  const pages = [{ id: 'Character-1', name: 'Ash' }, { id: 'Location-2', name: 'Ash' }, { id: 'Item-3', name: 'constructor' }, { id: 'Item-4', name: '' }];
+  const result = DocumentChecks.mentions('Ash walked to Ash. The constructor toString was there.', DocumentChecks.mentionIndex(pages));
+  assert.deepEqual(group(result, 'unlinked').map(i => [i.key, i.count]), [['Character-1', 2], ['Location-2', 2], ['Item-3', 1]]);
+});
+
+test('checking mentions against thousands of pages is fast', () => {
+  const pages = [];
+  for (let i = 0; i < 5000; i++) pages.push({ id: 'Character-' + i, name: 'Name' + i + ' Surname' });
+  pages.push({ id: 'Character-x', name: 'John' });
+  const text = ('It was a dark and stormy night; John\'s horse was restless. '.repeat(20) + '\n').repeat(400);
+  const started = Date.now();
+  const result = DocumentChecks.mentions(text, DocumentChecks.mentionIndex(pages));
+  assert.equal(group(result, 'unlinked')[0].count, 8000);
+  assert.ok(Date.now() - started < 1500, 'took ' + (Date.now() - started) + 'ms');
+});
+
 test('words that are also JavaScript property names are counted like any other', () => {
   const text = 'The constructor met the constructor. A prototype of the prototype, toString and hasOwnProperty.';
   const result = DocumentChecks.repeatedWords(text, { ignore: { __proto__: null } });

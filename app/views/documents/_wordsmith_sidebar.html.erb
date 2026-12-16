@@ -192,13 +192,19 @@
       <section class="border-t border-gray-200 dark:border-gray-700 pt-3">
         <div class="flex items-center justify-between gap-2">
           <h4 class="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400" x-text="group.title"></h4>
-          <button type="button" x-show="group.toggle" @click="$store.wordsmith.toggleWatchList(group.id)"
-                  :aria-pressed="(!group.hidden).toString()"
-                  :data-tooltip="group.hidden ? 'Watch for these' : 'Stop watching for these'"
-                  :aria-label="group.hidden ? 'Watch for these' : 'Stop watching for these'"
-                  class="tooltip-bottom-end -my-1 p-1 rounded-md text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 transition-colors">
-            <i class="material-icons text-base leading-none" aria-hidden="true" x-text="group.hidden ? 'visibility_off' : 'visibility'"></i>
-          </button>
+          <template x-if="group.linkable && group.items.length > 1">
+            <button type="button" @click="$store.wordsmith.linkAllMentions()"
+                    class="text-xs font-medium text-teal-600 dark:text-teal-400 hover:underline">Link all</button>
+          </template>
+          <template x-if="group.toggle">
+            <button type="button" @click="$store.wordsmith.toggleWatchList(group.id)"
+                    :aria-pressed="(!group.hidden).toString()"
+                    :data-tooltip="group.hidden ? 'Watch for these' : 'Stop watching for these'"
+                    :aria-label="group.hidden ? 'Watch for these' : 'Stop watching for these'"
+                    class="tooltip-bottom-end -my-1 p-1 rounded-md text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 transition-colors">
+              <i class="material-icons text-base leading-none" aria-hidden="true" x-text="group.hidden ? 'visibility_off' : 'visibility'"></i>
+            </button>
+          </template>
         </div>
         <p class="mt-0.5 text-xs text-gray-400 dark:text-gray-500" x-text="group.hidden ? 'Switched off.' : (group.items.length ? group.hint : group.empty)"></p>
         <ul class="mt-2 -mx-2">
@@ -209,14 +215,28 @@
                 <button type="button" @click="$store.wordsmith.pickCheckItem(item.key)"
                         :aria-pressed="($store.wordsmith.checkItem === item.key).toString()"
                         class="js-wordsmith-check-item flex-1 min-w-0 flex items-center justify-between gap-2 pl-2 pr-1 py-1.5 text-left">
-                  <span class="truncate text-sm text-gray-800 dark:text-gray-100" x-text="item.word"></span>
+                  <span class="flex items-center gap-1.5 min-w-0">
+                    <template x-if="item.page">
+                      <i class="material-icons text-base leading-none" :class="item.page.textColor" aria-hidden="true" x-text="item.page.icon"></i>
+                    </template>
+                    <span class="truncate text-sm text-gray-800 dark:text-gray-100" x-text="item.word"></span>
+                  </span>
                   <span class="text-xs tabular-nums text-gray-400 dark:text-gray-400" x-text="item.count.toLocaleString()"></span>
                 </button>
-                <button type="button" x-show="group.editable" @click="$store.wordsmith.removeWatchWord(item.word)"
-                        class="tooltip-bottom-end p-1.5 rounded-md text-gray-400 hover:text-red-600 dark:hover:text-red-400 transition-colors"
-                        data-tooltip="Stop watching for this" :aria-label="'Stop watching for “' + item.word + '”'">
-                  <i class="material-icons text-base leading-none" aria-hidden="true">close</i>
-                </button>
+                <template x-if="group.linkable">
+                  <button type="button" @click="$store.wordsmith.linkPages([item.page])"
+                          class="js-wordsmith-link tooltip-bottom-end p-1.5 rounded-md text-gray-400 hover:text-teal-600 dark:hover:text-teal-300 transition-colors"
+                          data-tooltip="Link to this document" :aria-label="'Link “' + item.word + '” to this document'">
+                    <i class="material-icons text-base leading-none" aria-hidden="true">add_link</i>
+                  </button>
+                </template>
+                <template x-if="group.editable">
+                  <button type="button" @click="$store.wordsmith.removeWatchWord(item.word)"
+                          class="tooltip-bottom-end p-1.5 rounded-md text-gray-400 hover:text-red-600 dark:hover:text-red-400 transition-colors"
+                          data-tooltip="Stop watching for this" :aria-label="'Stop watching for “' + item.word + '”'">
+                    <i class="material-icons text-base leading-none" aria-hidden="true">close</i>
+                  </button>
+                </template>
                 <button type="button" @click="$store.wordsmith.lookup(item.word)"
                         class="tooltip-bottom-end p-1.5 mr-0.5 rounded-md text-gray-400 hover:text-teal-600 dark:hover:text-teal-300 transition-colors"
                         data-tooltip="Look up and replace" :aria-label="'Look up “' + item.word + '”'">
@@ -226,21 +246,45 @@
             </li>
           </template>
         </ul>
-        <form x-show="group.editable" @submit.prevent="$store.wordsmith.addWatchWord()" class="mt-2 flex gap-2">
-          <input type="text" x-model="$store.wordsmith.watchInput"
-                 placeholder="Add a word or phrase" aria-label="Add a word or phrase to watch for"
-                 maxlength="<%= WordsmithWatchWord::MAX_LENGTH %>" autocomplete="off"
-                 class="js-wordsmith-watch-input flex-1 min-w-0 px-3 py-1.5 text-sm rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:ring-teal-500 focus:border-teal-500">
-          <button type="submit" :disabled="!$store.wordsmith.watchInput.trim()"
-                  class="px-3 py-1.5 rounded-md bg-teal-600 hover:bg-teal-700 text-xs font-medium text-white disabled:opacity-40 disabled:pointer-events-none transition-colors">Add</button>
-        </form>
+        <template x-if="group.editable">
+          <form @submit.prevent="$store.wordsmith.addWatchWord()" class="mt-2 flex gap-2">
+            <input type="text" x-model="$store.wordsmith.watchInput"
+                   placeholder="Add a word or phrase" aria-label="Add a word or phrase to watch for"
+                   maxlength="<%= WordsmithWatchWord::MAX_LENGTH %>" autocomplete="off"
+                   class="js-wordsmith-watch-input flex-1 min-w-0 px-3 py-1.5 text-sm rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:ring-teal-500 focus:border-teal-500">
+            <button type="submit" :disabled="!$store.wordsmith.watchInput.trim()"
+                    class="px-3 py-1.5 rounded-md bg-teal-600 hover:bg-teal-700 text-xs font-medium text-white disabled:opacity-40 disabled:pointer-events-none transition-colors">Add</button>
+          </form>
+        </template>
         <p x-show="group.editable && $store.wordsmith.watchError" role="alert" class="mt-1 text-xs text-red-600 dark:text-red-400" x-text="$store.wordsmith.watchError"></p>
       </section>
     </template>
   </div>
 
+  <!-- The word is the name of one of the writer's pages -->
+  <template x-for="page in $store.wordsmith.pagesForWord" :key="page.id">
+    <div class="js-wordsmith-page flex items-center gap-3 px-3 py-2.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900">
+      <i class="material-icons text-xl" :class="page.textColor" aria-hidden="true" x-text="page.icon"></i>
+      <div class="flex-1 min-w-0">
+        <div class="truncate text-sm font-medium text-gray-900 dark:text-white" x-text="page.name"></div>
+        <div class="flex flex-wrap items-center gap-x-2 text-xs text-gray-500 dark:text-gray-400">
+          <span x-text="'Your ' + page.type.toLowerCase()"></span>
+          <template x-if="page.url">
+            <a :href="page.url" target="_blank" rel="noopener" class="font-medium text-teal-600 dark:text-teal-400 hover:underline">Open page</a>
+          </template>
+        </div>
+      </div>
+      <button type="button" x-show="!$store.wordsmith.isPageLinked(page.id)" @click="$store.wordsmith.linkPages([page])"
+              class="tooltip-bottom-end px-2.5 py-1.5 rounded-md border border-gray-300 dark:border-gray-600 text-xs font-medium text-gray-700 dark:text-gray-200 hover:bg-white dark:hover:bg-gray-700 transition-colors"
+              data-tooltip="Link to this document">Link</button>
+      <span x-show="$store.wordsmith.isPageLinked(page.id)" class="flex items-center gap-1 text-xs text-gray-400 dark:text-gray-500">
+        <i class="material-icons text-sm leading-none" aria-hidden="true">link</i>Linked
+      </span>
+    </div>
+  </template>
+
   <!-- A word is in the search box but hasn't been looked up -->
-  <p x-show="$store.wordsmith.view === 'word' && $store.wordsmith.status === 'idle'" x-cloak class="text-xs text-gray-400 dark:text-gray-500">
+  <p x-show="$store.wordsmith.view === 'word' && $store.wordsmith.status === 'idle' && !$store.wordsmith.pagesForWord.length" x-cloak class="text-xs text-gray-400 dark:text-gray-500">
     Press Enter to look it up.
   </p>
 
@@ -251,7 +295,7 @@
   </div>
 
   <!-- Not found -->
-  <div x-show="$store.wordsmith.status === 'not_found'" x-cloak class="py-6 text-center">
+  <div x-show="$store.wordsmith.status === 'not_found' && !$store.wordsmith.pagesForWord.length" x-cloak class="py-6 text-center">
     <i class="material-icons text-gray-300 dark:text-gray-600 text-3xl">search_off</i>
     <p class="text-sm text-gray-700 dark:text-gray-300 mt-1">No entry for “<span x-text="$store.wordsmith.query"></span>”</p>
     <p class="text-xs text-gray-500 dark:text-gray-400 mt-1"

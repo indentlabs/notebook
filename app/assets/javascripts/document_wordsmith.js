@@ -148,6 +148,34 @@
     return pageNameWords;
   }
 
+  // The writer's pages, as the editor already loads them for linking: { id: "Character-12",
+  // name, type, icon, textColor, url }. The document being edited isn't one of them.
+  let pages = null;
+  let pagesIndex = null;
+  function notebookPages() {
+    if (!pages) {
+      const root = document.querySelector('[data-document-id]');
+      const self = root ? 'Document-' + root.dataset.documentId : null;
+      pages = (window.notebookLinkables || [])
+        .map(page => ({ id: page.raw_value, name: (page.name || '').trim(), type: page.type, icon: page.icon, textColor: page.textColor, url: page.url }))
+        .filter(page => page.name && page.id !== self);
+    }
+    return pages;
+  }
+
+  function pageById(id) {
+    return notebookPages().find(page => page.id === id);
+  }
+
+  // Which pages are linked to this document, read off the Linked pages panel: { id: true }
+  function linkedPageIds() {
+    const linked = {};
+    document.querySelectorAll('.linked-entity[data-entity-type][data-linked-entity-id]').forEach(card => {
+      linked[card.dataset.entityType + '-' + card.dataset.linkedEntityId] = true;
+    });
+    return linked;
+  }
+
   // The document checks, in the order the panel lists them. Each one's run(index)
   // takes DocumentFind.indexText's result and returns:
   //   groups    [{ id, items: [{ key, word, count }] }] to list, titled by `groups` here
@@ -186,6 +214,31 @@
       summary(result) {
         const count = result.overview.length;
         return count ? plural(count, 'word', 'words') + ' you might cut' : 'Nothing to cut';
+      }
+    },
+
+    mentions: {
+      title: 'Mentions',
+      icon: 'alternate_email',
+      groups: {
+        unlinked: { title: 'Not linked yet', hint: 'Your pages named in this document.', empty: 'Every page named here is linked.', linkable: true },
+        linked:   { title: 'Linked', hint: 'Named here and linked to this document.', empty: 'None of the linked pages are named yet.' }
+      },
+      run(index, store) {
+        if (!pagesIndex) pagesIndex = DocumentChecks.mentionIndex(notebookPages());
+        store.linkedPages = linkedPageIds();
+
+        const result = DocumentChecks.mentions(index.text, pagesIndex, store.linkedPages);
+        result.groups.forEach(group => {
+          group.items = group.items.map(item => Object.assign(item, { page: pageById(item.key) }));
+        });
+        return result;
+      },
+      summary(result) {
+        const unlinked = result.groups[0].items.length;
+        const linked = result.groups[1].items.length;
+        if (unlinked) return plural(unlinked, 'page', 'pages') + ' named but not linked';
+        return linked ? plural(linked, 'linked page', 'linked pages') + ' named' : 'None of your pages are named';
       }
     }
   };
@@ -249,6 +302,10 @@
       checkGroups: [],   // what the open check found: [{ id, title, hint, empty, items }]
       checkSummaries: {},
 
+      // The writer's Notebook pages
+      linkedPages: {},   // { "Character-12": true } for the pages linked to this document
+      linkingPages: {},  // the same, for links being made right now
+
       // Words to watch
       watchWords: storedWatchWords(), // the writer's own list
       watchHidden: readStoredJSON(WATCH_HIDDEN_KEY, {}),
@@ -264,6 +321,7 @@
       setActive(active) {
         this.active = active;
         if (active) {
+          this.linkedPages = linkedPageIds();
           this.lastSelection = '';
           // Tapping the tab on a touch screen can clear the highlight before the panel
           // opens, so fall back to what was highlighted when the tab was pressed.
@@ -626,6 +684,38 @@
         findState.marker = null;
         this.refreshMatches();
         if (this.checkItem) this.next();
+      },
+
+      // The writer's pages called what's in the search box, for the card above the
+      // dictionary entry. Names match whatever their capitals: this is a lookup.
+      get pagesForWord() {
+        const term = this.findTerm.toLowerCase();
+        if (!term) return [];
+        return notebookPages().filter(page => page.name.toLowerCase() === term).slice(0, 3);
+      },
+
+      isPageLinked(id) {
+        return !!this.linkedPages[id];
+      },
+
+      // Link pages to this document, the way picking them in the Linked pages panel does.
+      linkPages(list) {
+        list.filter(page => page && !this.linkedPages[page.id] && !this.linkingPages[page.id]).forEach(page => {
+          const separator = page.id.indexOf('-');
+          this.linkingPages[page.id] = true;
+
+          Promise.resolve(window.autoLinkEntityToDocument({ type: page.id.slice(0, separator), id: page.id.slice(separator + 1), name: page.name }))
+            .then(() => {
+              delete this.linkingPages[page.id];
+              this.linkedPages = linkedPageIds();
+              if (this.active && this.view !== 'word') this.refreshMatches();
+            });
+        });
+      },
+
+      linkAllMentions() {
+        const group = this.checkGroups.find(g => g.linkable);
+        if (group) this.linkPages(group.items.map(item => item.page));
       },
 
       // Delete the current match of a check that allows it, and go to the next.
