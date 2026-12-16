@@ -37,6 +37,35 @@ class WordsmithControllerTest < ActionDispatch::IntegrationTest
     assert_equal %w(heartache heartbreak), body['senses'].first['synonyms']
   end
 
+  test "tells the editor how words sound" do
+    Wordsmith::Importer.new(
+      wordnet_dir: FIXTURES.join('dict').to_s,
+      cmu_file:    FIXTURES.join('cmu.js').to_s,
+      moby_file:   FIXTURES.join('moby.txt').to_s,
+      logger:      Logger.new(nil)
+    ).import!
+
+    sign_in users(:one)
+    post wordsmith_sounds_path, params: { words: ['Grief', 'belief', "grief's", 'explain', 'zzyzx'] }, as: :json
+
+    assert_response :success
+    sounds = response.parsed_body['sounds']
+    assert_equal %w(belief explain grief), sounds.keys.sort
+    assert_equal({ 'syllables' => 1, 'stress' => '1', 'rhyme' => 'IY F' }, sounds['grief'].slice('syllables', 'stress', 'rhyme'))
+    assert_equal '01', sounds['belief']['stress']
+    assert_equal sounds['grief']['rhyme'], sounds['belief']['rhyme']
+  end
+
+  test "sounds need sign in and a list of words" do
+    post wordsmith_sounds_path, params: { words: ['grief'] }, as: :json
+    assert_response :unauthorized
+
+    sign_in users(:one)
+    post wordsmith_sounds_path, params: { words: 'grief' }, as: :json
+    assert_response :success
+    assert_equal({}, response.parsed_body['sounds'])
+  end
+
   test "a writer keeps their own words to watch" do
     user = users(:one)
     sign_in user

@@ -196,6 +196,55 @@
       <span x-text="$store.wordsmith.currentSnippet && $store.wordsmith.currentSnippet.before"></span><mark class="px-0.5 rounded bg-yellow-200 text-gray-900 dark:bg-yellow-600 dark:text-white" x-text="$store.wordsmith.currentSnippet && $store.wordsmith.currentSnippet.match"></mark><span x-text="$store.wordsmith.currentSnippet && $store.wordsmith.currentSnippet.after"></span>
     </p>
 
+    <!-- Verse lists lines rather than words -->
+    <template x-if="$store.wordsmith.check === 'verse'">
+      <section class="border-t border-gray-200 dark:border-gray-700 pt-3">
+        <div class="flex items-center justify-between gap-2">
+          <h4 class="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400"
+              x-text="$store.wordsmith.verseScoped ? 'The lines you selected' : 'Every line'"></h4>
+          <button type="button" x-show="$store.wordsmith.verseScoped" @click="$store.wordsmith.clearVerseScope()"
+                  class="text-xs font-medium text-teal-600 dark:text-teal-400 hover:underline">Whole document</button>
+        </div>
+        <p class="mt-0.5 text-xs text-gray-400 dark:text-gray-500">
+          Syllables and stress for each line (● stressed, · unstressed). Lines with the same letter rhyme.
+        </p>
+        <p x-show="!$store.wordsmith.verseScoped" class="mt-1 text-xs text-gray-400 dark:text-gray-500">
+          For one poem in a longer document, select its lines before opening Verse.
+        </p>
+
+        <p x-show="$store.wordsmith.verseLoading" class="mt-3 text-xs text-gray-500 dark:text-gray-400">
+          <i class="material-icons text-base leading-none align-middle text-gray-400 animate-spin" aria-hidden="true">autorenew</i>
+          Sounding out your lines…
+        </p>
+        <p x-show="$store.wordsmith.verseUnavailable && !$store.wordsmith.verseLoading" class="mt-3 text-xs text-gray-500 dark:text-gray-400">
+          The pronouncing dictionary isn't available right now, so these are estimates.
+        </p>
+
+        <ol x-show="!$store.wordsmith.verseLoading" class="mt-2 -mx-2">
+          <template x-for="(line, lineIndex) in $store.wordsmith.verseLines" :key="lineIndex">
+            <li>
+              <button type="button" @click="$store.wordsmith.goTo(lineIndex)"
+                      :aria-current="($store.wordsmith.current === lineIndex).toString()"
+                      :class="$store.wordsmith.current === lineIndex ? 'bg-yellow-100 dark:bg-gray-700' : 'hover:bg-gray-50 dark:hover:bg-gray-700'"
+                      class="js-wordsmith-verse-line w-full flex items-start gap-2 px-2 py-1.5 rounded-md text-left transition-colors">
+                <span class="wordsmith-rhyme-letter" :class="line.tint === null ? '' : 'wordsmith-tint-' + line.tint" x-text="line.letter"></span>
+                <span class="flex-1 min-w-0">
+                  <span class="flex items-baseline gap-2">
+                    <span class="text-xs tabular-nums text-gray-500 dark:text-gray-400" x-text="line.syllables"></span>
+                    <span class="wordsmith-rhythm truncate text-gray-700 dark:text-gray-200" x-text="line.rhythm"></span>
+                  </span>
+                  <span class="block truncate text-xs text-gray-400 dark:text-gray-500" x-text="line.text"></span>
+                </span>
+              </button>
+            </li>
+          </template>
+        </ol>
+        <p x-show="$store.wordsmith.verseTruncated" class="mt-2 text-xs text-gray-400 dark:text-gray-500">
+          Showing the first 300 lines. Select the lines you want to check a later part.
+        </p>
+      </section>
+    </template>
+
     <template x-for="group in $store.wordsmith.checkGroups" :key="group.id">
       <section class="border-t border-gray-200 dark:border-gray-700 pt-3">
         <div class="flex items-center justify-between gap-2">

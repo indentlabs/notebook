@@ -80,6 +80,25 @@ module Wordsmith
       WordsmithEntry.exists?
     end
 
+    MAX_SOUNDS = 1500
+
+    # How each of a list of words sounds, for the editor's Verse check:
+    #
+    #   Wordsmith::Lookup.sounds(%w(lantern again))
+    #   # => { "lantern" => { syllables: 2, stress: "10", rhyme: "AE N T ER N", near: "..." }, ... }
+    #
+    # stress has a digit per syllable: 1 stressed, 2 lightly stressed, 0 unstressed.
+    # Words the pronouncing dictionary doesn't know are left out.
+    def self.sounds(words)
+      words = words.first(MAX_SOUNDS).map { |word| normalize(word) }.reject(&:blank?).uniq
+
+      WordsmithEntry.where(word: words).where.not(pronunciation: nil)
+                    .pluck(:word, :pronunciation, :syllables, :rhyme_key, :near_rhyme_key)
+                    .to_h do |word, pronunciation, syllables, rhyme_key, near_rhyme_key|
+                      [word, { syllables: syllables, stress: pronunciation.scan(/\d/).join, rhyme: rhyme_key, near: near_rhyme_key }]
+                    end
+    end
+
     def initialize(text)
       @query = self.class.normalize(text)
     end

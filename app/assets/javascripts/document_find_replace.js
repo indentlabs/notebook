@@ -259,6 +259,29 @@
     return { node: entry.node, offset: Math.min(offset - entry.start, entry.node.nodeValue.length) };
   }
 
+  // Where a point in the editor (a node and an offset in it, as Ranges have) falls in
+  // the indexed text.
+  function offsetAt(index, node, offset) {
+    var nodes = index.nodes;
+    if (!nodes.length) return 0;
+
+    var point = index.root.ownerDocument.createRange();
+    point.setStart(node, offset);
+
+    // The last text node that starts at or before the point
+    var low = 0;
+    var high = nodes.length - 1;
+    if (point.comparePoint(nodes[0].node, 0) > 0) return 0;
+    while (low < high) {
+      var mid = (low + high + 1) >> 1;
+      if (point.comparePoint(nodes[mid].node, 0) <= 0) low = mid; else high = mid - 1;
+    }
+
+    var entry = nodes[low];
+    var length = entry.node.nodeValue.length;
+    return entry.start + (node === entry.node ? Math.min(offset, length) : length);
+  }
+
   // A live Range over [start, end) of the indexed text, for selecting or editing it.
   function rangeFor(index, start, end) {
     var range = index.root.ownerDocument.createRange();
@@ -378,10 +401,30 @@
     CSS.highlights.set('wordsmith-current', current);
   }
 
+  // Groups of ranges, each group in its own colour (line endings that rhyme, say):
+  // the first group as wordsmith-tint-0, and so on up to wordsmith-tint-5. Any tint
+  // not given is cleared.
+  var TINTS = 6;
+
+  function highlightTints(groups) {
+    if (!supportsHighlights) return;
+    for (var i = 0; i < TINTS; i++) {
+      var ranges = groups && groups[i];
+      if (ranges && ranges.length) {
+        var tint = new Highlight();
+        ranges.forEach(function (range) { tint.add(range); });
+        CSS.highlights.set('wordsmith-tint-' + i, tint);
+      } else {
+        CSS.highlights.delete('wordsmith-tint-' + i);
+      }
+    }
+  }
+
   function clearHighlights() {
     if (!supportsHighlights) return;
     CSS.highlights.delete('wordsmith-match');
     CSS.highlights.delete('wordsmith-current');
+    highlightTints(null);
   }
 
   // Scrolls the window just enough to show the range clear of the fixed nav bar
@@ -413,11 +456,13 @@
     snippet: snippet,
     indexText: indexText,
     rangeFor: rangeFor,
+    offsetAt: offsetAt,
     toLiveRange: toLiveRange,
     find: find,
     matchesAt: matchesAt,
     replaceAll: replaceAll,
     highlight: highlight,
+    highlightTints: highlightTints,
     clearHighlights: clearHighlights,
     scrollIntoView: scrollIntoView,
     supportsHighlights: supportsHighlights

@@ -299,3 +299,48 @@
     opacity: 0.55;
   }
 }
+
+// Verse: line endings that rhyme share a colour, in the text (drawn with the CSS
+// Custom Highlight API, like find matches) and on the rhyme letter in the panel.
+$wordsmith-tints: (
+  0: #bae6fd, // sky-200
+  1: #fbcfe8, // pink-200
+  2: #bbf7d0, // green-200
+  3: #ddd6fe, // violet-200
+  4: #fef08a, // yellow-200
+  5: #99f6e4  // teal-200
+);
+
+.wordsmith-rhyme-letter {
+  flex: none;
+  min-width: 1.5rem;
+  padding: 0 0.25rem;
+  border-radius: 0.25rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.25rem;
+  text-align: center;
+  color: #9ca3af; // gray-400: a line that rhymes with nothing
+}
+
+.wordsmith-rhythm {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.75rem;
+  letter-spacing: 0.05em;
+}
+
+@each $index, $color in $wordsmith-tints {
+  ::highlight(wordsmith-tint-#{$index}) {
+    background-color: $color;
+    color: inherit;
+  }
+
+  .dark ::highlight(wordsmith-tint-#{$index}) {
+    background-color: rgba($color, 0.35);
+  }
+
+  .wordsmith-rhyme-letter.wordsmith-tint-#{$index} {
+    background-color: $color;
+    color: #111827; // gray-900
+  }
+}

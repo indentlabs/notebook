@@ -79,6 +79,7 @@
     found: null,        // DocumentFind.find() result: { index, matches }, matches holding StaticRanges
     marker: null,       // collapsed live Range at the current match, so edits elsewhere don't lose our place
     caret: null,        // collapsed live Range where the writer last was, so "next" starts from there
+    scope: null,        // live Range the Verse check is limited to, or null for the whole document
     undoSnapshot: null, // editor HTML from before the last Replace all
     applyingEdit: false // true while we tell the editor about our own edit
   };
@@ -241,8 +242,55 @@
         if (unlinked) return plural(unlinked, 'page', 'pages') + ' named but not linked';
         return linked ? plural(linked, 'linked page', 'linked pages') + ' named' : 'None of your pages are named';
       }
+    },
+
+    verse: {
+      title: 'Verse',
+      icon: 'music_note',
+      summaryText: 'Syllables, stress and rhyme, line by line',
+      groups: {},
+      run(index, store) {
+        let scope = null;
+        if (findState.scope) {
+          const from = DocumentFind.offsetAt(index, findState.scope.startContainer, findState.scope.startOffset);
+          const to = DocumentFind.offsetAt(index, findState.scope.endContainer, findState.scope.endOffset);
+          if (to > from) scope = { from: from, to: to };
+        }
+
+        store.loadSounds(DocumentChecks.verseWords(index.text, scope));
+
+        const result = DocumentChecks.verse(index.text, verseSounds, scope);
+        store.verseLines = result.lines.map(line => ({
+          text: line.text,
+          letter: line.letter + (line.near ? '\u2032' : ''),
+          tint: line.tint,
+          syllables: (line.estimated ? '~' : '') + line.syllables,
+          // A big dot for a stressed syllable, a small one for an unstressed one
+          rhythm: line.stress.map(word => word.replace(/1/g, '\u25CF').replace(/0/g, '\u00B7')).join(' ')
+        }));
+        store.verseTruncated = result.truncated;
+
+        return { groups: [], spans: {}, overview: result.spans, tints: result.tints };
+      }
     }
   };
+
+  // How words sound, as the server has told us so far: { word: { syllables, stress,
+  // rhyme, near } }, or null for a word the pronouncing dictionary doesn't know.
+  const verseSounds = Object.create(null);
+
+  function fetchSounds(words) {
+    const token = document.querySelector('meta[name="csrf-token"]');
+    return fetch('/wordsmith/sounds', {
+      method: 'POST',
+      headers: { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-CSRF-Token': token ? token.content : '' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ words: words })
+    }).then(response => {
+      if (!response.ok) throw new Error('Wordsmith sounds failed: HTTP ' + response.status);
+      return response.json();
+    });
+  }
 
   // The writer's own words to watch come with the page, on the panel itself.
   function storedWatchWords() {
@@ -304,6 +352,13 @@
       checkItem: null,   // key of the item picked in it, or null while its overview is lit
       checkGroups: [],   // what the open check found: [{ id, title, hint, empty, items }]
       checkSummaries: {},
+
+      // Verse
+      verseLines: [],        // [{ text, letter, tint, syllables, rhythm }]
+      verseScoped: false,    // only the lines that were selected when the check was opened
+      verseTruncated: false,
+      verseLoading: false,
+      verseUnavailable: false,
 
       // Hear it
       canSpeak: typeof window.speechSynthesis !== 'undefined' && typeof window.SpeechSynthesisUtterance === 'function',
@@ -551,7 +606,14 @@
           return;
         }
         const matches = findState.found.matches;
-        DocumentFind.highlight(matches.map(m => m.range), this.current >= 0 ? matches[this.current].range : null);
+        const current = this.current >= 0 ? matches[this.current].range : null;
+        if (findState.found.tints) {
+          DocumentFind.highlight([], current);
+          DocumentFind.highlightTints(findState.found.tints);
+        } else {
+          DocumentFind.highlight(matches.map(m => m.range), current);
+          DocumentFind.highlightTints(null);
+        }
       },
 
       goTo(index, { scroll = true } = {}) {
@@ -656,6 +718,9 @@
 
       get matchLabel() {
         const total = this.matchCount.toLocaleString();
+        if (this.view === 'check' && this.check === 'verse') {
+          return this.current >= 0 ? 'Line ' + (this.current + 1).toLocaleString() + ' of ' + total : plural(this.matchCount, 'line', 'lines');
+        }
         if (this.current >= 0) return (this.current + 1).toLocaleString() + ' of ' + total;
         if (this.view === 'check') return this.matchCount ? total + ' highlighted' : 'Nothing to highlight';
         if (!this.matchCount) return 'Not in this document';
@@ -683,7 +748,9 @@
 
       summarizeChecks(index) {
         const summaries = {};
-        Object.keys(CHECKS).forEach(id => { summaries[id] = CHECKS[id].summary(CHECKS[id].run(index, this)); });
+        Object.keys(CHECKS).forEach(id => {
+          summaries[id] = CHECKS[id].summaryText || CHECKS[id].summary(CHECKS[id].run(index, this));
+        });
         this.checkSummaries = summaries;
       },
 
@@ -696,10 +763,28 @@
         if (this.checkItem && !result.spans[this.checkItem]) this.checkItem = null;
 
         const spans = this.checkItem ? result.spans[this.checkItem] : result.overview;
-        return { index: index, matches: DocumentFind.matchesAt(index, spans) };
+        return {
+          index: index,
+          matches: DocumentFind.matchesAt(index, spans),
+          // Groups of ranges to colour instead of the usual highlight (rhymes)
+          tints: result.tints ? result.tints.map(group => DocumentFind.matchesAt(index, group).map(m => m.range)) : null
+        };
       },
 
       openCheck(id) {
+        // Verse opened with several lines selected checks just those lines
+        if (id === 'verse') {
+          const selection = window.getSelection();
+          const range = selection.rangeCount && editorElement().contains(selection.anchorNode) ? selection.getRangeAt(0) : null;
+          findState.scope = range && !range.collapsed && /\n/.test(selection.toString().trim()) ? range.cloneRange() : null;
+          this.verseScoped = !!findState.scope;
+          // Drop the selection itself, which would cover the rhyme colours
+          if (findState.scope) {
+            this.lastSelection = '';
+            selection.collapseToStart();
+          }
+        }
+
         this.check = id;
         this.checkItem = null;
         findState.marker = null;
@@ -784,6 +869,36 @@
       linkAllMentions() {
         const group = this.checkGroups.find(g => g.linkable);
         if (group) this.linkPages(group.items.map(item => item.page));
+      },
+
+      // Verse: check the whole document after all.
+      clearVerseScope() {
+        findState.scope = null;
+        this.verseScoped = false;
+        findState.marker = null;
+        this.refreshMatches();
+      },
+
+      // Ask the server how any words we haven't heard yet sound, then check again.
+      loadSounds(words) {
+        const unknown = words.filter(word => !(word in verseSounds));
+        if (!unknown.length || this.verseLoading) return;
+
+        this.verseLoading = true;
+        fetchSounds(unknown.slice(0, 1500))
+          .then(data => {
+            this.verseUnavailable = !data.available;
+            unknown.slice(0, 1500).forEach(word => { verseSounds[word] = data.sounds[word] || null; });
+          })
+          .catch(error => {
+            console.error(error);
+            this.verseUnavailable = true;
+            unknown.forEach(word => { verseSounds[word] = null; });
+          })
+          .then(() => {
+            this.verseLoading = false;
+            if (this.active && this.view === 'check' && this.check === 'verse') this.refreshMatches();
+          });
       },
 
       // Delete the current match of a check that allows it, and go to the next.

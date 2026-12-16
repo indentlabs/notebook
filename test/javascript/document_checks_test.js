@@ -162,3 +162,59 @@ test('words that are also JavaScript property names are counted like any other',
   assert.equal(item(result, 'close', 'prototype').count, 2);
   assert.doesNotThrow(() => DocumentChecks.wordsToWatch(text, { mine: ['constructor', '__proto__'] }));
 });
+
+const SOUNDS = {
+  the: { syllables: 1, stress: '0', rhyme: 'AH', near: 'AH' },
+  river: { syllables: 2, stress: '10', rhyme: 'IH V ER', near: 'IH fric ER' },
+  runs: { syllables: 1, stress: '1', rhyme: 'AH N Z', near: 'AH nas fric' },
+  beneath: { syllables: 2, stress: '01', rhyme: 'IY TH', near: 'IY fric' },
+  stone: { syllables: 1, stress: '1', rhyme: 'OW N', near: 'OW nas' },
+  and: { syllables: 1, stress: '1', rhyme: 'AE N D', near: 'AE nas stop' },
+  carries: { syllables: 2, stress: '10', rhyme: 'EH R IY Z', near: 'EH liq IY fric' },
+  what: { syllables: 1, stress: '1', rhyme: 'AH T', near: 'AH stop' },
+  night: { syllables: 1, stress: '1', rhyme: 'AY T', near: 'AY stop' },
+  has: { syllables: 1, stress: '1', rhyme: 'AE Z', near: 'AE fric' },
+  known: { syllables: 1, stress: '1', rhyme: 'OW N', near: 'OW nas' },
+  a: { syllables: 1, stress: '0', rhyme: 'AH', near: 'AH' },
+  lantern: { syllables: 2, stress: '10', rhyme: 'AE N T ER N', near: 'AE nas stop ER nas' },
+  in: { syllables: 1, stress: '1', rhyme: 'IH N', near: 'IH nas' },
+  rain: { syllables: 1, stress: '1', rhyme: 'EY N', near: 'EY nas' },
+  home: { syllables: 1, stress: '1', rhyme: 'OW M', near: 'OW nas' },
+  back: { syllables: 1, stress: '1', rhyme: 'AE K', near: 'AE stop' }
+};
+
+test('verse counts syllables, marks stress and letters the rhyme scheme', () => {
+  const text = 'The river runs beneath the stone\nAnd carries what the night has known\nA lantern in the rain\n\nThe river runs back home';
+  const result = DocumentChecks.verse(text, SOUNDS);
+
+  assert.deepEqual(result.lines.map(l => l.syllables), [8, 8, 6, 6]);
+  assert.deepEqual(result.lines.map(l => l.letter), ['A', 'A', 'B', 'A']);
+  assert.deepEqual(result.lines.map(l => l.near), [false, false, false, true], '"home" is a near rhyme for "stone"');
+  assert.deepEqual(result.lines.map(l => l.tint), [0, 0, null, 0]);
+  assert.deepEqual(result.lines[0].stress, ['0', '10', '1', '01', '0', '1']);
+  assert.deepEqual(result.spans.map(s => text.slice(s.start, s.end)), ['stone', 'known', 'rain', 'home']);
+  assert.equal(result.tints.length, 6);
+  assert.deepEqual(result.tints[0].map(s => text.slice(s.start, s.end)), ['stone', 'known', 'home']);
+  assert.ok(result.lines.every(l => !l.estimated));
+});
+
+test('verse estimates words the dictionary does not know, and says so', () => {
+  const result = DocumentChecks.verse('Aldermoor in the rain\nThe towers of Aldermoor', SOUNDS);
+  assert.equal(result.lines[0].estimated, true);
+  assert.equal(result.lines[0].syllables, 6);
+  assert.deepEqual(result.lines[0].stress[0], '???');
+  // The same unknown word at two line ends still counts as a rhyme
+  assert.deepEqual(DocumentChecks.verse('to Aldermoor\nfrom Aldermoor', SOUNDS).lines.map(l => l.letter), ['A', 'A']);
+
+  assert.deepEqual(['the', 'lantern', 'queue', 'make', 'jumped', 'wanted', 'Aldermoor', 'syllable'].map(DocumentChecks.estimateSyllables),
+    [1, 2, 2, 1, 1, 2, 3, 3]);
+});
+
+test('verse can be limited to part of the text, and asks only for the words it needs', () => {
+  const text = 'A long chapter of prose.\nThe river runs\nBeneath the stone\nMore prose after.';
+  const from = text.indexOf('The river');
+  const to = text.indexOf('More prose') - 1;
+
+  assert.deepEqual(DocumentChecks.verse(text, SOUNDS, { from, to }).lines.map(l => l.text), ['The river runs', 'Beneath the stone']);
+  assert.deepEqual(DocumentChecks.verseWords(text, { from, to }).sort(), ['beneath', 'river', 'runs', 'stone', 'the']);
+});

@@ -254,4 +254,14 @@ test.describe('document editor: Wordsmith', () => {
     await panel(page).getByRole('button', { name: 'Next match' }).click();
     await expect(panel(page)).toContainText('1 of 1');
   });
+
+  test('shows which lines of a poem rhyme', async ({ page }) => {
+    await openCheck(page, 'Verse');
+    const lines = panel(page).locator('.js-wordsmith-verse-line');
+    await expect(lines).toHaveCount(4);
+    const letter = (n) => lines.nth(n).locator('.wordsmith-rhyme-letter');
+    await expect(letter(2)).toHaveText(/^[A-Z]$/);
+    await expect(letter(3)).toHaveText(await letter(2).innerText());
+    await expect(letter(0)).not.toHaveText(await letter(2).innerText());
+  });
 });

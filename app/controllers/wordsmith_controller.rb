@@ -14,6 +14,14 @@ class WordsmithController < ApplicationController
     render json: Wordsmith::Lookup.new(params[:q]).call.merge(available: true)
   end
 
+  # How a list of words sound (syllables, stress, rhyme), for the Verse check. A POST
+  # only because the list is too long for a URL; it changes nothing.
+  def sounds
+    words = params[:words].is_a?(Array) ? params[:words].map(&:to_s) : []
+
+    render json: { available: Wordsmith::Lookup.available?, sounds: Wordsmith::Lookup.sounds(words) }
+  end
+
   # Adds a word to the writer's own "Words to watch" list.
   def watch
     watch_word = current_user.wordsmith_watch_words.find_or_initialize_by(word: WordsmithWatchWord.normalize(params[:word]))

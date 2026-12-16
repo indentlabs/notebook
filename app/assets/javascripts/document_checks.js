@@ -368,7 +368,153 @@
     };
   }
 
+  // ---------------------------------------------------------------------------
+  // Verse
+  // ---------------------------------------------------------------------------
+
+  var MAX_VERSE_LINES = 300;
+  var TINTS = 6;
+
+  // A rough syllable count for a word the pronouncing dictionary doesn't know, such as
+  // an invented name: its groups of vowels, less a silent ending.
+  function estimateSyllables(word) {
+    var letters = word.toLowerCase().replace(/[^a-z]/g, '');
+    if (letters.length <= 3) return 1;
+    var groups = letters.replace(/(?:[^laeiouy]es|[^dt]ed|[^laeiouy]e)$/, '').replace(/^y/, '').match(/[aeiouy]{1,2}/g);
+    return groups ? groups.length : 1;
+  }
+
+  // The lines of the text that have words in them, within options.from..options.to
+  // (offsets in the text) when given: [{ start, end, tokens }], at most MAX_VERSE_LINES.
+  function verseLines(text, options) {
+    var from = options && options.from != null ? options.from : 0;
+    var to = options && options.to != null ? options.to : text.length;
+    var lines = [];
+    var start = 0;
+
+    while (start <= text.length && lines.length < MAX_VERSE_LINES) {
+      var end = text.indexOf('\n', start);
+      if (end === -1) end = text.length;
+
+      if (end > from && start < to) {
+        var tokens = tokenize(text.slice(start, end));
+        if (tokens.length) {
+          tokens.forEach(function (token) { token.start += start; token.end += start; });
+          lines.push({ start: start, end: end, tokens: tokens });
+        }
+      }
+      start = end + 1;
+    }
+    return lines;
+  }
+
+  // The words whose sounds verse() needs, to ask the server for.
+  function verseWords(text, options) {
+    var seen = Object.create(null);
+    verseLines(text, options).forEach(function (line) {
+      line.tokens.forEach(function (token) { seen[token.word] = true; });
+    });
+    return Object.keys(seen);
+  }
+
+  // Rhythm and rhyme, line by line. sounds: { word: { syllables, stress, rhyme, near } }
+  // from the server (see Wordsmith::Lookup.sounds); a word that's missing gets an
+  // estimated syllable count and no stress or rhyme.
+  //
+  // Returns { lines, spans, tints, truncated }:
+  //   lines  [{ text, syllables, estimated, stress, letter, tint, near }], where stress
+  //          has a string per word with a character per syllable ("1" stressed, "0"
+  //          unstressed, "?" unknown), letter is the rhyme scheme letter, tint the
+  //          colour (0..5) shared by the lines it rhymes with (null if none), and near
+  //          says the rhyme is a near rhyme
+  //   spans  the last word of each line, to step through and to tint
+  //   tints  those spans grouped by tint
+  function verse(text, sounds, options) {
+    sounds = sounds || {};
+    var all = verseLines(text, options);
+    var letters = [];              // rhyme keys in order of appearance; a line's letter is its key's place
+    var byRhyme = Object.create(null);
+    var byNear = Object.create(null);
+    var counts = [];
+
+    var lines = all.map(function (line) {
+      var syllables = 0;
+      var estimated = false;
+      var stress = line.tokens.map(function (token) {
+        var sound = sounds[token.word];
+        if (!sound) {
+          var guess = estimateSyllables(token.word);
+          syllables += guess;
+          estimated = true;
+          return new Array(guess + 1).join('?');
+        }
+        syllables += sound.syllables;
+        // Little words ("the", "of") are said without stress in a line, whatever the dictionary's
+        if (sound.syllables === 1) return STOP_WORDS[token.word] ? '0' : '1';
+        return sound.stress.replace(/2/g, '1');
+      });
+
+      var last = line.tokens[line.tokens.length - 1];
+      var sound = sounds[last.word];
+      var rhyme = sound && sound.rhyme ? 'rhyme:' + sound.rhyme : 'word:' + last.word;
+      var near = false;
+      var letter = byRhyme[rhyme];
+
+      if (letter === undefined && sound && sound.near && byNear[sound.near] !== undefined) {
+        letter = byNear[sound.near];
+        near = true;
+      }
+      if (letter === undefined) {
+        letter = letters.length;
+        letters.push(rhyme);
+        counts.push(0);
+      }
+      byRhyme[rhyme] = letter;
+      if (sound && sound.near && byNear[sound.near] === undefined) byNear[sound.near] = letter;
+      counts[letter]++;
+
+      return {
+        text: text.slice(line.start, line.end).trim(),
+        syllables: syllables,
+        estimated: estimated,
+        stress: stress,
+        letterIndex: letter,
+        near: near,
+        span: { start: last.start, end: last.end }
+      };
+    });
+
+    // Only endings that rhyme with another line get a colour
+    var tintOf = [];
+    var nextTint = 0;
+    var tints = [];
+    lines.forEach(function (line) {
+      var index = line.letterIndex;
+      if (counts[index] > 1 && tintOf[index] === undefined) tintOf[index] = nextTint++ % TINTS;
+      line.letter = letterName(index);
+      line.tint = tintOf[index] === undefined ? null : tintOf[index];
+      if (line.tint !== null) (tints[line.tint] = tints[line.tint] || []).push(line.span);
+      delete line.letterIndex;
+    });
+    for (var i = 0; i < TINTS; i++) tints[i] = tints[i] || [];
+
+    return {
+      lines: lines,
+      spans: lines.map(function (line) { return line.span; }),
+      tints: tints,
+      truncated: all.length === MAX_VERSE_LINES
+    };
+  }
+
+  // A, B ... Z, then AA, BB ...
+  function letterName(index) {
+    return new Array(Math.floor(index / 26) + 2).join(String.fromCharCode(65 + index % 26));
+  }
+
   return {
+    estimateSyllables: estimateSyllables,
+    verseWords: verseWords,
+    verse: verse,
     mentionIndex: mentionIndex,
     mentions: mentions,
     wordsToWatch: wordsToWatch,
