@@ -39,7 +39,7 @@
         
         <div>
           <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Icon</label>
-          <div class="grid grid-cols-8 gap-2 max-h-80 overflow-y-auto border border-gray-200 dark:border-slate-600 rounded-md p-4 bg-gray-50 dark:bg-slate-900" x-data="{ selectedIcon: '<%= category.icon %>' }">
+          <div class="grid grid-cols-8 gap-2 max-h-80 overflow-y-auto border border-gray-200 dark:border-slate-600 rounded-md p-4 bg-gray-50 dark:bg-slate-900" data-selected-icon="<%= category.icon %>" x-data="{ selectedIcon: $el.dataset.selectedIcon }">
             <% MATERIAL_ICONS.each do |icon| %>
               <div class="aspect-square">
                 <button type="button"
@@ -164,8 +164,9 @@
                   
                   <div class="space-y-2">
                     <button type="submit"
-                            :disabled="confirmText !== '<%= category.label %>'"
-                            :class="confirmText === '<%= category.label %>' ? 'bg-red-600 hover:bg-red-700 text-white' : 'bg-gray-300 text-gray-500 cursor-not-allowed'"
+                            data-confirm-text="<%= category.label %>"
+                            :disabled="confirmText !== $el.dataset.confirmText"
+                            :class="confirmText === $el.dataset.confirmText ? 'bg-red-600 hover:bg-red-700 text-white' : 'bg-gray-300 text-gray-500 cursor-not-allowed'"
                             class="w-full px-3 py-1.5 border border-transparent rounded-md text-sm font-medium focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-red-500">
                       <i class="material-icons text-sm mr-1">delete_forever</i>
                       Permanently Delete

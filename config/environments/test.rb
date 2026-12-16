@@ -26,8 +26,10 @@ Rails.application.configure do
   # Raise exceptions instead of rendering exception templates.
   config.action_dispatch.show_exceptions = false
 
-  # Disable request forgery protection in test environment.
-  config.action_controller.allow_forgery_protection = false
+  # Disable request forgery protection in test environment. The browser tests
+  # (bin/browser_tests) keep it on, as in production, so pages carry the CSRF
+  # token their scripts send.
+  config.action_controller.allow_forgery_protection = ENV['BROWSER_TESTS'].present?
 
   # Store uploaded files on the local file system in a temporary directory
   config.active_storage.service = :test

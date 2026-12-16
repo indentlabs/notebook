@@ -187,36 +187,6 @@
 
 <script>
   document.addEventListener('DOMContentLoaded', function() {
-    // Initialize Alpine.js components for collapsible sections
-    if (window.Alpine) {
-      // If Alpine is already initialized, we're good
-      if (!window.Alpine.initialized) {
-        window.Alpine.start();
-      }
-    } else {
-      console.warn('Alpine.js is not loaded. Collapsible sections may not work properly.');
-      
-      // Fallback for collapsible sections if Alpine.js is not available
-      document.querySelectorAll('[x-data="{ open: false }"]').forEach(function(section) {
-        const header = section.querySelector('[x-data="{ open: false }"] > div');
-        const content = section.querySelector('[x-show="open"]');
-        
-        if (header && content) {
-          content.style.display = 'none';
-          
-          header.addEventListener('click', function() {
-            if (content.style.display === 'none') {
-              content.style.display = 'block';
-              header.querySelector('svg').classList.add('rotate-180');
-            } else {
-              content.style.display = 'none';
-              header.querySelector('svg').classList.remove('rotate-180');
-            }
-          });
-        }
-      });
-    }
-    
     // Load page names for tagged items
     function loadPageNames() {
       document.querySelectorAll('.js-load-page-name').forEach(function(element) {

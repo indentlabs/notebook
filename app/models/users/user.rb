@@ -153,6 +153,10 @@ class User < ApplicationRecord
   end
 
   def contributable_universe_ids
+    # An unsaved user (how signed-out visitors are represented) contributes to
+    # nothing; its nil id would otherwise match every invite not yet accepted.
+    return [] if new_record?
+
     # Only invites this account has accepted count; a pending invite to an
     # address grants nothing until its link is opened (see ContributorInvitesController).
     @contributable_universe_ids ||= (

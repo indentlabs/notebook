@@ -63,6 +63,25 @@ class AttributeField < ApplicationRecord
     'attribute'
   end
 
+  # Some older built-in fields are named after a column on the page itself
+  # (name, universe_id, role...), from before field values were stored as
+  # Attributes. A field name is only ever read as one of those columns, never
+  # as any other method the page happens to have.
+  #
+  # Works for page records, ContentPage rows and ContentSerializers (checked
+  # against the columns of the page they wrap).
+  def self.page_column?(page, field_name)
+    record = page.respond_to?(:raw_model) ? page.raw_model : page
+    return false unless record.class.respond_to?(:column_names)
+
+    field_name = field_name.to_s
+    record.class.column_names.include?(field_name) && page.respond_to?(field_name)
+  end
+
+  def self.page_column_value(page, field_name)
+    page.public_send(field_name.to_s) if page_column?(page, field_name)
+  end
+
   def humanize
     label
   end

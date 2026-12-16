@@ -68,7 +68,7 @@ class MainController < ApplicationController
   def table_of_contents
     @universe = Universe.find(params[:id])
 
-    unless (current_user || User.new).can_read?(@universe)
+    unless @universe.readable_by?(current_user)
       raise ActiveRecord::RecordNotFound
     end
 

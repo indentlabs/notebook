@@ -3,13 +3,13 @@
 
 <!-- Timeline Header -->
 <div class="timeline-header-container relative mb-8"
-     x-data="{
+     data-description-preview="<%= timeline.description.to_s.truncate(60) %>" data-description="<%= timeline.description %>" data-notes="<%= timeline.notes %>" data-private-notes="<%= timeline.private_notes %>" x-data="{
        showDescription: false,
        hasContent: <%= (timeline.description.present? || timeline.notes.present? || timeline.private_notes.present?) ? 'true' : 'false' %>,
-       descriptionPreview: '<%= j(timeline.description.to_s.truncate(60)) %>',
-       description: '<%= j(timeline.description) %>',
-       notes: '<%= j(timeline.notes) %>',
-       private_notes: '<%= j(timeline.private_notes) %>',
+       descriptionPreview: $el.dataset.descriptionPreview,
+       description: $el.dataset.description,
+       notes: $el.dataset.notes,
+       private_notes: $el.dataset.privateNotes,
        updateOverviewState(field, value) {
          // Update the local field value
          this[field] = value;
@@ -130,8 +130,8 @@
           </div>
 
           <!-- Tags Field -->
-          <div x-data="{
-            currentTags: <%= timeline.page_tags.map(&:tag).to_json %>,
+          <div data-tags="<%= timeline.page_tags.map(&:tag).to_json %>" x-data="{
+            currentTags: JSON.parse($el.dataset.tags),
             timelineId: <%= timeline.id %>,
             availableTags: [],
             showSuggestions: false,
