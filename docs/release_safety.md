@@ -165,10 +165,19 @@ It starts at the main pages and follows links on the same host (up to
 It never follows links that change data with a GET (sign out, unfollow,
 delete, billing and so on); see `NEVER_FOLLOW` in the script.
 
-### On every pull request, automatically
+### On pull requests with a preview environment
 
-Railway deploys each PR to `https://notebook-notebook-pr-<number>.up.railway.app`
-once its tests pass. `.github/workflows/staging_smoke.yml` then waits for that
+PRs don't get a Railway environment unless they ask for one: add the
+`preview` label and `.github/workflows/preview_environment.yml` creates one at
+`https://notebook-notebook-pr-<number>.up.railway.app`, deploys the PR's
+branch, and comments the link on the PR. Later pushes deploy there once the
+tests pass. Removing the label or closing the PR deletes the environment. It
+needs a Railway account or workspace token in the `RAILWAY_API_TOKEN` Actions
+secret, and Railway's own automatic PR environments turned off in the Railway
+project's settings. A PR only has the workflow once its branch includes it
+from master.
+
+For PRs with the label, `.github/workflows/staging_smoke.yml` waits for that
 environment to serve the PR's latest commit (every response carries it in an
 `X-Release` header, from `config/initializers/release_header.rb`), crawls it
 with `script/smoke_check.rb`, and reports **Staging smoke check** on the PR.
