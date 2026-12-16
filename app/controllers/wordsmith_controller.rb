@@ -11,7 +11,7 @@ class WordsmithController < ApplicationController
     # Reference data only changes when the dictionary is re-imported.
     expires_in 1.day
 
-    render json: Wordsmith::Lookup.new(params[:q]).call.merge(available: true)
+    render json: Wordsmith::Lookup.new(params[:q], names: params[:names].present?).call.merge(available: true)
   end
 
   # How a list of words sound (syllables, stress, rhyme), for the Verse check. A POST

@@ -109,6 +109,32 @@ class Wordsmith::LookupTest < ActiveSupport::TestCase
     assert_equal ['ice cream'], forms.('ice cream')
   end
 
+  test "suggests names that sound like a word with no meaning of its own" do
+    name = ->(word, pronunciation, syllables, rhyme) do
+      WordsmithEntry.create!(word: word, pronunciation: pronunciation, syllables: syllables, rhyme_key: rhyme, near_rhyme_key: rhyme)
+    end
+    name.('mara', 'M AA1 R AH0', 2, 'AA R AH')
+    name.('lara', 'L AA1 R AH0', 2, 'AA R AH')
+    name.('tamara', 'T AH0 M AA1 R AH0', 3, 'AA R AH')
+    name.('maran', 'M AA1 R AH0 N', 2, 'AA R AH N')
+    name.('nara', 'EH1 N EY1 AA1 R EY1', 4, 'EY')      # an acronym: several stresses
+    name.('griefs', 'G R IY1 F S', 1, 'IY F S')          # a form of a word, not a name
+    name.('grieg', 'G R IY1 G', 1, 'IY G')
+
+    names = lookup('Mara')[:names]
+    assert_equal %w(Lara Tamara), names[:ends]
+    assert_equal %w(Maran), names[:starts]
+
+    # A name the dictionary has never heard of goes by its spelling
+    assert_equal({ ends: %w(Lara Mara Tamara), starts: [] }, lookup('Zara')[:names])
+    assert_nil lookup('Zzyzx')[:names]
+
+    # Ordinary words don't get names, unless asked for (the writer has a page called that)
+    assert_nil lookup('grief')[:names]
+    name.('leif', 'L IY1 F', 1, 'IY F')
+    assert_equal({ ends: %w(Fief Leif), starts: %w(Grieg) }, Wordsmith::Lookup.new('grief', names: true).call[:names])
+  end
+
   test "words without thesaurus entries use their base form's related words" do
     result = lookup('vehemently')
 

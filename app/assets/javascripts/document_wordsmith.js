@@ -424,15 +424,20 @@
         this.input = DocumentFind.cleanTerm(text);
         this.showAllRelated = false;
 
-        if (this.cache[word]) {
-          this.show(this.cache[word]);
+        // The name of one of the writer's pages gets names that sound like it, even
+        // when it's also an ordinary word
+        const isPageName = notebookPages().some(page => page.name.toLowerCase() === word);
+        const cacheKey = word + (isPageName ? ' (name)' : '');
+
+        if (this.cache[cacheKey]) {
+          this.show(this.cache[cacheKey]);
           return;
         }
 
         this.status = 'loading';
         const requestId = ++this.requestId;
 
-        fetch('/wordsmith/lookup?q=' + encodeURIComponent(word), {
+        fetch('/wordsmith/lookup?q=' + encodeURIComponent(word) + (isPageName ? '&names=1' : ''), {
           headers: { 'Accept': 'application/json' },
           credentials: 'same-origin'
         })
@@ -441,7 +446,7 @@
             return response.json();
           })
           .then(data => {
-            if (data.available) this.cache[word] = data;
+            if (data.available) this.cache[cacheKey] = data;
             if (requestId === this.requestId) this.show(data);
           })
           .catch(error => {
@@ -1079,6 +1084,12 @@
           }
         });
         return groups;
+      },
+
+      // Names that sound like the word, when it's a name: { ends: [...], starts: [...] }
+      get soundsLike() {
+        const names = (this.status === 'found' || this.status === 'not_found') && this.result && this.result.names;
+        return names || { ends: [], starts: [] };
       },
 
       get relatedWords() {

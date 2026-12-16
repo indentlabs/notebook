@@ -99,8 +99,11 @@ module Wordsmith
                     end
     end
 
-    def initialize(text)
+    # names: also suggest names that sound like the word when it has meanings of its
+    # own (the editor asks for this when the word is the name of one of the writer's pages).
+    def initialize(text, names: false)
       @query = self.class.normalize(text)
+      @names = names
     end
 
     def call
@@ -110,7 +113,7 @@ module Wordsmith
       base    = base_form_entry
       lemma   = surface&.senses.present? ? surface : base
       sounds  = surface || WordsmithEntry.find_by(word: @query.split.last)
-      return { found: false, query: @query } unless lemma || surface
+      return { found: false, query: @query, names: names_like(nil) }.compact unless lemma || surface
 
       related_entry = [surface, lemma, base].compact.find { |entry| entry.related.present? }
 
@@ -127,7 +130,9 @@ module Wordsmith
         related_to:    related_entry && related_entry != (lemma || surface) ? related_entry.word : nil,
         rhymes:        rhymes_for(sounds),
         near_rhymes:   near_rhymes_for(sounds),
-        forms:         forms_for(lemma || surface)
+        forms:         forms_for(lemma || surface),
+        # A word with no meanings here is most likely a name
+        names:         lemma.nil? || @names ? names_like(surface) : nil
       }
     end
 
@@ -192,6 +197,76 @@ module Wordsmith
           candidate.start_with?(entry.word + entry.word[-1]) || # a doubled consonant can only be this word's
           base_form_entry(candidate)&.word == entry.word
       end
+    end
+
+    MAX_NAMES_ENDING   = 18
+    MAX_NAMES_STARTING = 12
+    NAME_LENGTHS       = (3..10).freeze
+
+    # Names that sound like the query, for a writer who is naming someone: those that
+    # end like it ("Mara": Cara, Lara, Amara) and those that start like it (Maran,
+    # Marek). The query is usually a name itself, often an invented one the dictionary
+    # has never heard of, so this goes by spelling as well as by rhyme. Names come
+    # from the pronouncing dictionary, which is mostly names: its words that have no
+    # meaning in WordNet and aren't everyday words.
+    #
+    #   => { ends: ["Cara", "Lara", ...], starts: ["Maran", ...] }, or nil if there are none
+    def names_like(entry)
+      return nil unless @query.match?(/\A[a-z]{3,}\z/)
+
+      ending   = @query.length <= 5 ? @query.last(3) : @query.last(4)
+      beginning = @query.first(3)
+
+      ends = []
+      ends += name_candidates(WordsmithEntry.where(rhyme_key: entry.rhyme_key), entry) if entry&.rhyme_key
+      ends += name_candidates(WordsmithEntry.where('word LIKE ?', "%#{ending}"), entry)
+      ends = closest_names(ends)
+
+      starts = closest_names(name_candidates(WordsmithEntry.where('word LIKE ?', "#{beginning}%"), entry) - ends)
+
+      ends   = ends.first(MAX_NAMES_ENDING)
+      starts = starts.first(MAX_NAMES_STARTING)
+      return nil if ends.empty? && starts.empty?
+
+      { ends: ends.map(&:capitalize), starts: starts.map(&:capitalize) }
+    end
+
+    def name_candidates(scope, entry)
+      rows = scope.where(common: false, senses: nil)
+                  .where.not(pronunciation: nil)
+                  .where.not(word: @query)
+                  .where('length(word) BETWEEN ? AND ?', NAME_LENGTHS.min, NAME_LENGTHS.max)
+                  .order(:word).limit(400)
+                  .pluck(:word, :pronunciation, :syllables)
+
+      names = rows.select do |word, pronunciation, syllables|
+        word.match?(/\A[a-z]+\z/) &&
+          pronunciation.count('1') == 1 && # acronyms are read letter by letter, with several stresses
+          (entry.nil? || entry.syllables.nil? || (syllables - entry.syllables).abs <= 1)
+      end.map(&:first)
+
+      names - inflected_words(names)
+    end
+
+    # The pronouncing dictionary also holds "talked" and "walks", which have no entry
+    # of their own in WordNet but aren't names: their base form is a word.
+    def inflected_words(words)
+      stems = {}
+      words.each do |word|
+        [['ing', ''], ['ing', 'e'], ['ed', ''], ['ed', 'e'], ['es', ''], ['s', '']].each do |suffix, replacement|
+          next unless word.end_with?(suffix) && word.length - suffix.length >= 3
+
+          (stems[word.delete_suffix(suffix) + replacement] ||= []) << word
+        end
+      end
+      return [] if stems.empty?
+
+      WordsmithEntry.where(word: stems.keys).where.not(senses: nil).pluck(:word).flat_map { |stem| stems[stem] }.uniq
+    end
+
+    # Nearest in length to the query first, then alphabetical.
+    def closest_names(names)
+      names.uniq.sort_by { |name| [(name.length - @query.length).abs, name] }
     end
 
     def base_form_entry(word = @query)

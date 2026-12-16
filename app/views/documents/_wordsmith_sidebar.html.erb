@@ -356,7 +356,7 @@
     <i class="material-icons text-gray-300 dark:text-gray-600 text-3xl">search_off</i>
     <p class="text-sm text-gray-700 dark:text-gray-300 mt-1">No entry for “<span x-text="$store.wordsmith.query"></span>”</p>
     <p class="text-xs text-gray-500 dark:text-gray-400 mt-1"
-       x-text="$store.wordsmith.query.includes(' ') ? 'Try selecting a single word instead.' : 'Check the spelling, or try its simplest form (run instead of running).'"></p>
+       x-text="$store.wordsmith.query.includes(' ') ? 'Try selecting a single word instead.' : ($store.wordsmith.soundsLike.ends.length + $store.wordsmith.soundsLike.starts.length > 0 ? 'If it\'s a name, here are some that sound like it.' : 'Check the spelling, or try its simplest form (run instead of running).')"></p>
   </div>
 
   <!-- Dictionary data not installed -->
@@ -497,6 +497,34 @@
       </section>
     </div>
   </template>
+
+  <!-- Names that sound like this one (shown for names: words with no dictionary meaning, and the writer's own pages) -->
+  <section x-show="$store.wordsmith.soundsLike.ends.length + $store.wordsmith.soundsLike.starts.length > 0" x-cloak
+           class="js-wordsmith-names border-t border-gray-200 dark:border-gray-700 pt-3">
+    <button type="button" @click="$store.wordsmith.toggleSection('names')"
+            class="w-full flex items-center justify-between text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200">
+      <span>Sounds like</span>
+      <i class="material-icons text-base transition-transform" :class="$store.wordsmith.isCollapsed('names') ? '' : 'rotate-180'">expand_more</i>
+    </button>
+    <div x-show="!$store.wordsmith.isCollapsed('names')" class="mt-2 space-y-2">
+      <div x-show="$store.wordsmith.soundsLike.ends.length > 0">
+        <div class="text-xs text-gray-400 dark:text-gray-500 mb-1">Names that end like it</div>
+        <div class="flex flex-wrap gap-1">
+          <template x-for="word in $store.wordsmith.soundsLike.ends" :key="word">
+            <%= render 'documents/wordsmith_chip', tone: :plain %>
+          </template>
+        </div>
+      </div>
+      <div x-show="$store.wordsmith.soundsLike.starts.length > 0">
+        <div class="text-xs text-gray-400 dark:text-gray-500 mb-1">Names that start like it</div>
+        <div class="flex flex-wrap gap-1">
+          <template x-for="word in $store.wordsmith.soundsLike.starts" :key="word">
+            <%= render 'documents/wordsmith_chip', tone: :outline %>
+          </template>
+        </div>
+      </div>
+    </div>
+  </section>
 
   <!-- Credits (required by the WordNet license) -->
   <p class="pt-3 border-t border-gray-200 dark:border-gray-700 text-xxs leading-relaxed text-gray-400 dark:text-gray-500">

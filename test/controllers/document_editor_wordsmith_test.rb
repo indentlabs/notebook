@@ -38,8 +38,9 @@ class DocumentEditorWordsmithTest < ActionDispatch::IntegrationTest
     sign_in user
     get edit_document_path(document)
 
-    # Synonyms, opposites, related words, rhymes and near rhymes, in both copies of the panel
-    assert_equal 10, response.body.scan('$store.wordsmith.swap(word)').size
+    # Synonyms, opposites, related words, rhymes, near rhymes and the two kinds of
+    # names, in both copies of the panel
+    assert_equal 14, response.body.scan('$store.wordsmith.swap(word)').size
   end
 
   test "the Wordsmith panel opens on the document checks" do
