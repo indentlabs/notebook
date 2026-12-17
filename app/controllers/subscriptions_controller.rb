@@ -257,20 +257,23 @@ class SubscriptionsController < ApplicationController
       return
     end
 
-    # Also, give the user the Premium upload bandwidth
+    # Codes that cover all of Premium (such as prepaid Premium) also come with the
+    # Premium upload bandwidth; codes for a few page types don't.
     # TODO we should probably use SubscriptionService#recalculate_bandwidth_for() here so we can reduce
     #      code reuse
-    premium_bandwidth = 10_000_000 # skipping a lookup to BillingPlan.find(4).bonus_bandwidth_kb
-    bandwidth_remaining = premium_bandwidth - current_user.image_uploads.sum(:src_file_size) / 1000
+    if code.grants_premium?
+      premium_bandwidth = 10_000_000 # skipping a lookup to BillingPlan.find(4).bonus_bandwidth_kb
+      bandwidth_remaining = premium_bandwidth - current_user.image_uploads.sum(:src_file_size) / 1000
 
-    # Also add referral bandwidth bonus to total (100MB per referral)
-    bandwidth_remaining += current_user.referrals.count * 100_000
+      # Also add referral bandwidth bonus to total (100MB per referral)
+      bandwidth_remaining += current_user.referrals.count * 100_000
 
-    current_user.update(upload_bandwidth_kb: bandwidth_remaining)
+      current_user.update(upload_bandwidth_kb: bandwidth_remaining)
 
-    # Take the extra space back once the code's promotions end
-    promotions_end = code.promotions.where(user_id: current_user.id).maximum(:expires_at)
-    PremiumDowngradeJob.set(wait_until: promotions_end + 1.minute).perform_later(current_user.id) if promotions_end
+      # Take the extra space back once the code's promotions end
+      promotions_end = code.promotions.where(user_id: current_user.id).maximum(:expires_at)
+      PremiumDowngradeJob.set(wait_until: promotions_end + 1.minute).perform_later(current_user.id) if promotions_end
+    end
 
     current_user.notifications.create(
       message_html:     "<div class='yellow-text text-darken-4'>You activated a Premium Code!</div><div>Click here to turn on your Premium pages.</div>",

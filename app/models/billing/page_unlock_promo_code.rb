@@ -9,6 +9,12 @@ class PageUnlockPromoCode < ApplicationRecord
     self.page_types = page_types & Rails.application.config.content_types[:all].map(&:name)
   end
 
+  # Whether this code unlocks every Premium page type, and so counts as Premium
+  # itself (see User#premium_via_promotions?).
+  def grants_premium?
+    (Rails.application.config.content_types[:premium].map(&:name) - Array(page_types)).empty?
+  end
+
   # Redeems one use of this code for the user. Returns true if the user now has
   # the code's promotions, false if the code is used up or they already had it.
   def activate!(user)

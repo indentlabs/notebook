@@ -24,15 +24,47 @@ class PromoCodeRedemptionTest < ActionDispatch::IntegrationTest
     assert_equal 'Promo code successfully activated!', flash[:notice]
     assert_equal 0, @code.reload.uses_remaining
     assert_equal %w[Creature Flora], @user.promotions.where(page_unlock_promo_code: @code).pluck(:content_type).sort
+  end
+
+  test "a code for a few page types leaves upload space alone" do
+    assert_no_changes -> { @user.reload.upload_bandwidth_kb } do
+      redeem @code.code
+    end
+  end
+
+  test "a code covering all of Premium also gives Premium upload space" do
+    premium_code = PageUnlockPromoCode.create!(
+      code: 'ALL-PREMIUM',
+      page_types: Rails.application.config.content_types[:premium].map(&:name),
+      uses_remaining: 1,
+      days_active: 31
+    )
+
+    redeem premium_code.code
+
+    assert_equal 'Promo code successfully activated!', flash[:notice]
     expected_kb = 10_000_000 - @user.image_uploads.sum(:src_file_size) / 1000 + @user.referrals.count * 100_000
     assert_equal expected_kb, @user.reload.upload_bandwidth_kb
   end
 
-  test "redeeming a code queues the upload space check for when it ends" do
-    redeem @code.code
+  test "redeeming a Premium code queues the upload space check for when it ends" do
+    premium_code = PageUnlockPromoCode.create!(
+      code: 'ALL-PREMIUM-CHECK',
+      page_types: Rails.application.config.content_types[:premium].map(&:name),
+      uses_remaining: 1,
+      days_active: 31
+    )
 
-    ends_at = @user.promotions.where(page_unlock_promo_code: @code).maximum(:expires_at)
+    redeem premium_code.code
+
+    ends_at = @user.promotions.where(page_unlock_promo_code: premium_code).maximum(:expires_at)
     assert_enqueued_with(job: PremiumDowngradeJob, args: [@user.id], at: ends_at + 1.minute)
+  end
+
+  test "a code for a few page types queues no upload space check" do
+    assert_no_enqueued_jobs(only: PremiumDowngradeJob) do
+      redeem @code.code
+    end
   end
 
   test "an unknown code is refused" do
