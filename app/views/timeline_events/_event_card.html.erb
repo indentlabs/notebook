@@ -151,13 +151,17 @@
       <!-- Description -->
       <div>
         <%= form_for event, html: { class: 'autosave-form' }, remote: true, url: "/plan/timeline_events/#{event.id}" do |f| %>
-          <%= f.text_area :description,
-              rows: 4,
-              class: "w-full text-gray-700 dark:text-gray-300 bg-transparent border border-gray-200 dark:border-gray-700 rounded-lg px-3 py-2 focus:border-green-500 focus:ring-2 focus:ring-green-500 focus:ring-opacity-20 transition-all duration-200 placeholder-gray-400 dark:placeholder-gray-500 resize-none",
-              placeholder: "What happens in this event?",
-              'x-init': '$el.style.height = $el.scrollHeight + "px"',
-              '@input': '$el.style.height = "auto"; $el.style.height = $el.scrollHeight + "px"',
-              '@input.debounce.500ms': 'submitFormRemotely($el.form)' %>
+          <%# Type @ to link a page, as in documents: the text keeps a [[Character-12]] token and the page is added to Linked Content %>
+          <div x-data="contentLinking()" class="relative">
+            <%= f.text_area :description,
+                rows: 4,
+                class: "js-can-mention-pages w-full text-gray-700 dark:text-gray-300 bg-transparent border border-gray-200 dark:border-gray-700 rounded-lg px-3 py-2 focus:border-green-500 focus:ring-2 focus:ring-green-500 focus:ring-opacity-20 transition-all duration-200 placeholder-gray-400 dark:placeholder-gray-500 resize-none",
+                placeholder: "What happens in this event? Type @ to link a page.",
+                'x-init': '$el.style.height = $el.scrollHeight + "px"',
+                '@input': '$el.style.height = "auto"; $el.style.height = $el.scrollHeight + "px"',
+                '@input.debounce.500ms': 'submitFormRemotely($el.form)' %>
+            <%= render partial: 'javascripts/content_linking_dropdown' %>
+          </div>
         <% end %>
       </div>
 

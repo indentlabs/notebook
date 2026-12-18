@@ -384,6 +384,45 @@ function replaceLinkedContentSection(eventId, html) {
   }
 }
 
+// @-linking a page in an event's description also adds it to the event's Linked Content,
+// as it does for a document's linked pages.
+function autoLinkMentionedPage(eventId, page) {
+  const eventContainer = document.querySelector(`.timeline-event-container[data-event-id="${eventId}"]`);
+  if (!eventContainer) return;
+  if (eventContainer.querySelector(`[data-linked-page="${page.type}-${page.id}"]`)) return;
+
+  const csrfToken = document.querySelector('meta[name=csrf-token]')?.getAttribute('content');
+  fetch(`/plan/timeline_events/${eventId}/link`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-CSRF-Token': csrfToken
+    },
+    body: JSON.stringify({ entity_type: page.type, entity_id: page.id })
+  })
+  .then(response => response.json())
+  .then(data => {
+    if (data.status !== 'success') return;
+    replaceLinkedContentSection(eventId, data.html);
+
+    const alpineEl = document.querySelector('[x-data*="timelineEditor"]');
+    if (alpineEl && window.Alpine && Alpine.$data(alpineEl).selectedEventId == eventId) {
+      Alpine.$data(alpineEl).updateSidebarLinkedContent(eventId);
+    }
+    showTimelineSuccessMessage(`${page.name || 'Page'} linked to event`);
+  })
+  .catch(error => {
+    // The mention is saved in the text either way; linking it can be done from the link button
+    console.debug('Auto-link skipped:', error);
+  });
+}
+
+document.addEventListener('page-mentioned', function (event) {
+  const eventContainer = event.target.closest && event.target.closest('.timeline-event-container');
+  if (!eventContainer || !event.detail) return;
+  autoLinkMentionedPage(eventContainer.dataset.eventId, event.detail);
+});
+
 // Link content to timeline event via drag & drop
 function linkContentToEvent(eventId, contentType, contentId, contentName, dropZone) {
   // Show loading indicator
