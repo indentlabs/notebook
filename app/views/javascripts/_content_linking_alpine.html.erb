@@ -203,11 +203,13 @@
             const scored = itemsToSearch.map(item => {
               const nameMatch = item.name.toLowerCase();
 
+              // Names starting with the search come first (shortest first), then names containing
+              // it (earliest match first). Scores stay above 0 however long the name is.
               let score = 0;
               if (nameMatch.startsWith(search)) {
-                score = 100 - (nameMatch.length - search.length);
+                score = 2000 - Math.min(nameMatch.length - search.length, 999);
               } else if (nameMatch.includes(search)) {
-                score = 50 - nameMatch.indexOf(search);
+                score = 1000 - Math.min(nameMatch.indexOf(search), 999);
               }
 
               return { ...item, score };
@@ -315,6 +317,15 @@
               id: entityId,
               name: item.name
             });
+          }
+
+          // Let the page around the text react to the new link (timeline events add the page
+          // to the event's Linked Content)
+          if (tokenMatch) {
+            this.textElement.dispatchEvent(new CustomEvent('page-mentioned', {
+              bubbles: true,
+              detail: { type: tokenMatch[1], id: tokenMatch[2], name: item.name }
+            }));
           }
         },
 

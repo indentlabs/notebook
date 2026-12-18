@@ -139,6 +139,33 @@ test.describe('timeline editor', () => {
     await expect(titleInputs(page).nth(0)).toHaveValue(newTitle);
   });
 
+  test('links a page by typing @ in an event description', async ({ page }) => {
+    await visit(page, editorUrl);
+
+    // The second event has nothing linked yet.
+    const event = page.locator(`.timeline-event-container[data-event-id="${ids.timeline_events[1]}"]`);
+    const description = event.locator('textarea[name*="[description]"]');
+    await description.click();
+    await description.evaluate((el) => el.setSelectionRange(el.value.length, el.value.length));
+    await description.pressSequentially(' @Zeph');
+
+    const option = event.locator('.linkables-dropdown [x-text="item.name"]').filter({ hasText: 'Zephyr' }).first();
+    await expect(option).toBeVisible();
+
+    const linked = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/link'));
+    const saved = page.waitForResponse((r) => r.request().method() !== 'GET' && r.url().endsWith(`timeline_events/${ids.timeline_events[1]}`));
+    await option.click();
+    await expect(description).toHaveValue(new RegExp(`\\[\\[Character-${ids.character}\\]\\] $`));
+    const response = await linked;
+    expect(response.ok(), `linking the page responded with ${response.status()}`).toBeTruthy();
+    await expect(event.locator(`[data-linked-page="Character-${ids.character}"]`)).toHaveCount(1);
+
+    // The mention is saved with the description.
+    expect((await saved).ok()).toBeTruthy();
+    await visit(page, editorUrl);
+    await expect(description).toHaveValue(new RegExp(`\\[\\[Character-${ids.character}\\]\\]`));
+  });
+
   test('adds an event', async ({ page }) => {
     await visit(page, editorUrl);
     const before = await titleInputs(page).count();
