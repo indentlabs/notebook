@@ -113,7 +113,8 @@ module Syncable
 
   # Paranoia's soft delete writes deleted_at with update_columns, which skips save callbacks
   def bump_sync_version_after_soft_delete
-    bump_sync_version_without_callbacks if paranoia_soft_deleted?
+    # really_destroy! runs these callbacks too, on a frozen record; its tombstone covers it
+    bump_sync_version_without_callbacks if paranoia_soft_deleted? && !frozen?
   end
 
   def paranoia_soft_deleted?

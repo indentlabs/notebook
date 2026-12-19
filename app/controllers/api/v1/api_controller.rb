@@ -115,7 +115,7 @@ module Api
         define_method(content_type.name.downcase) do
           page = content_type.find_by(id: params[:id].to_i)
 
-          if page && page.readable_by?(@current_api_user || User.new) && @credential.covers?(page)
+          if page && page.readable_by?(@current_api_user) && @credential.covers?(page)
             render json: ApiContentSerializer.new(page, include_blank_fields: params.fetch(:include_blank_fields, false)).data
           else
             render_api_error(:not_found, 'not_found', 'Page not found')

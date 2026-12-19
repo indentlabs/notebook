@@ -40,6 +40,7 @@ class AlpineExpressionTest < ActiveSupport::TestCase
     "item.page_type.downcase.pluralize", "linkable_types.map(&:name).to_json",
     "reaction[:name].downcase", "book.status", "status", "style", "type_key", "entity_type",
     "panel_name", "icon", "suggested_tag", "group[:date].to_s",
+    "lang", "key", # tab keys hard-coded in main/developers and main/for_ai_assistants
     # values set by the partial's caller
     "dropdown_var", "ring_color", "selected_bg", "selected_id || 'none'", "field_uuid",
     "view_mode_storage_key", "add_tag_action", "remove_tag_action", "suggestions_url",
