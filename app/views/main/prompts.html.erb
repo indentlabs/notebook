@@ -27,11 +27,7 @@
         <!-- The Prompt -->
         <h1 class="text-xl sm:text-2xl lg:text-3xl font-bold text-gray-900 dark:text-gray-100 leading-snug sm:leading-relaxed">
           <%=
-            t(
-              "serendipitous_questions.attributes.#{@content.page_type.downcase}.#{@attribute_field_to_question.label.downcase}",
-              name:    @content.name,
-              default: "What is #{@content.name}'s #{@attribute_field_to_question.label.downcase}?"
-            )
+            SerendipitousService.question_text(@content, @attribute_field_to_question)
           %>
         </h1>
       </div>
