@@ -35,9 +35,10 @@ needs `read`; pushing needs `write`.
 ## What syncs
 
 A device syncs the user's own pages, every page in universes they own or contribute to, the
-templates those pages use, and their field values. The same goes for documents and timelines
-(with their events); document folders are the user's own. Gallery images come with the page,
-document or timeline they're on. Nine collections are pulled:
+templates those pages use, and their field values. The same goes for documents, timelines
+(with their events) and books (with their chapter lists); document folders are the user's own.
+Gallery images come with the page, document, timeline or book they're on. Eleven collections
+are pulled:
 
 | Collection | Rows | Server tables |
 |---|---|---|
@@ -49,9 +50,11 @@ document or timeline they're on. Nine collections are pulled:
 | `documents` | Documents, in a folder (`folder_uuid`) and universe (`universe_uuid`) | `documents` |
 | `timelines` | Timelines (`universe_uuid`) | `timelines` |
 | `timeline_events` | Events on a timeline (`timeline_uuid`), ordered by `position` | `timeline_events` |
-| `images` | Gallery images on a page, document or timeline (`owner_type` + `owner_uuid`), ordered by `position` | `image_uploads`, `basil_commissions` (saved ones) |
+| `books` | Books (`universe_uuid`, `status`, `blurb`, ...) | `books` |
+| `book_documents` | A book's chapters: a document (`document_uuid`) in a book (`book_uuid`), ordered by `position` | `book_documents` |
+| `images` | Gallery images on a page, document, timeline or book (`owner_type` + `owner_uuid`), ordered by `position` | `image_uploads`, `basil_commissions` (saved ones) |
 
-Documents, timelines and events carry their tags as a list (`tags: ["draft"]`); documents and
+Documents, timelines, events and books carry their tags as a list (`tags: ["draft"]`); documents and
 events carry their linked pages as a list of page codes (`linked_pages: ["Character-12"]`),
 like link values. Changing a tag or a linked page on the website gives the row a new version.
 Document bodies are HTML, as the website's editor writes them.
@@ -289,6 +292,22 @@ The list also returns `document` (its current word count and `updated_at`), `rev
 (to compare the page's oldest revision with), `first_backup_at` and `total_entries`. Ids are
 uuids or integer ids. Only people who can edit the document see its revisions, even when the
 document is public.
+
+## Books
+
+A book is a list of documents (its chapters) with a name, subtitle, blurb, description, status
+(`writing`, `revising`, `submitting`, `published`), privacy, universe and tags, like the
+website's book pages. Collaborators on its universe pull it; only its owner changes it, as on
+the website.
+
+- `books` upsert: `name` (a blank name becomes "Untitled book"), `subtitle`, `description`,
+  `blurb`, `status`, `privacy`, `universe_uuid`, `favorite`, `archived`, `tags`. Delete moves the
+  book to the trash (first-party app only).
+- `book_documents` upsert with `book_uuid` and `document_uuid` adds a chapter (your own
+  documents only; a document already in the book is `rejected` as `duplicate` with the existing
+  chapter as `record`). `position` (1-based) moves it; the other chapters get new versions.
+  Delete takes the chapter out of the book (the document stays); devices get a `deleted`
+  tombstone, since chapter rows have no trash.
 
 ## Collaboration
 

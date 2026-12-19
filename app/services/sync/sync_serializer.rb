@@ -152,6 +152,47 @@ module SyncSerializer
     }
   end
 
+  def book(book, universe_uuid:, tags:)
+    {
+      uuid:              book.uuid,
+      id:                book.id,
+      user_id:           book.user_id,
+      name:              book.name,
+      subtitle:          book.subtitle,
+      description:       book.description,
+      blurb:             book.blurb,
+      status:            book.status,
+      universe_uuid:     universe_uuid,
+      universe_id:       book.universe_id,
+      privacy:           book.privacy,
+      favorite:          book.favorite ? true : false,
+      tags:              tags,
+      cached_word_count: book.cached_word_count,
+      archived_at:       book.archived_at,
+      deleted_at:        book.deleted_at,
+      created_at:        book.created_at,
+      updated_at:        book.updated_at,
+      version:           book.sync_version
+    }
+  end
+
+  # A chapter in a book: which document, and where. Removing a chapter deletes the row (a tombstone).
+  def book_document(book_document, book_uuid:, document_uuid:)
+    {
+      uuid:          book_document.uuid,
+      id:            book_document.id,
+      book_uuid:     book_uuid,
+      book_id:       book_document.book_id,
+      document_uuid: document_uuid,
+      document_id:   book_document.document_id,
+      position:      book_document.position,
+      deleted_at:    nil,
+      created_at:    book_document.created_at,
+      updated_at:    book_document.updated_at,
+      version:       book_document.sync_version
+    }
+  end
+
   def timeline_event(event, timeline_uuid:, tags:, linked_pages:)
     {
       uuid:             event.uuid,

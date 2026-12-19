@@ -13,6 +13,7 @@ class Book < ApplicationRecord
   include HasPageTags
   include BelongsToUniverse
   include HasImageUploads
+  include Syncable
 
   include Authority::Abilities
   self.authorizer_name = 'BookAuthorizer'

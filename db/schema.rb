@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema.define(version: 2026_12_19_100000) do
+ActiveRecord::Schema.define(version: 2026_12_19_120000) do
 
   create_table "active_storage_attachments", force: :cascade do |t|
     t.string "name", null: false
@@ -340,10 +340,14 @@ ActiveRecord::Schema.define(version: 2026_12_19_100000) do
     t.integer "position"
     t.datetime "created_at", precision: 6, null: false
     t.datetime "updated_at", precision: 6, null: false
+    t.string "uuid", limit: 36
+    t.bigint "sync_version"
     t.index ["book_id", "position"], name: "index_book_documents_on_book_id_and_position"
+    t.index ["book_id", "sync_version"], name: "index_book_documents_on_book_id_and_sync_version"
     t.index ["book_id"], name: "index_book_documents_on_book_id"
     t.index ["document_id", "book_id"], name: "index_book_documents_on_document_id_and_book_id", unique: true
     t.index ["document_id"], name: "index_book_documents_on_document_id"
+    t.index ["uuid"], name: "index_book_documents_on_uuid", unique: true
   end
 
   create_table "books", force: :cascade do |t|
@@ -362,9 +366,14 @@ ActiveRecord::Schema.define(version: 2026_12_19_100000) do
     t.boolean "favorite", default: false, null: false
     t.string "page_type", default: "Book"
     t.integer "cached_word_count", default: 0
+    t.string "uuid", limit: 36
+    t.bigint "sync_version"
+    t.index ["universe_id", "sync_version"], name: "index_books_on_universe_id_and_sync_version"
     t.index ["universe_id"], name: "index_books_on_universe_id"
     t.index ["user_id", "deleted_at"], name: "index_books_on_user_id_and_deleted_at"
+    t.index ["user_id", "sync_version"], name: "index_books_on_user_id_and_sync_version"
     t.index ["user_id"], name: "index_books_on_user_id"
+    t.index ["uuid"], name: "index_books_on_uuid", unique: true
   end
 
   create_table "building_countries", force: :cascade do |t|

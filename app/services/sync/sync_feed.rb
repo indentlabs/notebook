@@ -3,7 +3,8 @@
 #
 # A device syncs the user's own pages plus every page in universes they own or contribute to,
 # the templates (categories and fields) those pages use, and their field values. Documents and
-# timelines (with their events) follow the same rule; document folders are the user's own.
+# timelines (with their events) and books (with their chapter lists) follow the same rule;
+# document folders are the user's own.
 # Gallery images come with the page, document or timeline they're on. Rows are
 # returned in sync_version order across all collections, soft-deleted rows included (with
 # deleted_at set), along with tombstones for rows the device must drop.
@@ -99,6 +100,7 @@ class SyncFeed
     list << [:documents,       documents]
     list << [:timelines,       timelines]
     list << [:timeline_events, TimelineEvent.with_deleted.where(timeline_id: timelines.select(:id))]
+    add_books(list, Book.with_deleted.where(user_id: user.id).or(Book.with_deleted.where(universe_id: accessible_universe_ids)))
     add_images(list, documents)
     add_images(list, timelines)
 
@@ -122,6 +124,7 @@ class SyncFeed
     list << [:documents,       documents]
     list << [:timelines,       timelines]
     list << [:timeline_events, TimelineEvent.with_deleted.where(timeline_id: timelines.select(:id))]
+    add_books(list, Book.with_deleted.where(universe_id: universe.id))
     add_images(list, documents)
     add_images(list, timelines)
 
@@ -131,7 +134,14 @@ class SyncFeed
     list
   end
 
-  # Gallery images on the pages, documents or timelines in +owners+
+  # Books, their chapter lists and their gallery images
+  def add_books(list, books)
+    list << [:books,          books]
+    list << [:book_documents, BookDocument.where(book_id: books.select(:id))]
+    add_images(list, books)
+  end
+
+  # Gallery images on the pages, documents, timelines or books in +owners+
   def add_images(list, owners)
     SyncImages.sources_for(owners).each { |relation| list << [:images, relation] }
   end
@@ -207,6 +217,8 @@ class SyncFeed
       documents:       SyncWriting.serialize_documents(Array(grouped[:documents])),
       timelines:       SyncWriting.serialize_timelines(Array(grouped[:timelines])),
       timeline_events: SyncWriting.serialize_timeline_events(Array(grouped[:timeline_events])),
+      books:           SyncWriting.serialize_books(Array(grouped[:books])),
+      book_documents:  SyncWriting.serialize_book_documents(Array(grouped[:book_documents])),
       images:          SyncImages.serialize(Array(grouped[:images]))
     }
   end

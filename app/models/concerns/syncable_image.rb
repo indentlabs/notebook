@@ -6,10 +6,9 @@ require 'active_support/concern'
 module SyncableImage
   extend ActiveSupport::Concern
 
-  # What an image can sit on and still sync: every page type, documents and timelines.
-  # Books aren't synced yet, so their images aren't either.
+  # What an image can sit on and still sync: every page type, documents, timelines and books.
   def self.owner_classes
-    Rails.application.config.content_types[:all] + [Document, Timeline]
+    Rails.application.config.content_types[:all] + [Document, Timeline, Book]
   end
 
   def self.owner_class(type)

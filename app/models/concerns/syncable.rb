@@ -56,6 +56,8 @@ module Syncable
     when Document          then 'documents'
     when Timeline          then 'timelines'
     when TimelineEvent     then 'timeline_events'
+    when Book              then 'books'
+    when BookDocument      then 'book_documents'
     when Folder            then 'folders'
     else                        'pages'
     end
@@ -72,6 +74,9 @@ module Syncable
     when TimelineEvent
       timeline = Timeline.with_deleted.find_by(id: timeline_id)
       timeline ? timeline.sync_audience_ids : []
+    when BookDocument
+      book = Book.with_deleted.find_by(id: book_id)
+      book ? book.sync_audience_ids : []
     when Universe
       [user_id] + SyncTombstone.universe_viewer_ids(id)
     else
@@ -95,7 +100,9 @@ module Syncable
     end
 
     scopes.uniq.each do |conditions|
-      SyncVersion.bump_all!(self.class.unscoped.where(conditions).where(deleted_at: nil).where.not(id: id))
+      siblings = self.class.unscoped.where(conditions).where.not(id: id)
+      siblings = siblings.where(deleted_at: nil) if self.class.column_names.include?('deleted_at')
+      SyncVersion.bump_all!(siblings)
     end
   end
 

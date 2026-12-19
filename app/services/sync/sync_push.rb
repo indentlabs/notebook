@@ -4,7 +4,8 @@
 # Each mutation is
 #
 #   { id: "<device-made id>", collection: "pages" | "values" | "categories" | "fields" |
-#     "folders" | "documents" | "document_revisions" | "timelines" | "timeline_events" | "images",
+#     "folders" | "documents" | "document_revisions" | "timelines" | "timeline_events" |
+#     "books" | "book_documents" | "images",
 #     op: "upsert" | "delete", uuid: "<row uuid>", base_version: <version the device last saw>,
 #     data: { ... } }
 #
@@ -19,7 +20,7 @@
 # Mutations are idempotent by id: a retried push gets the first answer back.
 class SyncPush
   MAX_MUTATIONS = 100
-  COLLECTIONS   = %w[pages values categories fields folders documents document_revisions timelines timeline_events images].freeze
+  COLLECTIONS   = %w[pages values categories fields folders documents document_revisions timelines timeline_events books book_documents images].freeze
   CREATABLE_FIELD_TYPES = %w[text_area link].freeze
 
   class Rejected < StandardError
@@ -560,6 +561,104 @@ class SyncPush
     applied(TimelineEvent.with_deleted.find(event.id))
   end
 
+  # --- books and their chapters ---
+  #
+  # Like the website's book pages, only a book's owner changes it or its chapters; collaborators
+  # on its universe see it.
+
+  def upsert_book(uuid, data, _base_version)
+    book = Book.with_deleted.find_by(uuid: uuid)
+    if book.nil?
+      raise PageWriter::Forbidden, "You can't create books." unless BookAuthorizer.creatable_by?(user)
+
+      book = Book.new(user: user, uuid: uuid)
+    else
+      check_readable!(book)
+      raise Rejected.new('deleted', 'This book was deleted.', record: book) if book.deleted?
+      raise PageWriter::Forbidden, "Only the book's owner can change it." unless book.user_id == user.id
+    end
+
+    %i[name subtitle description blurb].each { |key| book[key] = data[key] if data.key?(key) }
+    book.name = 'Untitled book' if book.name.blank?
+    if data.key?(:status)
+      raise Rejected.new('invalid', "status must be one of: #{Book.statuses.keys.join(', ')}.") unless Book.statuses.key?(data[:status].to_s)
+
+      book.status = data[:status].to_s
+    end
+    book.favorite    = ActiveModel::Type::Boolean.new.cast(data[:favorite]) || false if data.key?(:favorite)
+    book.archived_at = (ActiveModel::Type::Boolean.new.cast(data[:archived]) ? (book.archived_at || Time.current) : nil) if data.key?(:archived)
+    assign_universe!(book, data)
+    if data.key?(:privacy)
+      raise Rejected.new('invalid', 'privacy must be "private" or "public".') unless %w[private public].include?(data[:privacy].to_s)
+
+      book.privacy = data[:privacy].to_s
+    end
+
+    book.save!
+    SyncWriting.write_tags!(book, data[:tags], user) if data.key?(:tags)
+    applied(book.reload)
+  end
+
+  def delete_book(uuid, _data, _base_version)
+    book = Book.with_deleted.find_by(uuid: uuid)
+    return { status: 'applied', uuid: uuid } if book.nil?
+
+    check_readable!(book)
+    raise Rejected.new('forbidden', 'Books can only be deleted on the website or in the Notebook.ai app.') unless credential.can_delete?
+    raise PageWriter::Forbidden, "Only the book's owner can delete it." unless book.user_id == user.id
+
+    book.destroy unless book.deleted?
+    applied(Book.with_deleted.find(book.id))
+  end
+
+  # Adds a document to a book as a chapter, or moves a chapter (position, 1-based)
+  def upsert_book_document(uuid, data, _base_version)
+    row = BookDocument.find_by(uuid: uuid)
+    if row.nil?
+      book = find_book!(data[:book_uuid], data[:book_id])
+      raise Rejected.new('deleted', 'The book was deleted.', record: book) if book.deleted?
+      raise PageWriter::Forbidden, "Only the book's owner can change its chapters." unless book.user_id == user.id
+
+      document = find_document(data[:document_uuid], data[:document_id])
+      raise Rejected.new('document_not_found', 'No such document.') unless document && !document.deleted?
+      raise PageWriter::Forbidden, 'You can only add your own documents to a book.' unless document.user_id == user.id
+
+      existing = book.book_documents.find_by(document_id: document.id)
+      raise Rejected.new('duplicate', 'That document is already in this book.', record: existing) if existing
+
+      row = book.book_documents.create!(uuid: uuid, document: document)
+    else
+      book = Book.with_deleted.find_by(id: row.book_id)
+      check_readable!(book)
+      raise Rejected.new('deleted', 'The book was deleted.', record: book) if book.deleted?
+      raise PageWriter::Forbidden, "Only the book's owner can change its chapters." unless book.user_id == user.id
+    end
+
+    row.insert_at(data[:position].to_i) if data[:position].present? && data[:position].to_i.positive? && data[:position].to_i != row.position
+    applied(row.reload)
+  end
+
+  # Takes a chapter out of its book (the document itself stays)
+  def delete_book_document(uuid, _data, _base_version)
+    row = BookDocument.find_by(uuid: uuid)
+    return { status: 'applied', uuid: uuid } if row.nil?
+
+    book = Book.with_deleted.find_by(id: row.book_id)
+    check_readable!(book) if book
+    raise PageWriter::Forbidden, "Only the book's owner can change its chapters." unless book.nil? || book.user_id == user.id
+
+    row.destroy
+    { status: 'applied', uuid: uuid }
+  end
+
+  def find_book!(book_uuid, book_id)
+    book = book_uuid.present? ? Book.with_deleted.find_by(uuid: book_uuid.to_s.downcase) : Book.with_deleted.find_by(id: book_id.to_i)
+    raise Rejected.new('page_not_found', 'No such book.') unless book
+
+    check_readable!(book)
+    book
+  end
+
   # --- images (gallery uploads and saved Basil images) ---
   #
   # A new image is created by uploading its file (POST /api/v1/images), not by push. Push
@@ -778,6 +877,8 @@ class SyncPush
     when Folder        then SyncWriting.serialize_folders([record]).first
     when Timeline      then SyncWriting.serialize_timelines([record]).first
     when TimelineEvent then SyncWriting.serialize_timeline_events([record]).first
+    when Book          then SyncWriting.serialize_books([record]).first
+    when BookDocument  then SyncWriting.serialize_book_documents([record]).first
     when ImageUpload, BasilCommission then SyncImages.serialize([record]).first
     when AttributeCategory then SyncSerializer.category(record)
     when AttributeField

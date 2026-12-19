@@ -1,5 +1,5 @@
 # Syncs the writing side of a notebook with the mobile app: documents, document folders,
-# timelines and timeline events (see docs/mobile_sync.md). Tags and linked pages travel as
+# timelines and timeline events, books and their chapters (see docs/mobile_sync.md). Tags and linked pages travel as
 # lists on their row, so this batch-loads them for serializing and writes them back on push.
 module SyncWriting
   module_function
@@ -50,6 +50,24 @@ module SyncWriting
       }
       row.merge!(body: revision.body, synopsis: revision.synopsis, notes_text: revision.notes_text) if with_text
       row
+    end
+  end
+
+  def serialize_books(books)
+    return [] if books.empty?
+
+    universe_uuids = SyncBackfill.uuids_for(Universe, books.map(&:universe_id))
+    tags           = tags_for(Book, books.map(&:id))
+    books.map { |book| SyncSerializer.book(book, universe_uuid: universe_uuids[book.universe_id], tags: tags.fetch(book.id, [])) }
+  end
+
+  def serialize_book_documents(book_documents)
+    return [] if book_documents.empty?
+
+    book_uuids     = SyncBackfill.uuids_for(Book, book_documents.map(&:book_id))
+    document_uuids = SyncBackfill.uuids_for(Document, book_documents.map(&:document_id))
+    book_documents.map do |row|
+      SyncSerializer.book_document(row, book_uuid: book_uuids[row.book_id], document_uuid: document_uuids[row.document_id])
     end
   end
 
