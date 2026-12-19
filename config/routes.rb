@@ -597,6 +597,9 @@ Rails.application.routes.draw do
       get    '/documents/:document_id/revisions',     to: 'document_revisions#index'
       get    '/documents/:document_id/revisions/:id', to: 'document_revisions#show'
       delete '/documents/:document_id/revisions/:id', to: 'document_revisions#destroy'
+      # Document passwords (mobile app)
+      patch  '/documents/:document_id/password',      to: 'document_passwords#update'
+      delete '/documents/:document_id/password',      to: 'document_passwords#destroy'
 
       # Universe collaboration (mobile app)
       get    '/collaboration',                         to: 'collaboration#index'

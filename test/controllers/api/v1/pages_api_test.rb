@@ -28,6 +28,7 @@ class Api::V1::PagesApiTest < ActionDispatch::IntegrationTest
     assert_equal @user.id, json['id']
     assert_equal %w[read write], json['token_scopes']
     assert json['content_types'].any? { |t| t['type'] == 'Character' && t['can_create'] }
+    assert_equal @user.can_publish?, json['can_publish']
   end
 
   test "schema lists the user's fields for a type" do

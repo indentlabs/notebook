@@ -408,7 +408,7 @@ class SyncPush
     assign_universe!(document, data)
     if data.key?(:privacy)
       privacy = data[:privacy].to_s
-      raise Rejected.new('invalid', 'privacy must be "private" or "public". Set a password on the website.') unless %w[private public].include?(privacy)
+      raise Rejected.new('invalid', 'privacy must be "private" or "public". Set a password with PATCH /api/v1/documents/:id/password.') unless %w[private public].include?(privacy)
 
       if document.password_protected?
         document.remove_password_protection(privacy) || raise(ActiveRecord::RecordInvalid, document)
