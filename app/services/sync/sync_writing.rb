@@ -1,5 +1,5 @@
 # Syncs the writing side of a notebook with the mobile app: documents, document folders,
-# timelines and timeline events (see docs/mobile_sync.md). Tags and linked pages travel as
+# timelines and timeline events, books and their chapters (see docs/mobile_sync.md). Tags and linked pages travel as
 # lists on their row, so this batch-loads them for serializing and writes them back on push.
 module SyncWriting
   module_function
@@ -25,6 +25,49 @@ module SyncWriting
         tags:          tags.fetch(document.id, []),
         linked_pages:  links.fetch(document.id, [])
       )
+    end
+  end
+
+  # Document revisions, without their text unless with_text (lists never send it: a document
+  # can have thousands of revisions). saved_at is when the text was written; kept_at is when
+  # the revision was made, which orders the history.
+  def serialize_revisions(revisions, with_text: false)
+    return [] if revisions.empty?
+
+    document_uuids = SyncBackfill.uuids_for(Document, revisions.map(&:document_id))
+    revisions.map do |revision|
+      row = {
+        uuid:              revision.uuid,
+        id:                revision.id,
+        document_uuid:     document_uuids[revision.document_id],
+        document_id:       revision.document_id,
+        title:             revision.title,
+        cached_word_count: revision.cached_word_count,
+        saved_at:          revision.updated_at&.iso8601(3),
+        kept_at:           revision.created_at&.iso8601(3),
+        deleted_at:        revision.deleted_at&.iso8601(3),
+        version:           nil
+      }
+      row.merge!(body: revision.body, synopsis: revision.synopsis, notes_text: revision.notes_text) if with_text
+      row
+    end
+  end
+
+  def serialize_books(books)
+    return [] if books.empty?
+
+    universe_uuids = SyncBackfill.uuids_for(Universe, books.map(&:universe_id))
+    tags           = tags_for(Book, books.map(&:id))
+    books.map { |book| SyncSerializer.book(book, universe_uuid: universe_uuids[book.universe_id], tags: tags.fetch(book.id, [])) }
+  end
+
+  def serialize_book_documents(book_documents)
+    return [] if book_documents.empty?
+
+    book_uuids     = SyncBackfill.uuids_for(Book, book_documents.map(&:book_id))
+    document_uuids = SyncBackfill.uuids_for(Document, book_documents.map(&:document_id))
+    book_documents.map do |row|
+      SyncSerializer.book_document(row, book_uuid: book_uuids[row.book_id], document_uuid: document_uuids[row.document_id])
     end
   end
 

@@ -54,32 +54,9 @@ class ContributorsController < ApplicationController
       return redirect_to(relevant_universe, alert: "You don't have permission to remove that contributor.")
     end
 
-    if contributor
-      user = contributor.user
-      contributor.destroy
-
-      # Create a notification letting the user know!
-      user.notifications.create(
-        message_html:     "<div>You have been removed as a contributor from the <span class='#{Universe.text_color}'>#{ERB::Util.h(relevant_universe.name)}</span> universe.</div>",
-        icon:             Universe.icon,
-        icon_color:       Universe.color,
-        happened_at:      DateTime.current,
-        passthrough_link: Rails.application.routes.url_helpers.universe_path(relevant_universe),
-        reference_code:   'contributor-removed'
-      ) if user.present?
-
-      # Create a notification letting the universe owner know
-      relevant_universe.user.notifications.create(
-        message_html:     "<div><span class='#{User.text_color}'>#{ERB::Util.h(user.display_name)}</span> has stopped collaborating on your <span class='#{Universe.text_color}'>#{ERB::Util.h(relevant_universe.name)}</span> universe.</div>",
-        icon:             Universe.icon,
-        icon_color:       Universe.color,
-        happened_at:      DateTime.current,
-        passthrough_link: Rails.application.routes.url_helpers.universe_path(relevant_universe),
-        reference_code:   'contributor-left'
-      ) if user.present?
-
-      #todo send "you've been removed as a contributor" email
-    end
+    user = contributor.user
+    ContributorService.remove_contributor(contributor: contributor)
+    #todo send "you've been removed as a contributor" email
 
     # Set a flash message for feedback
     if user.present? && user.id == current_user.id

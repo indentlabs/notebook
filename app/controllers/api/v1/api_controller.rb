@@ -31,6 +31,9 @@ module Api
 
           @credential = ApiCredential.session(current_user)
         end
+
+        # Credit edits to whoever made them (page changelogs, collaborator word counts)
+        Current.user = @current_api_user
       end
 
       def require_write_scope!
@@ -62,6 +65,16 @@ module Api
 
       def bearer_token_present?
         bearer_token.present?
+      end
+
+      # How the app shows a person: display name and avatar (nil when they use Gravatar)
+      def user_json(user)
+        return nil if user.nil?
+
+        avatar = (SyncImages.absolute(Rails.application.routes.url_helpers.rails_blob_path(user.avatar, only_path: true)) if user.avatar.attached?)
+        { id: user.id, name: user.display_name, avatar_url: avatar }
+      rescue StandardError
+        { id: user.id, name: user.display_name, avatar_url: nil }
       end
 
       def render_api_error(status, code, message)
