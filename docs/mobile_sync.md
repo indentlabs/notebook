@@ -329,8 +329,8 @@ Inviting, resending, removing and accepting are for the official app only (third
 get `first_party_only`); listing works for any token, limited to the universes it covers.
 
 Invite links open the app on Android through App Links: `/.well-known/assetlinks.json` names
-the app's package and the signing certificate fingerprints in `ANDROID_APP_CERT_FINGERPRINTS`
-(comma separated). Without that variable the list is empty and links open the website.
+the app's package and its signing certificate fingerprints (the EAS key is built in; add Google
+Play's app signing key later with `ANDROID_APP_CERT_FINGERPRINTS`, comma separated).
 
 ## How versions work (server side)
 
