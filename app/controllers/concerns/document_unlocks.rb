@@ -17,7 +17,7 @@ module DocumentUnlocks
   # Whether this viewer gets a lock instead of the document's title and text
   def document_locked?(document)
     document.password_protected? &&
-      !document.readable_by?(current_user || User.new) &&
+      !document.readable_by?(current_user) &&
       !document_unlocked?(document)
   end
 

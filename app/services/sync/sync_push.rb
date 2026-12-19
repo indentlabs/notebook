@@ -4,7 +4,7 @@
 # Each mutation is
 #
 #   { id: "<device-made id>", collection: "pages" | "values" | "categories" | "fields" |
-#     "folders" | "documents" | "timelines" | "timeline_events",
+#     "folders" | "documents" | "timelines" | "timeline_events" | "images",
 #     op: "upsert" | "delete", uuid: "<row uuid>", base_version: <version the device last saw>,
 #     data: { ... } }
 #
@@ -19,7 +19,7 @@
 # Mutations are idempotent by id: a retried push gets the first answer back.
 class SyncPush
   MAX_MUTATIONS = 100
-  COLLECTIONS   = %w[pages values categories fields folders documents timelines timeline_events].freeze
+  COLLECTIONS   = %w[pages values categories fields folders documents timelines timeline_events images].freeze
   CREATABLE_FIELD_TYPES = %w[text_area link].freeze
 
   class Rejected < StandardError
@@ -506,6 +506,90 @@ class SyncPush
     applied(TimelineEvent.with_deleted.find(event.id))
   end
 
+  # --- images (gallery uploads and saved Basil images) ---
+  #
+  # A new image is created by uploading its file (POST /api/v1/images), not by push. Push
+  # changes its order, covers, framing, notes and privacy, or deletes it.
+
+  def upsert_image(uuid, data, _base_version)
+    image = find_image!(uuid)
+    raise Rejected.new('deleted', 'This image was deleted.', record: image) if image.try(:deleted_at).present?
+
+    owner = image_owner!(image)
+    image.notes   = data[:notes].to_s if data.key?(:notes)
+    image.privacy = (%w[public private].include?(data[:privacy].to_s) ? data[:privacy].to_s : 'public') if data.key?(:privacy) && image.is_a?(ImageUpload)
+    image.focal_x = data[:focal_x] if data.key?(:focal_x)
+    image.focal_y = data[:focal_y] if data.key?(:focal_y)
+    image.crops   = SyncImages.merged_crops(image, data[:crops]) if data[:crops].is_a?(Hash)
+    image.save!
+    changes = GalleryActivity.changes_from(image)
+    GalleryActivity.record!(owner, user: user, action: :image_updated, image: image, changes: changes) if changes.any?
+
+    apply_image_covers!(image, owner, data)
+    SyncImages.move!(image, data[:position]) if data[:position].present? && data[:position].to_i != image.reload.position
+
+    applied(image.reload)
+  end
+
+  def delete_image(uuid, _data, _base_version)
+    image = ImageUpload.find_by(uuid: uuid) || BasilCommission.with_deleted.find_by(uuid: uuid)
+    return { status: 'applied', uuid: uuid } if image.nil? || image.try(:deleted_at).present?
+
+    raise Rejected.new('forbidden', 'Images can only be deleted on the website or in the Notebook.ai app.') unless credential.can_delete?
+
+    owner = image_owner!(image)
+    image.destroy!
+    GalleryActivity.record!(owner, user: user, action: :image_removed, image: image)
+    SyncImages.bump_gallery!(owner)
+
+    # Uploads are gone for good (devices get a tombstone); Basil images are soft-deleted
+    image.is_a?(BasilCommission) ? applied(BasilCommission.with_deleted.find(image.id)) : { status: 'applied', uuid: uuid }
+  end
+
+  def find_image!(uuid)
+    image = ImageUpload.find_by(uuid: uuid) || BasilCommission.with_deleted.where.not(saved_at: nil).find_by(uuid: uuid)
+    raise Rejected.new('image_not_found', 'No such image. Upload its file first with POST /api/v1/images.') unless image
+
+    image
+  end
+
+  # The page the image is on, after checking the user may manage its gallery
+  def image_owner!(image)
+    owner = image.sync_owner
+    raise Rejected.new('page_not_found', 'No such page.') unless owner && SyncableImage.owner_class(owner.class.name)
+
+    check_readable!(owner)
+    raise Rejected.new('deleted', 'The page this image is on was deleted.', record: image) if owner.try(:deleted?)
+    raise PageWriter::Forbidden, "You don't have permission to change this page's images." unless ContentImageAuthorization.can_manage?(user, owner)
+    raise PageWriter::Forbidden, "This connection can't change that page." if owner.respond_to?(:universe_id) && !credential.covers?(owner)
+
+    owner
+  end
+
+  # `pinned` (the default cover) and `cover_for` (the cover for particular shapes) work like
+  # the website's cover buttons: taking a role clears it from the page's other images.
+  def apply_image_covers!(image, owner, data)
+    changed = false
+
+    if data.key?(:pinned) && ActiveModel::Type::Boolean.new.cast(data[:pinned]) != (image.pinned == true)
+      ContentCoverService.toggle!(image)
+      changed = true
+    end
+
+    if data.key?(:cover_for)
+      wanted = Array(data[:cover_for]).map(&:to_s).select { |key| ImagePresets.valid?(key) }.uniq
+      current = image.reload.cover_for
+      ((wanted - current) + (current - wanted)).each do |preset|
+        ContentCoverService.toggle!(image, preset: preset)
+        changed = true
+      end
+    end
+
+    return unless changed
+
+    GalleryActivity.record!(owner, user: user, action: :cover_changed, image: image, changes: { 'cover' => [nil, 'changed'] })
+  end
+
   def find_folder(folder_uuid, folder_id)
     return nil if folder_uuid.blank? && folder_id.blank?
 
@@ -619,6 +703,7 @@ class SyncPush
     when Folder        then SyncWriting.serialize_folders([record]).first
     when Timeline      then SyncWriting.serialize_timelines([record]).first
     when TimelineEvent then SyncWriting.serialize_timeline_events([record]).first
+    when ImageUpload, BasilCommission then SyncImages.serialize([record]).first
     when AttributeCategory then SyncSerializer.category(record)
     when AttributeField
       SyncSerializer.field(record, category_uuid: SyncBackfill.uuids_for(AttributeCategory, [record.attribute_category_id])[record.attribute_category_id])

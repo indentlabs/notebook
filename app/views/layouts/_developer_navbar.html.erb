@@ -28,7 +28,7 @@
               <li class="<%= 'unread-notification' unless notification.viewed_at? %>">
                 <%= link_to main_app.notification_path(notification), class: 'notification-link' do %>
                   <i class="material-icons <%= notification.icon_color %>-text"><%= notification.icon %></i>
-                  <%= notification.message_html.html_safe %>
+                  <%= notification.display_message_html %>
                   <div>
                     <small class="grey-text"><%= time_ago_in_words notification.happened_at %> ago</small>
                   </div>

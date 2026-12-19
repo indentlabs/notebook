@@ -83,6 +83,7 @@ class ContentSerializer
       },
       categories: self.categories.map { |category|
         {
+          id:     category.id,
           name:   category.name,
           label:  category.label,
           icon:   category.icon,

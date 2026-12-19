@@ -1,0 +1,155 @@
+// Clicks through the screens writers use most, with the tricky test data from
+// seed.rb, and checks that what they do actually happens. Every spec also fails
+// on any JavaScript error (see support/fixtures.js).
+const { test, expect, signedIn, visit, loadSeed } = require('./support/fixtures');
+
+// Mirrors BrowserSeed.tricky in seed.rb.
+function tricky(word) {
+  return `${word} "Ace" O'Brien \\ C:\\new <b>bold</b> </script><img src=data:x onerror=window.__pageTextRan=1> \${1+1} {{ 2+2 }} &amp;`;
+}
+
+const { ids } = loadSeed();
+
+signedIn();
+
+// The category buttons in the page's left-hand navigation (desktop layout).
+function categoryButtons(page, label) {
+  return page.locator('nav button:visible').filter({ hasText: label });
+}
+
+// Clicks each of the two "Secrets" categories (same label, different
+// contents) and checks each shows only its own field. Returns the button that
+// opens +motive+.
+async function expectSameNamedCategoriesSwitch(page, motive, twin) {
+  const secrets = categoryButtons(page, `Secrets "Ace" O'Brien`);
+  await expect(secrets).toHaveCount(2);
+  const shown = (locator) => locator.filter({ visible: true });
+
+  await secrets.nth(0).click();
+  await expect(shown(motive).or(shown(twin))).toHaveCount(1);
+  const firstIsTwin = (await shown(twin).count()) > 0;
+  const [first, second] = firstIsTwin ? [twin, motive] : [motive, twin];
+
+  await secrets.nth(1).click();
+  await expect(shown(second)).toHaveCount(1);
+  await expect(shown(first)).toHaveCount(0);
+
+  return secrets.nth(firstIsTwin ? 1 : 0);
+}
+
+test.describe('page view', () => {
+  test('switches between categories, even two with the same name', async ({ page }) => {
+    await visit(page, `/plan/characters/${ids.character}`);
+    await expectSameNamedCategoriesSwitch(
+      page,
+      page.getByText(`Revenge "Ace" O'Brien`),
+      page.getByText('Twin value'),
+    );
+  });
+});
+
+test.describe('page editor', () => {
+  const editorUrl = `/plan/characters/${ids.character}/edit`;
+  const textarea = (page, value) => page.locator('textarea[name="field[value]"]').filter({ hasText: value });
+
+  test('switches between categories, even two with the same name', async ({ page }) => {
+    await visit(page, editorUrl);
+    await expectSameNamedCategoriesSwitch(page, textarea(page, tricky('Revenge')), textarea(page, 'Twin value'));
+  });
+
+  test('saves a field when you leave it, and keeps it exactly as typed', async ({ page }) => {
+    await visit(page, editorUrl);
+    const motiveCategory = await expectSameNamedCategoriesSwitch(page, textarea(page, tricky('Revenge')), textarea(page, 'Twin value'));
+    await motiveCategory.click();
+
+    const field = textarea(page, tricky('Revenge')).filter({ visible: true });
+    await expect(field).toHaveCount(1);
+
+    const newValue = tricky('Saved');
+    const saved = page.waitForResponse((r) => r.request().method() !== 'GET' && new RegExp(`/text_field_update/${ids.field}(\\.json)?$`).test(r.url()));
+    await field.fill(newValue);
+    await field.blur();
+    const response = await saved;
+    expect(response.ok(), `saving the field responded with ${response.status()}`).toBeTruthy();
+
+    await visit(page, editorUrl);
+    await expect(textarea(page, newValue)).toHaveCount(1);
+    await expect(textarea(page, newValue)).toHaveValue(newValue);
+    await expect(textarea(page, tricky('Revenge'))).toHaveCount(0);
+  });
+});
+
+test.describe('page lists', () => {
+  test('filters pages as you type in the search box', async ({ page }) => {
+    await visit(page, '/plan/characters');
+
+    const search = page.locator('input[x-model="searchQuery"]');
+    // Each page's card, found by its View button.
+    const card = (id) => page.locator(`a[href$="/plan/characters/${id}"]`).filter({ hasText: 'View', visible: true });
+    const expectShown = async (id, shown) => expect(card(id)).toHaveCount(shown ? 1 : 0);
+
+    await expectShown(ids.character, true);
+    await expectShown(ids.plain_character, true);
+
+    await search.fill('zephyr');
+    await expectShown(ids.character, true);
+    await expectShown(ids.plain_character, false);
+
+    // Quotes and backslashes in what you type, and in the names.
+    await search.fill(`"ace" o'brien \\`);
+    await expectShown(ids.character, true);
+    await expectShown(ids.plain_character, false);
+
+    await search.fill('plain');
+    await expectShown(ids.plain_character, true);
+    await expectShown(ids.character, false);
+
+    await search.fill('');
+    await expectShown(ids.character, true);
+    await expectShown(ids.plain_character, true);
+  });
+});
+
+test.describe('timeline editor', () => {
+  const editorUrl = `/plan/timelines/${ids.timeline}/edit`;
+  const titleInputs = (page) => page.locator('.timeline-event-card:not(.js-template-event-card) input[name*="[title]"]');
+
+  test('shows the events, and opens one in the inspector', async ({ page }) => {
+    await visit(page, editorUrl);
+
+    await expect(titleInputs(page)).toHaveCount(2);
+    await expect(titleInputs(page).nth(0)).toHaveValue(tricky('Dawn'));
+    await expect(titleInputs(page).nth(1)).toHaveValue(tricky('Dusk'));
+
+    // Click the card itself, not one of its inputs.
+    await page.locator('.timeline-event-card:not(.js-template-event-card)').nth(1).click({ position: { x: 8, y: 8 } });
+    await expect(page.locator('h4[x-text^="selectedEventTitle"]:visible')).toHaveText(tricky('Dusk'));
+  });
+
+  test('saves an event title as you type', async ({ page }) => {
+    await visit(page, editorUrl);
+
+    const newTitle = tricky('Renamed');
+    const saved = page.waitForResponse((r) => r.request().method() !== 'GET' && r.url().includes('timeline_events'));
+    await titleInputs(page).nth(0).fill(newTitle);
+    const response = await saved;
+    expect(response.ok(), `saving the event responded with ${response.status()}`).toBeTruthy();
+
+    await visit(page, editorUrl);
+    await expect(titleInputs(page).nth(0)).toHaveValue(newTitle);
+  });
+
+  test('adds an event', async ({ page }) => {
+    await visit(page, editorUrl);
+    const before = await titleInputs(page).count();
+
+    const created = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('timeline_events'));
+    await page.getByRole('button', { name: 'Add Event' }).click();
+    const response = await created;
+    expect(response.ok(), `adding an event responded with ${response.status()}`).toBeTruthy();
+    await expect(titleInputs(page)).toHaveCount(before + 1);
+
+    await visit(page, editorUrl);
+    await expect(titleInputs(page)).toHaveCount(before + 1);
+  });
+});

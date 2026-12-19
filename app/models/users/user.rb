@@ -4,9 +4,23 @@ class User < ApplicationRecord
   acts_as_paranoid
 
   # Include default devise modules. Others available are:
-  # :confirmable, :lockable, :timeoutable and :omniauthable
+  # :lockable, :timeoutable and :omniauthable
+  #
+  # :confirmable never blocks signing in (config.allow_unconfirmed_access_for is nil);
+  # see #can_publish? for what an unconfirmed account can't do yet.
   devise :database_authenticatable, :registerable,
-         :recoverable, :rememberable, :trackable, :validatable
+         :recoverable, :rememberable, :trackable, :validatable,
+         :confirmable
+
+  # Shown when an unconfirmed account tries something #can_publish? doesn't allow yet
+  CONFIRM_EMAIL_TO_PUBLISH_MESSAGE =
+    "Please confirm your email address first. We emailed you a confirmation link when you signed up, " \
+    "and you can have it sent again from your account settings.".freeze
+
+  # Devise sends its two "your account changed" emails from after_update, while the save's
+  # transaction is still open. Hold them until it commits (see #send_devise_notification).
+  after_commit :send_pending_devise_notifications
+  after_rollback :clear_pending_devise_notifications
 
   include HasContent
   include Authority::UserAbilities
@@ -26,6 +40,13 @@ class User < ApplicationRecord
   if: Proc.new { |user| user.forums_badge_text_changed? }
 
   validates :time_zone, inclusion: { in: ActiveSupport::TimeZone.all.map(&:name) }, allow_nil: false
+
+  # Profile website: saved as a full http(s) address ("example.com" becomes
+  # "https://example.com"). Only checked when it changes, so an older saved
+  # value doesn't block saving other settings; views link it via
+  # ExternalUrl.href_for either way.
+  before_validation :normalize_website, if: :website_changed?
+  validate :website_is_web_address, if: -> { website_changed? && website.present? }
 
   has_many :folders
   has_many :subscriptions, dependent: :destroy
@@ -136,11 +157,16 @@ class User < ApplicationRecord
   end
 
   def contributable_universe_ids
-    # TODO: email confirmation needs to happen for data safety / privacy (only verified emails)
-    @contributable_universe_ids ||= Contributor.where('email = ? OR user_id = ?', self.email, self.id).pluck(:universe_id)
-    @contributable_universe_ids +=  Contributor.where(universe_id: my_universe_ids).pluck(:universe_id)
+    # An unsaved user (how signed-out visitors are represented) contributes to
+    # nothing; its nil id would otherwise match every invite not yet accepted.
+    return [] if new_record?
 
-    @contributable_universe_ids.uniq
+    # Only invites this account has accepted count; a pending invite to an
+    # address grants nothing until its link is opened (see ContributorInvitesController).
+    @contributable_universe_ids ||= (
+      Contributor.where(user_id: self.id).pluck(:universe_id) +
+      Contributor.where(universe_id: my_universe_ids).pluck(:universe_id)
+    ).uniq
   end
 
   # TODO: rename this to #{content_type}_shared_with_me
@@ -196,6 +222,12 @@ class User < ApplicationRecord
 
   def createable_content_types
     Rails.application.config.content_types[:all].select { |c| can_create? c }
+  end
+
+  # Whether this account's time zone was picked by its owner. Until it is, the account follows the
+  # device it's used on (see the time-zone-check controller and UsersController#update_timezone).
+  def time_zone_chosen?
+    time_zone_chosen_at.present?
   end
 
   # Returns the current date in the user's configured timezone
@@ -353,6 +385,19 @@ class User < ApplicationRecord
     result
   end
 
+  # Accounts have to confirm their email address before they can put anything in front of other
+  # people: posting on the forums, making pages public, or sharing to the stream. Everything else
+  # works the same either way. Accounts from before confirmations existed were all marked confirmed.
+  def can_publish?
+    confirmed?
+  end
+
+  # Thredded's hook for which messageboards a user can post in. Unconfirmed accounts can still read
+  # everything; Thredded hides the new topic and reply forms when this is empty.
+  def thredded_can_write_messageboards
+    can_publish? ? super : Thredded::Messageboard.none
+  end
+
   def display_name
     username = self.username.present? ? "@#{self.username}" : nil
     username ||= self.name.present? ? self.name : nil
@@ -400,7 +445,52 @@ class User < ApplicationRecord
     favorite_page_type.constantize.icon
   end
 
+  protected
+
+  # Devise emails (confirmation, password reset, password changed, email changed) go through
+  # Sidekiq instead of being sent during the request, so a slow or failing mail server doesn't
+  # turn signing up, resetting a password or saving account settings into an error page.
+  # Failed sends are retried by the background queue.
+  def send_devise_notification(notification, *args)
+    if DEVISE_NOTIFICATIONS_SENT_AFTER_COMMIT.include?(notification)
+      pending_devise_notifications << [notification, args]
+    else
+      deliver_devise_notification_later(notification, *args)
+    end
+  end
+
   private
+
+  DEVISE_NOTIFICATIONS_SENT_AFTER_COMMIT = %i(email_changed password_change).freeze
+
+  def deliver_devise_notification_later(notification, *args)
+    devise_mailer.send(notification, self, *args).deliver_later
+  end
+
+  def pending_devise_notifications
+    @pending_devise_notifications ||= []
+  end
+
+  def send_pending_devise_notifications
+    pending = pending_devise_notifications.dup
+    # after_commit can run more than once for the same object; send each email once.
+    pending_devise_notifications.clear
+    pending.each { |notification, args| deliver_devise_notification_later(notification, *args) }
+  end
+
+  def clear_pending_devise_notifications
+    pending_devise_notifications.clear
+  end
+
+  def normalize_website
+    self.website = ExternalUrl.normalize(website)
+  end
+
+  def website_is_web_address
+    return if ExternalUrl.valid?(website)
+
+    errors.add(:website, 'must be a web address starting with http:// or https://')
+  end
 
   # Attributes that are non-public, and should be blacklisted from any public
   # export (ex. in the JSON api, or SEO meta info about the user)
@@ -410,7 +500,18 @@ class User < ApplicationRecord
       :old_password,
       :encrypted_password,
       :reset_password_token,
+      :confirmation_token,
+      :unconfirmed_email,
       :email
     ]
+  end
+
+  # Always write unconfirmed_email together with the new confirmation token,
+  # even when it already holds the requested address, so the two columns can't
+  # end up describing different requests when email changes overlap. Devise
+  # 5.0.3 does the same; this can go once we're on that version.
+  def postpone_email_change_until_confirmation_and_regenerate_confirmation_token
+    unconfirmed_email_will_change!
+    super
   end
 end

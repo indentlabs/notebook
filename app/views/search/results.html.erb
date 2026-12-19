@@ -165,7 +165,7 @@
                 %>
 
                 <%
-                  entity = @current_user_content.fetch(attribute.entity_type, []).find { |e| e.id == attribute.entity_id }
+                  entity = @result_pages[[attribute.entity_type, attribute.entity_id]]
 
                   # Filter out anything that might reference a deleted page
                   next unless entity
@@ -175,7 +175,7 @@
                 %>
 
                 <li class="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg shadow-sm hover:shadow-md transition-shadow duration-200">
-                  <%= link_to entity.view_path, class: 'block p-6' do %>
+                  <%= link_to polymorphic_path(entity), class: 'block p-6' do %>
                     <div class="flex items-start space-x-4">
                       
                       <!-- Entity Image -->

@@ -620,7 +620,7 @@
                             "No content yet..."
                           end
                         %>
-                        <div x-show="searchQuery === '' || '<%= document.title.downcase %>'.includes(searchQuery.toLowerCase())">
+                        <div data-search="<%= document.title.downcase %>" x-show="searchQuery === '' || $el.dataset.search.includes(searchQuery.toLowerCase())">
                           <%= link_to edit_document_path(document), class: "block group" do %>
                             <div class="bg-white dark:bg-gray-800 rounded-lg shadow-sm hover:shadow-md transition-all duration-200 p-5 border border-gray-200 dark:border-gray-700 hover:border-indigo-300 dark:hover:border-indigo-500">
                               <div class="flex items-start justify-between">
@@ -697,7 +697,7 @@
                 <div class="bg-white dark:bg-gray-800 shadow overflow-hidden sm:rounded-md border border-gray-200 dark:border-gray-700">
                   <ul class="divide-y divide-gray-200 dark:divide-gray-700">
                     <% @folders.each do |folder| %>
-                      <li x-show="searchQuery === '' || '<%= folder.title.downcase %>'.includes(searchQuery.toLowerCase())"
+                      <li data-search="<%= folder.title.downcase %>" x-show="searchQuery === '' || $el.dataset.search.includes(searchQuery.toLowerCase())"
                           x-transition:enter="transition ease-out duration-100"
                           x-transition:enter-start="opacity-0"
                           x-transition:enter-end="opacity-100">
@@ -745,7 +745,7 @@
                 <div class="bg-white dark:bg-gray-800 shadow overflow-hidden sm:rounded-md border border-gray-200 dark:border-gray-700">
                   <ul class="divide-y divide-gray-200 dark:divide-gray-700">
                     <% @documents.each do |document| %>
-                      <li x-show="searchQuery === '' || '<%= document.title.downcase %>'.includes(searchQuery.toLowerCase())"
+                      <li data-search="<%= document.title.downcase %>" x-show="searchQuery === '' || $el.dataset.search.includes(searchQuery.toLowerCase())"
                           x-transition:enter="transition ease-out duration-100"
                           x-transition:enter-start="opacity-0"
                           x-transition:enter-end="opacity-100"
@@ -876,7 +876,7 @@
           <div class="grid grid-cols-7 gap-1 mb-2">
             <%
               # Batch fetch words written for last 7 days in a single query
-              streak_dates = (0..6).map { |days_ago| Date.current - days_ago }
+              streak_dates = (0..6).map { |days_ago| current_user.current_date_in_time_zone - days_ago }
               words_by_date = WordCountUpdate.words_written_on_dates(current_user, streak_dates)
 
               streak_dates.reverse.each do |date|
@@ -895,7 +895,7 @@
                   "bg-gray-200 dark:bg-gray-600"
                 end
 
-                is_today = date == Date.current
+                is_today = date == current_user.current_date_in_time_zone
             %>
               <div class="relative group">
                 <div class="aspect-square <%= opacity_class %> rounded-sm <%= is_today ? 'ring-1 ring-gray-400 dark:ring-gray-500' : '' %> transition-colors hover:opacity-80"
@@ -1026,7 +1026,7 @@
           <div class="grid grid-cols-7 gap-1 mb-2">
             <%
               # Batch fetch words written for last 7 days in a single query
-              streak_dates = (0..6).map { |days_ago| Date.current - days_ago }
+              streak_dates = (0..6).map { |days_ago| current_user.current_date_in_time_zone - days_ago }
               words_by_date = WordCountUpdate.words_written_on_dates(current_user, streak_dates)
 
               streak_dates.reverse.each do |date|
@@ -1045,7 +1045,7 @@
                   "bg-gray-200 dark:bg-gray-600"
                 end
 
-                is_today = date == Date.current
+                is_today = date == current_user.current_date_in_time_zone
             %>
               <div class="relative group">
                 <div class="aspect-square <%= opacity_class %> rounded-sm <%= is_today ? 'ring-1 ring-gray-400 dark:ring-gray-500' : '' %> transition-colors hover:opacity-80"

@@ -1,40 +1,66 @@
-<% if resource.errors.any? %>
-  <div class="card red lighten-3">
-    <div class="card-content">
-      <div class="card-title">Please fix the following errors:</div>
-      <ul class="browser-default">
-        <%= devise_error_messages! %>
-      </ul>
-    </div>
-  </div>
-<% end %>
+<section class="bg-blueGray">
+  <div class="w-full lg:w-4/12 px-4 mx-auto pt-6">
+    <div class="relative flex flex-col bg-white min-w-0 break-words w-full mb-6 shadow-lg rounded-lg bg-blueGray-200 border-0">
+      <div class="rounded-t mb-0 px-6 py-6">
+        <%= image_tag 'logos/both-small.webp', class: 'w-full' %>
+      </div>
 
-<div class="card">
-  <div class="card-content">
-    <div class="card-title">Change your password</div>
+      <div class="flex-auto px-4 lg:px-10 py-10 pt-0">
+        <div class="text-center mb-6">
+          <h2 class="text-2xl font-semibold text-gray-700">Change your password</h2>
+        </div>
 
-    <%= form_for(resource, as: resource_name, url: password_path(resource_name), html: { method: :put }) do |f| %>
-      <%= f.hidden_field :reset_password_token %>
+        <% if resource.errors.any? %>
+          <div class="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded relative mb-6" role="alert">
+            <strong class="font-bold">Please fix the following errors:</strong>
+            <ul class="list-disc list-inside mt-2">
+              <%= devise_error_messages! %>
+            </ul>
+          </div>
+        <% end %>
 
-      <div class="field">
-        <%= f.label :password, "New password" %><br />
-        <%= f.password_field :password, autofocus: true, autocomplete: "off", class: "validate", minlength: @minimum_password_length.presence || 1, required: 'required' %>
-        <% if @minimum_password_length %>
-          <em class="help-text">(<%= @minimum_password_length %> characters minimum)</em><br />
+        <%= form_for(resource, as: resource_name, url: password_path(resource_name), html: { method: :put }) do |f| %>
+          <%= f.hidden_field :reset_password_token %>
+
+          <div class="relative w-full mb-6">
+            <%= f.label :password, "New password", class: "block uppercase text-blueGray-600 text-xs font-bold mb-2" %>
+            <%= f.password_field :password,
+                autofocus: true,
+                autocomplete: "new-password",
+                minlength: @minimum_password_length.presence || 1,
+                required: 'required',
+                class: "border-0 px-3 py-3 placeholder-blueGray-300 text-blueGray-600 bg-white rounded text-sm shadow focus:outline-none focus:ring w-full ease-linear transition-all duration-150" %>
+            <% if @minimum_password_length %>
+              <p class="text-xs text-gray-500 mt-1"><%= @minimum_password_length %> characters minimum</p>
+            <% end %>
+          </div>
+
+          <div class="relative w-full mb-6">
+            <%= f.label :password_confirmation, "Confirm new password", class: "block uppercase text-blueGray-600 text-xs font-bold mb-2" %>
+            <%= f.password_field :password_confirmation,
+                autocomplete: "new-password",
+                minlength: @minimum_password_length.presence || 1,
+                required: 'required',
+                class: "border-0 px-3 py-3 placeholder-blueGray-300 text-blueGray-600 bg-white rounded text-sm shadow focus:outline-none focus:ring w-full ease-linear transition-all duration-150" %>
+          </div>
+
+          <div class="text-center mt-6">
+            <%= f.submit "Change my password",
+                class: "bg-notebook-blue text-white active:bg-blue-600 text-sm font-bold uppercase px-6 py-3 rounded shadow hover:shadow-lg outline-none focus:outline-none mr-1 mb-1 w-full ease-linear transition-all duration-150 cursor-pointer" %>
+          </div>
+
+          <div class="flex flex-wrap mt-6">
+            <div class="w-1/2">
+              <%= link_to "Back to login", new_session_path(resource_name),
+                  class: "text-notebook-blue text-sm hover:text-blue-500" %>
+            </div>
+            <div class="w-1/2 text-right">
+              <%= link_to "Request a new link", new_password_path(resource_name),
+                  class: "text-notebook-blue text-sm hover:text-blue-500" %>
+            </div>
+          </div>
         <% end %>
       </div>
-
-      <div class="field">
-        <%= f.label :password_confirmation, "Confirm new password" %><br />
-        <%= f.password_field :password_confirmation, autocomplete: "off", class: "validate", minlength: @minimum_password_length.presence || 1, required: 'required' %>
-      </div>
-
-      <div class="actions center">
-        <%= f.submit "Change my password", class: 'btn' %>
-        <br /><br />
-        <%= render "devise/shared/links" %>
-      </div>
-    <% end %>
-
+    </div>
   </div>
-</div>
+</section>

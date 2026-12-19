@@ -1,15 +1,17 @@
 # Mobile app: sign-in and offline sync
 
 The Notebook.ai mobile app keeps a copy of the user's notebook in a local database, works
-offline, and syncs with these two endpoints. Everything else (images, books, the Stream)
-uses the regular `/api/v1` REST endpoints.
+offline, and syncs with these two endpoints, plus `POST /api/v1/images` for uploading gallery
+image files (see [Images](#images)). Everything else (books, the Stream) uses the regular
+`/api/v1` REST endpoints.
 
 | | |
 |---|---|
 | `GET /api/v1/sync/pull` | Everything that changed after a cursor |
 | `POST /api/v1/sync/push` | Apply the device's queued changes |
-| Code | `Api::V1::SyncController`, `SyncFeed`, `SyncPush`, `SyncSerializer`, `SyncWriting`, `Syncable` |
-| Tests | `test/controllers/api/v1/sync_api_test.rb`, `test/controllers/api/v1/sync_writing_api_test.rb`, `test/integration/mobile_app_oauth_test.rb` |
+| `POST /api/v1/images` | Upload a gallery image's file |
+| Code | `Api::V1::SyncController`, `Api::V1::ImagesController`, `SyncFeed`, `SyncPush`, `SyncSerializer`, `SyncWriting`, `SyncImages`, `Syncable`, `SyncableImage` |
+| Tests | `test/controllers/api/v1/sync_api_test.rb`, `test/controllers/api/v1/sync_writing_api_test.rb`, `test/controllers/api/v1/sync_images_api_test.rb`, `test/integration/mobile_app_oauth_test.rb` |
 
 ## Signing in
 
@@ -34,7 +36,8 @@ needs `read`; pushing needs `write`.
 
 A device syncs the user's own pages, every page in universes they own or contribute to, the
 templates those pages use, and their field values. The same goes for documents and timelines
-(with their events); document folders are the user's own. Eight collections:
+(with their events); document folders are the user's own. Gallery images come with the page,
+document or timeline they're on. Nine collections:
 
 | Collection | Rows | Server tables |
 |---|---|---|
@@ -46,6 +49,7 @@ templates those pages use, and their field values. The same goes for documents a
 | `documents` | Documents, in a folder (`folder_uuid`) and universe (`universe_uuid`) | `documents` |
 | `timelines` | Timelines (`universe_uuid`) | `timelines` |
 | `timeline_events` | Events on a timeline (`timeline_uuid`), ordered by `position` | `timeline_events` |
+| `images` | Gallery images on a page, document or timeline (`owner_type` + `owner_uuid`), ordered by `position` | `image_uploads`, `basil_commissions` (saved ones) |
 
 Documents, timelines and events carry their tags as a list (`tags: ["draft"]`); documents and
 events carry their linked pages as a list of page codes (`linked_pages: ["Character-12"]`),
@@ -69,7 +73,7 @@ are stored as a JSON list of page codes with integer ids (`["Location-4"]`); mat
 local pages by `type` + `id`. Tag values are tags joined by `,,,|||,,,`. The universe field's
 value is a universe id.
 
-Not synced yet: books, document revisions and analyses, document passwords, images, tags
+Not synced yet: books (and their images), document revisions and analyses, document passwords, tags
 with colors, mentions ("mentioned in" backlinks). Use REST for those.
 
 ## Pull
@@ -137,6 +141,8 @@ change in the outbox until its result comes back.
 | `timelines` | delete | Moves the timeline to the trash. Owner only. |
 | `timeline_events` | upsert | `timeline_uuid` (new only), `title`, `time_label`, `end_time_label`, `description`, `notes`, `private_notes`, `event_type` (general, setup, exposition, inciting_incident, complication, obstacle, conflict, progress, revelation, transformation, climax, resolution, aftermath), `position` (1-based; moves the event and renumbers the rest), `tags`, `linked_pages` |
 | `timeline_events` | delete | Moves the event to the trash. |
+| `images` | upsert | `position` (1-based, across the whole gallery; renumbers the rest), `pinned` (default cover), `cover_for` (list of shapes), `focal_x`, `focal_y`, `crops` (a patch, see [Images](#images)), `notes`, `privacy` (uploads only). Only for an image that exists: upload new ones first. |
+| `images` | delete | Uploads are deleted for good (tombstone) and give back their upload space; Basil images move to the trash. First-party app only. |
 
 Results, in the same order:
 
@@ -160,17 +166,75 @@ Results, in the same order:
 
 Pull again after pushing to pick up side effects (page names from the name field, links).
 
+## Images
+
+A page's gallery is the same on the website and in the app: uploaded images and saved Basil
+images, in order, with a default cover, covers for particular shapes, notes, privacy and
+framing (`docs/gallery_ux_plan.md`). The app creates an image by uploading its file; every
+other change goes through push.
+
+### Uploading
+
+    POST /api/v1/images   (multipart/form-data)
+      uuid        the image's uuid, made on the device (required)
+      owner_type  "Character", ..., "Document" or "Timeline"
+      owner_uuid  the owner's uuid (or owner_id)
+      file        the image
+      privacy     "public" (default) or "private"
+
+    201 { "image": { ...an images row... }, "remaining_kb": 48210 }
+
+The upload goes through the website's `ImageUploadService`: HEIC is converted to JPEG, files
+must be under 25 MB, and the file's size is charged against the user's upload space (`upload_space`
+in `GET /api/v1/me`). Uploading the same `uuid` again returns the stored image (`200`) without
+charging, so retry freely. Errors are `422` with a `code`: `out_of_bandwidth` (with
+`remaining_kb`), `too_large`, `not_an_image`, `invalid`; `404 owner_not_found`; `403 forbidden`.
+Push changes for a new image only after its upload succeeds.
+
+### The `images` row
+
+    { "uuid": "...", "id": 42, "kind": "upload", "owner_type": "Character", "owner_uuid": "...", "owner_id": 12,
+      "user_id": 1, "position": 1, "pinned": true, "cover_for": ["banner"],
+      "focal_x": 0.5, "focal_y": 0.3, "crops": { "banner": { "x": 0, "y": 0.1, "w": 1, "h": 0.33 } },
+      "notes": "At the docks", "privacy": "public", "width": 3024, "height": 4032, "byte_size": 912345,
+      "urls": { "square_sm": "...", "square": "...", "card": "...", "banner_sm": "...", "banner": "...",
+                "social": "...", "large": "...", "xlarge": "...", "original": "..." },
+      "framed_at": "2026-12-19T10:00:00Z", "created_at": "...", "updated_at": "...", "deleted_at": null, "version": 9100 }
+
+- `kind` is `upload` or `basil`. Basil images can be reordered, framed, covered and deleted, not created.
+- Shapes (`ImagePresets`): `banner` 3:1, `card` 3:2, `square` 1:1, `social` 40:21. A crop is a
+  rectangle in fractions of the original image and must have its shape's aspect ratio (2%
+  tolerance). A shape without a crop uses the largest rectangle of that shape centred on the
+  focal point.
+- `urls` are full URLs. The shape URLs are cut on the server after an upload or reframe; they're
+  `null` until then, and cut to the old framing while a reframe is processing (`framed_at`
+  changes when it's done, with a new version). Meanwhile draw the shape from `xlarge` yourself.
+- Cover resolution, as on the website: the image whose `cover_for` holds the shape, else the
+  `pinned` image, else the first image by `position`.
+- Private images are synced to everyone who can edit the page (owner and universe contributors).
+
+### Push rules
+
+- `crops` is a patch: listed shapes are set, `null` removes a shape's crop, shapes not listed
+  are kept. Send only the shapes the person changed, so crops made on two devices both survive.
+- `pinned: true` or a shape in `cover_for` takes that role from the page's other images, like
+  the website's cover buttons; those images get new versions. `pinned: false` clears the default cover.
+- `position` moves the image and renumbers the whole gallery 1..n; the others get new versions.
+- Notes, privacy and the focal point are last write wins.
+
 ## How versions work (server side)
 
 `Syncable` (included in every page type, `Attribute`, `AttributeCategory`, `AttributeField`,
-`Document`, `Folder`, `Timeline`, `TimelineEvent`)
+`Document`, `Folder`, `Timeline`, `TimelineEvent`, `ImageUpload`, `BasilCommission`)
 sets `uuid` on create and gives a row a new `sync_version` on every save, soft delete and
 restore. Versions come from the `sync_version_seq` Postgres sequence (`SyncVersion`).
 
 Writes that skip callbacks (`update_all`, `update_column`, `delete_all`, `insert_all`) don't
 change the version, so devices won't see them until the row changes again. After a bulk
 update of synced rows, call `SyncVersion.bump_all!(relation)`. Template list reordering
-(acts_as_list) already does this (`sync_list_siblings`).
+(acts_as_list) already does this (`sync_list_siblings`). Gallery cover changes and reordering
+(`ContentCoverService`, `GalleryImagesController#sort`) and finished crop regeneration
+(`ImageDerivativeService`) bump the images they touch (`SyncImages.bump_gallery!`).
 
 Tombstones (`SyncTombstone`) are written for permanent deletes, contributor removal and pages
 moved out of a shared universe. Applied pushes are remembered in `sync_mutations` for 30 days

@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Runs the browser tests in test/browser: builds a fresh test database with
+# tricky test data, starts the app, and clicks through it in headless Chromium.
+# See docs/release_safety.md.
+#
+#   bin/browser_tests                      # everything
+#   bin/browser_tests pages.spec.js        # one file (any Playwright arguments work)
+#   LOCAL_ALPINE=1 bin/browser_tests       # when cdn.jsdelivr.net is unreachable
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+export RAILS_ENV=test
+export DATABASE_URL="${DATABASE_URL:-sqlite3:db/browser_test.sqlite3}"
+
+if [ ! -d test/browser/node_modules ]; then
+  (cd test/browser && npm ci)
+fi
+
+echo "Building browser test data..."
+# Start from an empty database every run.
+if [[ "$DATABASE_URL" == sqlite3:* ]]; then
+  rm -f "${DATABASE_URL#sqlite3:}"
+fi
+bundle exec rails db:schema:load > /dev/null
+bundle exec rails runner test/browser/seed.rb
+
+cd test/browser
+exec npx playwright test "$@"

@@ -59,18 +59,27 @@ class UsersController < ApplicationController
     render_content_list
   end
 
-  # Silent timezone auto-update for legacy users (remove after Jan 31, 2026)
+  # PATCH /users/update_timezone
+  # Sets the account's time zone from the device it's being used on. iana is the device's zone
+  # (from Intl), or time_zone a zone from the settings list. With chosen=true the person asked for
+  # it (the notice offered to switch when the device's zone changed); otherwise it's automatic and
+  # only applies to an account still on the UTC default it started with, never to a zone they picked.
   def update_timezone
     return head :unauthorized unless user_signed_in?
 
-    timezone = params[:time_zone]
+    zone = TimeZoneResolver.rails_name_for(params[:iana])
+    zone ||= params[:time_zone] if ActiveSupport::TimeZone.all.map(&:name).include?(params[:time_zone].to_s)
+    return head :unprocessable_entity if zone.nil?
 
-    if ActiveSupport::TimeZone[timezone].present?
-      current_user.update(time_zone: timezone)
-      head :ok
+    if ActiveModel::Type::Boolean.new.cast(params[:chosen])
+      current_user.update!(time_zone: zone, time_zone_chosen_at: Time.current)
+    elsif !current_user.time_zone_chosen? && current_user.time_zone == 'UTC'
+      current_user.update!(time_zone: zone)
     else
-      head :unprocessable_entity
+      return render json: { time_zone: current_user.time_zone, updated: false }
     end
+
+    render json: { time_zone: zone, updated: true }
   end
 
   def delete_my_account # :(

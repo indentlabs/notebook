@@ -10,7 +10,7 @@
 
 <div
   class="group relative"
-  x-show="searchQuery === '' || '<%= book.name.downcase.gsub("'", "\\'") %>'.includes(searchQuery.toLowerCase())"
+  data-search="<%= book.name.downcase %>" x-show="searchQuery === '' || $el.dataset.search.includes(searchQuery.toLowerCase())"
   x-data="{ isFavorite: <%= book.favorite? %>, isLoading: false }"
 >
   <%= link_to edit_book_path(book), class: "block" do %>

@@ -12,19 +12,19 @@
     <!-- Single unified loop - each category rendered ONCE -->
     <%
       # Find the first non-Gallery category for default view
-      first_category_label = content.data[:categories].find { |c| c[:label] != 'Gallery' }&.dig(:label) || ''
+      first_category_id = content.data[:categories].find { |c| c[:label] != 'Gallery' }&.dig(:id)
     %>
     <div class="space-y-12">
       <% content.data[:categories].each do |category| %>
         <% next if category[:label] == 'Gallery' %>
         <% next if category[:label] == 'Contributors' && raw_content.class.name == 'Universe' %>
-        <% is_first_category = (category[:label] == first_category_label) %>
+        <% is_first_category = (category[:id] == first_category_id) %>
 
         <!-- Category section - visible when:
              1. expandAllCategories is true (show all), OR
              2. currentCategory matches this category, OR
              3. No currentCategory and this is the first category -->
-        <div x-show="expandAllCategories || currentCategory === '<%= category[:label] %>' || (!expandAllCategories && !currentCategory && <%= is_first_category %>)"
+        <div x-show="expandAllCategories || currentCategory === <%= category[:id] %> || (!expandAllCategories && !currentCategory && <%= is_first_category %>)"
              class="category-section"
              id="category-<%= category[:label].parameterize %>">
 
@@ -103,8 +103,11 @@
       <p class="text-sm text-gray-600 dark:text-gray-400">Manage who can see and access this <%= content.class_name.downcase %></p>
     </div>
     
-    <div x-data="{
-      selectedPrivacy: '<%= raw_content.privacy || 'private' %>',
+    <% owner_can_publish = raw_content.try(:user).nil? || raw_content.user.can_publish? %>
+    <div data-selected-privacy="<%= raw_content.privacy || 'private' %>" x-data="{
+      selectedPrivacy: $el.dataset.selectedPrivacy,
+      savedPrivacy: $el.dataset.selectedPrivacy,
+      revertingPrivacy: false,
       publicType: 'standard',
       password: '',
       isLoading: false,
@@ -136,6 +139,8 @@
           })
           .then(response => {
             if (response.ok) {
+              this.savedPrivacy = this.selectedPrivacy;
+
               // Update the main controller's privacy state
               window.dispatchEvent(new CustomEvent('privacy-updated', { 
                 detail: { privacy: this.selectedPrivacy } 
@@ -147,11 +152,18 @@
                 this.showToast = false;
               }, 3000);
             } else {
-              this.showToast = true;
-              this.toastMessage = 'Error saving privacy settings';
-              setTimeout(() => {
-                this.showToast = false;
-              }, 3000);
+              // Put the selection back to what's actually saved, and say why if the server told us
+              this.revertingPrivacy = true;
+              this.selectedPrivacy = this.savedPrivacy;
+
+              response.json().catch(() => ({})).then((errors) => {
+                const privacyError = errors && errors.privacy && errors.privacy[0];
+                this.showToast = true;
+                this.toastMessage = privacyError ? 'Privacy ' + privacyError : 'Error saving privacy settings';
+                setTimeout(() => {
+                  this.showToast = false;
+                }, 3000);
+              });
             }
           })
           .catch(error => {
@@ -170,6 +182,10 @@
     }" 
     x-init="
       $watch('selectedPrivacy', (value) => {
+        if (revertingPrivacy) {
+          revertingPrivacy = false;
+          return;
+        }
         savePrivacySettings();
       });
     "
@@ -245,6 +261,16 @@
         </div>
       </div>
       
+      <% unless owner_can_publish %>
+        <% if raw_content.user == current_user %>
+          <%= render 'shared/confirm_email_notice', reason: "make this #{content.class_name.downcase} public" %>
+        <% else %>
+          <div class="p-4 rounded-lg border border-yellow-200 dark:border-yellow-800 bg-yellow-50 dark:bg-yellow-900 text-sm text-yellow-900 dark:text-yellow-100">
+            This <%= content.class_name.downcase %> can be made public once its owner confirms their email address.
+          </div>
+        <% end %>
+      <% end %>
+
       <!-- Privacy Level Selection -->
       <div class="bg-white dark:bg-gray-800 rounded-lg shadow-sm border border-gray-200 dark:border-gray-700 p-4">
         <div class="mb-4">
@@ -286,9 +312,10 @@
           </label>
           
           <!-- Public Option -->
-          <label class="group relative cursor-pointer block">
+          <label class="group relative block <%= owner_can_publish ? 'cursor-pointer' : 'cursor-not-allowed opacity-50' %>">
             <%= f.radio_button :privacy, 'public',
                 class: 'sr-only',
+                disabled: !owner_can_publish,
                 'x-model': 'selectedPrivacy' %>
             <div :class="selectedPrivacy === 'public'
                    ? (isDark ? 'border-blue-500 bg-blue-900 shadow-sm' : 'border-blue-500 bg-blue-50 shadow-sm')
@@ -464,7 +491,7 @@
                   </div>
                 </div>
                 <div class="ml-3 flex-shrink-0">
-                  <button @click="switchView('details'); currentCategory = null; expandAllCategories = false; currentCategory = '<%= content.data[:categories].first[:label] rescue '' %>'" 
+                  <button @click="switchView('details'); currentCategory = null; expandAllCategories = false; currentCategory = <%= content.data[:categories].first&.dig(:id).to_json %>" 
                           class="inline-flex items-center px-3 py-1.5 bg-blue-600 text-white border border-blue-600 rounded text-xs font-medium hover:bg-blue-700 transition-colors">
                     <i class="material-icons text-xs mr-1">add</i>
                     Assign Universe
@@ -553,13 +580,15 @@
     <div class="max-w-2xl space-y-6">
       <!-- Archive Section -->
       <div class="bg-white dark:bg-gray-800 rounded-lg shadow border border-gray-200 dark:border-gray-700 p-6"
+           data-page-name="<%= raw_content.name %>"
            x-data="{
              isArchived: <%= raw_content.archived? %>,
+             pageName: $el.dataset.pageName,
              isLoading: false,
              async toggleArchive() {
                const confirmMsg = this.isArchived
                  ? 'This will un-archive this page.'
-                 : 'Are you sure you want to archive <%= j(raw_content.name) %>? You can restore it later from your archives.';
+                 : `Are you sure you want to archive ${this.pageName}? You can restore it later from your archives.`;
                if (!confirm(confirmMsg)) return;
 
                this.isLoading = true;
@@ -619,7 +648,7 @@
       </div>
       
       <!-- Delete Section -->
-      <div x-data="{ showDeleteModal: false, confirmText: '' }" class="bg-white dark:bg-gray-800 rounded-lg shadow border border-gray-200 dark:border-gray-700 p-6">
+      <div x-data="{ showDeleteModal: false, confirmText: '', deleting: false }" class="bg-white dark:bg-gray-800 rounded-lg shadow border border-gray-200 dark:border-gray-700 p-6">
         <h3 class="text-lg font-medium text-red-900 dark:text-red-100 mb-4">Danger Zone</h3>
 
         <div class="border border-red-300 dark:border-red-800 rounded-lg p-4 bg-red-50 dark:bg-red-900">
@@ -698,6 +727,8 @@
               <div class="mt-5 sm:mt-4 sm:flex sm:flex-row-reverse">
                 <button type="button"
                         @click="
+                          if (deleting) return;
+                          deleting = true;
                           const form = document.createElement('form');
                           form.method = 'POST';
                           form.action = '<%= polymorphic_path(raw_content) %>';
@@ -715,8 +746,8 @@
                           document.body.appendChild(form);
                           form.submit();
                         "
-                        :disabled="confirmText.toLowerCase() !== 'ok'"
-                        :class="confirmText.toLowerCase() === 'ok' ? 'bg-red-600 hover:bg-red-700 text-white' : 'bg-gray-300 dark:bg-gray-600 text-gray-500 dark:text-gray-400 cursor-not-allowed'"
+                        :disabled="deleting || confirmText.toLowerCase() !== 'ok'"
+                        :class="!deleting && confirmText.toLowerCase() === 'ok' ? 'bg-red-600 hover:bg-red-700 text-white' : 'bg-gray-300 dark:bg-gray-600 text-gray-500 dark:text-gray-400 cursor-not-allowed'"
                         class="w-full inline-flex justify-center rounded-md border border-transparent shadow-sm px-4 py-2 text-base font-medium focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-red-500 sm:ml-3 sm:w-auto sm:text-sm">
                   <i class="material-icons text-sm mr-2">delete_forever</i>
                   Delete permanently

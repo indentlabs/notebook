@@ -13,7 +13,7 @@ class ContentController < ApplicationController
     :name_field_update, :text_field_update, :tags_field_update, :universe_field_update, :api_sort
   ]
 
-  before_action :cache_linkable_content_for_each_content_type, only: [:new, :show, :edit, :index]
+  before_action :cache_linkable_content_for_each_content_type, only: [:new, :edit]
 
   before_action :set_attributes_content_type, only: [:attributes, :export_template, :reset_template]
 
@@ -38,38 +38,34 @@ class ContentController < ApplicationController
     # TODO: uh, this probably doesn't belong here!
     @content_type_class.attribute_categories(current_user)
 
-    # Linkables cache is already scoped per-universe, includes contributor pages
-    @content = @linkables_raw.fetch(@content_type_class.name, [])
+    # Sorted, filtered and paginated in the database: only the 50 pages shown are loaded
+    pages = content_index_scope(@content_type_class)
 
     @show_scope_notice = @universe_scope.present? && @content_type_class != Universe
 
     # Filter before paginating, so the tag menu lists tags from every page, not just this one
-    @content = filter_by_page_tags(@content, page_type: @content_type_name)
-    @content = @content.select(&:favorite?) if params.key?(:favorite_only)
+    pages = filter_by_page_tags(pages, page_type: @content_type_name)
+    pages = pages.where(favorite: true) if params.key?(:favorite_only)
+    @total_content_count = pages.count
 
-    # Sort content with favorites always first, then by selected sort option
-    # Use negative timestamp to sort newest-first without reversing (which would undo favorite ordering)
-    sort_option = params[:sort] || 'updated_at'
-    sorted_content = case sort_option
-                     when 'alphabetical'
-                       @content.sort_by { |x| [x.favorite? ? 0 : 1, x.name.downcase] }
-                     when 'created_at'
-                       @content.sort_by { |x| [x.favorite? ? 0 : 1, -x.created_at.to_i] }
-                     else # 'updated_at' or default
-                       @content.sort_by { |x| [x.favorite? ? 0 : 1, -x.updated_at.to_i] }
-                     end
-    
-    # Implement pagination manually since @content is an array
-    @total_content_count = sorted_content.size
-    page = params[:page] || 1
+    # Favorites always first, then by the selected sort option
+    favorites_first = Arel.sql("CASE WHEN #{@content_type_class.table_name}.favorite THEN 0 ELSE 1 END")
+    pages = case params[:sort]
+            when 'alphabetical' then pages.order(favorites_first, Arel.sql("LOWER(#{@content_type_class.table_name}.name)"), :id)
+            when 'created_at'   then pages.order(favorites_first, created_at: :desc, id: :desc)
+            else                     pages.order(favorites_first, updated_at: :desc, id: :desc)
+            end
+
     per_page = 50
-    @current_page = page.to_i
+    @current_page = [params[:page].to_i, 1].max
     @total_pages = (@total_content_count.to_f / per_page).ceil
-    
-    # Calculate pagination slice
-    start_index = ((@current_page - 1) * per_page)
-    end_index = start_index + per_page - 1
-    @content = sorted_content[start_index..end_index] || []
+
+    # The views expect the same generic ContentPage rows the sidebar lists use
+    fields = ContentPage.polymorphic_content_fields.map(&:to_s)
+    fields.push 'universe_id' unless @content_type_class == Universe
+    @content = pages.offset((@current_page - 1) * per_page).limit(per_page).map do |page|
+      ContentPage.new(page.attributes.slice(*fields).merge('page_type' => @content_type_name))
+    end
     @folders = current_user
       .folders
       .where(context: @content_type_name, parent_folder_id: nil)
@@ -125,7 +121,7 @@ class ContentController < ApplicationController
     @gallery_count += @basil_images.count
 
     # The associations and timelines tabs name other pages, so they only list ones the viewer can read
-    viewer = current_user || User.new
+    viewer = current_user
 
     # Associations count
     @visible_references = []
@@ -198,7 +194,7 @@ class ContentController < ApplicationController
       end
     end
 
-    if (current_user || User.new).can_read?(@content)
+    if @content.readable_by?(current_user)
       respond_to do |format|
         format.html { render 'content/show', locals: { content: @content } }
         format.json { render json: @serialized_content.data }
@@ -249,10 +245,14 @@ class ContentController < ApplicationController
     if user_signed_in? && current_user.can_create?(@content.class) \
       || PermissionService.user_has_active_promotion_for_this_content_type(user: current_user, content_type: @content.class.name)
 
-      # For users who are creating premium content in a collaborated universe without premium of their own
-      # we want to default that content into one of their collaborated unvierses.
-      if !current_user.on_premium_plan? && Rails.application.config.content_types[:premium].map(&:name).include?(@content.class.name)
-        @content.universe_id = current_user.contributable_universes.first.try(:id)
+      # Users creating Premium pages without Premium of their own can only do so in a
+      # Premium universe they contribute to, so put the page in one of those.
+      allowed_universe_ids = PermissionService.universe_ids_allowed_for_new_page(user: current_user, content_type: @content.class)
+      unless allowed_universe_ids.nil?
+        @content.universe_id = allowed_universe_ids.include?(@content.universe_id) ? @content.universe_id : allowed_universe_ids.first
+        if @content.universe_id.nil?
+          return redirect_to(subscription_path, notice: "#{@content.class.name.pluralize} require a Premium subscription to create.")
+        end
       end
 
       if params.key?(:document_entity)
@@ -324,6 +324,11 @@ class ContentController < ApplicationController
       return redirect_back(fallback_location: root_path, notice: "Creating this type of page requires an active Premium subscription.")
     end
 
+    allowed_universe_ids = PermissionService.universe_ids_allowed_for_new_page(user: current_user, content_type: content_type)
+    if allowed_universe_ids && !allowed_universe_ids.include?(@content.universe_id)
+      return redirect_back(fallback_location: root_path, notice: shared_universe_only_notice(content_type))
+    end
+
     # Default names to untitled until one has been set
     unless [AttributeCategory, AttributeField, Attribute].map(&:name).include?(@content.class.name)
       @content.name ||= "Untitled #{content_type.name.downcase}"
@@ -379,10 +384,21 @@ class ContentController < ApplicationController
       upload_files(params['image_uploads'], content_type.name, @content.id)
     end
 
+    # The gallery's no-JavaScript form posts its files as nested image fields.
+    # Store them through ImageUploadService like every other upload.
+    nested_files = nested_gallery_files(params[content_type.name.downcase])
+    upload_files(nested_files, content_type.name, @content.id) if nested_files.any?
+
     if @content.is_a?(Universe) && params.key?('contributors') && @content.user == current_user
       params[:contributors][:email].reject(&:blank?).each do |email|
         ContributorService.invite_contributor_to_universe(universe: @content, email: email.downcase)
       end
+    end
+
+    if @content.user == current_user && content_params.key?(:universe_id) \
+      && !PermissionService.user_can_move_page_to_universe?(user: current_user, content: @content, universe_id: content_params[:universe_id])
+      flash[:notice] = shared_universe_only_notice(content_type)
+      return redirect_back fallback_location: @content
     end
 
     if @content.user == current_user
@@ -403,7 +419,7 @@ class ContentController < ApplicationController
     if update_success
       successful_response(@content, t(:update_success, model_name: @content.try(:name).presence || humanized_model_name))
     else
-      failed_response('edit', :unprocessable_entity, "Unable to save page. Error code: " + @content.errors.to_json)
+      failed_update_response
     end
   end
 
@@ -460,7 +476,7 @@ class ContentController < ApplicationController
     @content = content_type.find_by(id: params[:id])
     return redirect_to(root_path, notice: "You don't have permission to view that content.") if @content.nil?
     @serialized_content = ContentSerializer.new(@content, viewing_user: current_user)
-    return redirect_to(root_path, notice: "You don't have permission to view that content.") unless @content.updatable_by?(current_user || User.new)
+    return redirect_to(root_path, notice: "You don't have permission to view that content.") unless @content.updatable_by?(current_user)
 
     # Generate changelog statistics and data
     @stats = ChangelogStatsService.new(@content)
@@ -516,8 +532,14 @@ class ContentController < ApplicationController
     content_type = content_type_from_controller(self.class)
     @content = content_type.find_by(id: params[:id])
 
+    # Already deleted (e.g. a double-tapped delete button or a stale tab) or never existed
+    if @content.nil?
+      index_path = send("#{content_type.name.underscore.pluralize}_path")
+      return successful_response(index_path, "That page doesn't exist or has already been deleted.")
+    end
+
     unless current_user.can_delete?(@content)
-      return redirect_to :back, notice: "You don't have permission to do that!"
+      return redirect_back fallback_location: @content, notice: "You don't have permission to do that!"
     end
 
     cached_page_name = @content.try(:name)
@@ -735,6 +757,13 @@ class ContentController < ApplicationController
   end
 
   def universe_field_update
+    new_universe_id = field_params.fetch('value', nil).to_i
+    new_universe_id = nil if new_universe_id == 0
+
+    unless PermissionService.user_can_move_page_to_universe?(user: current_user, content: @entity, universe_id: new_universe_id)
+      return render json: { error: shared_universe_only_notice(@entity.class) }, status: :forbidden
+    end
+
     attribute_value = write_field_from_params!(field_params.fetch('value', nil))
     return if performed?
 
@@ -742,6 +771,25 @@ class ContentController < ApplicationController
   end
 
   private
+
+  # What a content index lists: the user's own live pages of this type, plus
+  # collaborators' pages in universes the user contributes to, scoped to the
+  # selected universe. Pages without a name can't be shown or linked, so skip them.
+  def content_index_scope(klass)
+    live    = klass.where(deleted_at: nil, archived_at: nil).where.not(name: nil)
+    scoped  = ->(relation) { @universe_scope && klass != Universe ? relation.where(universe_id: @universe_scope.id) : relation }
+
+    pages = scoped.call(live.where(user_id: current_user.id))
+
+    contributable_ids = current_user.contributable_universe_ids
+    if contributable_ids.any?
+      shared = klass == Universe ? live.where(id: contributable_ids) : live.where(universe_id: contributable_ids)
+      pages  = pages.or(scoped.call(shared.where.not(user_id: current_user.id)))
+    end
+
+    pages
+  end
+
 
   # Field updates say which page they're for in their params, so check it before writing anything.
   # Moving a page is only for its owner, and only into a universe they can use.
@@ -830,8 +878,7 @@ class ContentController < ApplicationController
     params.require(content_class).except(:page_tags, :_destroy, :user_id).permit(
       content_param_list + [
         :deleted_at,
-        :document_entity_id,
-        { image_uploads_attributes: [:id, :src, :privacy, :_destroy] }
+        :document_entity_id
       ]
     )
   end
@@ -849,7 +896,7 @@ class ContentController < ApplicationController
   end
 
   def content_creation_redirect_url
-    params[:redirect_override].presence || @content
+    local_return_path(params[:redirect_override]) || @content
   end
 
   def content_symbol
@@ -859,13 +906,25 @@ class ContentController < ApplicationController
   def successful_response(url, notice)
     respond_to do |format|
       format.html {
-        if params.key?(:override) && params[:override].key?(:redirect_path)
-          redirect_to params[:override][:redirect_path], notice: notice
-        else
-          redirect_to url, notice: notice
-        end
+        override = params[:override]
+        override_path = local_return_path(override[:redirect_path]) if override.respond_to?(:key?)
+        redirect_to override_path || url, notice: notice
       }
       format.json { render json: @content || {}, status: :ok }
+    end
+  end
+
+  # Re-rendering the edit page here would 500: it needs everything #edit sets up first. Send HTML
+  # requests back to the page with the reason instead (e.g. making a page public before the owner
+  # has confirmed their email address).
+  def failed_update_response
+    respond_to do |format|
+      format.html do
+        fallback = polymorphic_path(@content, action: :edit) rescue root_path
+        message  = @content.errors.full_messages.to_sentence.presence || 'Unable to save page.'
+        redirect_back fallback_location: fallback, alert: message
+      end
+      format.json { render json: @content.errors, status: :unprocessable_entity }
     end
   end
 
@@ -893,6 +952,10 @@ class ContentController < ApplicationController
   def set_navbar_color
     content_type = @content_type_class || content_type_from_controller(self.class)
     @navbar_color = content_type.try(:hex_color) || '#2196F3'
+  end
+
+  def shared_universe_only_notice(content_type)
+    "Without a Premium subscription, #{content_type.name.downcase.pluralize} can only be created in Premium universes you contribute to."
   end
 
   def set_entity

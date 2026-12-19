@@ -6,6 +6,7 @@ module Api
       skip_forgery_protection if: :bearer_token_present?
 
       before_action :initialize_updates_used_tracker
+      before_action { Current.request_base_url = request.base_url }
       before_action :authenticate_api_user!
       before_action :track_usage!
       before_action :require_write_scope!, unless: -> { request.get? || request.head? }
@@ -114,7 +115,7 @@ module Api
         define_method(content_type.name.downcase) do
           page = content_type.find_by(id: params[:id].to_i)
 
-          if page && page.readable_by?(@current_api_user || User.new) && @credential.covers?(page)
+          if page && page.readable_by?(@current_api_user) && @credential.covers?(page)
             render json: ApiContentSerializer.new(page, include_blank_fields: params.fetch(:include_blank_fields, false)).data
           else
             render_api_error(:not_found, 'not_found', 'Page not found')

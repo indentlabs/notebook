@@ -56,7 +56,7 @@ class ContentPageSharesController < ApplicationController
         content_type_color = @share.content_page.class.respond_to?(:color) ? @share.content_page.class.color : 'bg-blue-500'
 
         content_owner.notifications.create(
-          message_html: "🎉 <strong>#{current_user.display_name}</strong> shared your <span class='#{content_type_color} text-white px-1 rounded'>#{content_type_name}</span> <strong>#{@share.content_page.name}</strong> with the community!",
+          message_html: "🎉 <strong>#{ERB::Util.h(current_user.display_name)}</strong> shared your <span class='#{content_type_color} text-white px-1 rounded'>#{ERB::Util.h(content_type_name)}</span> <strong>#{ERB::Util.h(@share.content_page.name)}</strong> with the community!",
           icon: 'campaign',
           icon_color: 'green',
           happened_at: DateTime.current,
@@ -89,16 +89,18 @@ class ContentPageSharesController < ApplicationController
   # PATCH/PUT /content_page_shares/1
   def update
     if @share.update(content_page_share_params)
-      redirect_to @share, notice: 'Content page share was successfully updated.'
+      redirect_to [@share.user, @share], notice: 'Content page share was successfully updated.'
     else
       render :edit
     end
   end
 
-  # DELETE /content_page_shares/1
+  # DELETE /users/:user_id/shares/1
   def destroy
     @share.destroy
-    redirect_to(content_page_shares_url, notice: 'The share was successfully deleted.')
+    # Shares are only routed under users (there's no top-level content_page_shares_url),
+    # and the share's own page is gone now, so send them back to the stream.
+    redirect_to stream_path, status: :see_other, notice: 'The share was successfully deleted.'
   end
 
   private

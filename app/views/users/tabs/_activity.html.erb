@@ -111,7 +111,7 @@
                     <% when 'share' %>
                       <% share = activity[:data] %>
                       <% # Skip shares where content is no longer publicly readable %>
-                      <% content_readable = share.content_page&.readable_by?(current_user || User.new) rescue false %>
+                      <% content_readable = share.content_page&.readable_by?(current_user) rescue false %>
                       <h4 class="text-base font-medium text-gray-900 dark:text-gray-100">Shared content to the stream</h4>
                       <% if share.respond_to?(:content_page) && share.content_page && content_readable %>
                         <p class="text-sm text-gray-600 dark:text-gray-400 mt-1">
