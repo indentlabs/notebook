@@ -37,7 +37,7 @@ needs `read`; pushing needs `write`.
 A device syncs the user's own pages, every page in universes they own or contribute to, the
 templates those pages use, and their field values. The same goes for documents and timelines
 (with their events); document folders are the user's own. Gallery images come with the page,
-document or timeline they're on. Nine collections:
+document or timeline they're on. Nine collections are pulled:
 
 | Collection | Rows | Server tables |
 |---|---|---|
@@ -73,7 +73,10 @@ are stored as a JSON list of page codes with integer ids (`["Location-4"]`); mat
 local pages by `type` + `id`. Tag values are tags joined by `,,,|||,,,`. The universe field's
 value is a universe id.
 
-Not synced yet: books (and their images), document revisions and analyses, document passwords, tags
+Document revisions go up through push (collection `document_revisions`) but aren't pulled; see
+"History" below.
+
+Not synced yet: books (and their images), document analyses, document passwords, tags
 with colors, mentions ("mentioned in" backlinks). Use REST for those.
 
 ## Pull
@@ -221,6 +224,71 @@ Push changes for a new image only after its upload succeeds.
   the website's cover buttons; those images get new versions. `pinned: false` clears the default cover.
 - `position` moves the image and renumbers the whole gallery 1..n; the others get new versions.
 - Notes, privacy and the focal point are last write wins.
+
+## History
+
+A page's changelog and a document's revision history work as on the website. Both are read over
+REST while online. Edits a device pushes are recorded like edits on the website, credited to
+the signed-in user.
+
+### Page changelog
+
+    GET /api/v1/pages/:content_type/:id/changes?page=1      :id is the page's uuid or integer id
+
+    { "page": { "uuid": "...", "id": 12, "type": "Character", "created_at": "...",
+                "created_by": { "id": 1, "name": "@andrew", "avatar_url": null } },
+      "stats": { "total_changes": 14, "active_days": 3, "biggest_edit_session": 5, "days_since_creation": 40,
+                 "weeks": [{ "week_start": "2026-12-14", "change_count": 4 }, ...],
+                 "longest_streak": { "length": 2, "start_date": "...", "end_date": "..." } },
+      "changes": [
+        { "id": 9, "kind": "field", "action": "updated", "created_at": "...", "change_count": 1, "user": { ... },
+          "field": { "uuid": "...", "label": "Role", "field_type": "text_area", "category_label": "Overview",
+                     "category_icon": "info", "hidden": false, "old_value": "Smuggler", "new_value": "Captain" } },
+        { "id": 8, "kind": "image", "action": "image_added", "created_at": "...", "change_count": 1, "user": { ... },
+          "image": { "uuid": "...", "type": "ImageUpload", "privacy": "public", "thumb_url": "...",
+                     "changes": { "notes": ["", "At the docks"] } } }
+      ],
+      "current_page": 1, "total_pages": 1, "total_entries": 2 }
+
+Newest first, 50 a page; `stats` (the website's changelog header) only on page 1. Only people
+who can edit the page see it. Values are stored text (link codes, tags joined by `,,,|||,,,`,
+`[[Character-12]]` mentions), so render them like field values. Fields labeled "Private ..."
+come with `hidden: true` and "(hidden)" values for everyone but the universe's owner. Image
+actions: `image_added`, `image_removed`, `image_updated`, `cover_changed`; `changes` keys are
+`notes`, `privacy`, `framing`, `cover` and `cover:<shape>`.
+
+### Document revisions
+
+A revision is a version of a document kept just before a save replaced it, and never changed
+afterwards. The website keeps one on the first save after five minutes without one (so the end
+of every writing session is kept) and whenever a save removes at least 50 words (or a quarter
+of the text, if less). A device keeps revisions by the same rules while it edits, and pushes them:
+
+    { "collection": "document_revisions", "op": "upsert", "uuid": "...",
+      "data": { "document_uuid": "...", "title": "Chapter 1", "body": "<p>...</p>", "synopsis": null,
+                "notes_text": null, "saved_at": "<when the text was written>", "kept_at": "<when the revision was made>" } }
+
+- Push a revision before the document change that replaced its text. The server skips a
+  revision with the same text as the one before it (result `applied` with `duplicate_of`, and no
+  `record`), so the website's own revision of the same save isn't kept twice.
+- Revisions can't be changed: pushing an existing uuid again returns it unchanged.
+- `op: "delete"` moves a revision to the trash. Deleting one anywhere sends devices a tombstone
+  (collection `document_revisions`).
+- Restoring: push the document with the revision's text and `"restored_from_revision": "<uuid>"`.
+  The server keeps the text being replaced first (as the website's restore does) and doesn't
+  count the restored words as written today.
+- Result rows never include the text: `{ uuid, id, document_uuid, document_id, title, cached_word_count, saved_at, kept_at, deleted_at, version: null }`.
+
+Revisions aren't pulled, since a document can have thousands. List and open them over REST:
+
+    GET    /api/v1/documents/:document_id/revisions?page=1     newest first (by kept_at), 60 a page, without text
+    GET    /api/v1/documents/:document_id/revisions/:id        one revision with body, synopsis and notes_text
+    DELETE /api/v1/documents/:document_id/revisions/:id
+
+The list also returns `document` (its current word count and `updated_at`), `revision_before_page`
+(to compare the page's oldest revision with), `first_backup_at` and `total_entries`. Ids are
+uuids or integer ids. Only people who can edit the document see its revisions, even when the
+document is public.
 
 ## How versions work (server side)
 

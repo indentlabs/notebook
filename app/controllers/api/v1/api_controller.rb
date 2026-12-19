@@ -31,6 +31,9 @@ module Api
 
           @credential = ApiCredential.session(current_user)
         end
+
+        # Credit edits to whoever made them (page changelogs, collaborator word counts)
+        Current.user = @current_api_user
       end
 
       def require_write_scope!

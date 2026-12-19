@@ -28,6 +28,31 @@ module SyncWriting
     end
   end
 
+  # Document revisions, without their text unless with_text (lists never send it: a document
+  # can have thousands of revisions). saved_at is when the text was written; kept_at is when
+  # the revision was made, which orders the history.
+  def serialize_revisions(revisions, with_text: false)
+    return [] if revisions.empty?
+
+    document_uuids = SyncBackfill.uuids_for(Document, revisions.map(&:document_id))
+    revisions.map do |revision|
+      row = {
+        uuid:              revision.uuid,
+        id:                revision.id,
+        document_uuid:     document_uuids[revision.document_id],
+        document_id:       revision.document_id,
+        title:             revision.title,
+        cached_word_count: revision.cached_word_count,
+        saved_at:          revision.updated_at&.iso8601(3),
+        kept_at:           revision.created_at&.iso8601(3),
+        deleted_at:        revision.deleted_at&.iso8601(3),
+        version:           nil
+      }
+      row.merge!(body: revision.body, synopsis: revision.synopsis, notes_text: revision.notes_text) if with_text
+      row
+    end
+  end
+
   def serialize_folders(folders)
     parent_uuids = SyncBackfill.uuids_for(Folder, folders.map(&:parent_folder_id))
     folders.map { |folder| SyncSerializer.folder(folder, parent_folder_uuid: parent_uuids[folder.parent_folder_id]) }

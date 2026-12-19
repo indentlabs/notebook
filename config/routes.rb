@@ -587,11 +587,15 @@ Rails.application.routes.draw do
       get    '/pages/:content_type/:id',    to: 'pages#show'
       patch  '/pages/:content_type/:id',    to: 'pages#update'
       delete '/pages/:content_type/:id',    to: 'pages#destroy'
+      get    '/pages/:content_type/:id/changes', to: 'page_changes#index'
 
       # Offline sync for the mobile app (see Api::V1::SyncController, docs/mobile_sync.md)
       get    '/sync/pull',                  to: 'sync#pull'
       post   '/sync/push',                  to: 'sync#push'
       post   '/images',                     to: 'images#create'
+      get    '/documents/:document_id/revisions',     to: 'document_revisions#index'
+      get    '/documents/:document_id/revisions/:id', to: 'document_revisions#show'
+      delete '/documents/:document_id/revisions/:id', to: 'document_revisions#destroy'
 
       # Content index path
       Rails.application.config.content_types[:all].each do |content_type|

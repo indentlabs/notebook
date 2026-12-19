@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema.define(version: 2026_12_19_090000) do
+ActiveRecord::Schema.define(version: 2026_12_19_100000) do
 
   create_table "active_storage_attachments", force: :cascade do |t|
     t.string "name", null: false
@@ -1397,8 +1397,10 @@ ActiveRecord::Schema.define(version: 2026_12_19_090000) do
     t.datetime "created_at", precision: 6, null: false
     t.datetime "updated_at", precision: 6, null: false
     t.integer "cached_word_count"
+    t.string "uuid", limit: 36
     t.index ["document_id", "created_at"], name: "index_document_revisions_on_document_id_and_created_at"
     t.index ["document_id"], name: "index_document_revisions_on_document_id"
+    t.index ["uuid"], name: "index_document_revisions_on_uuid", unique: true
   end
 
   create_table "documents", force: :cascade do |t|
