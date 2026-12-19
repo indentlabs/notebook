@@ -1,0 +1,241 @@
+# Mobile app: sign-in and offline sync
+
+The Notebook.ai mobile app keeps a copy of the user's notebook in a local database, works
+offline, and syncs with these two endpoints, plus `POST /api/v1/images` for uploading gallery
+image files (see [Images](#images)). Everything else (books, the Stream) uses the regular
+`/api/v1` REST endpoints.
+
+| | |
+|---|---|
+| `GET /api/v1/sync/pull` | Everything that changed after a cursor |
+| `POST /api/v1/sync/push` | Apply the device's queued changes |
+| `POST /api/v1/images` | Upload a gallery image's file |
+| Code | `Api::V1::SyncController`, `Api::V1::ImagesController`, `SyncFeed`, `SyncPush`, `SyncSerializer`, `SyncWriting`, `SyncImages`, `Syncable`, `SyncableImage` |
+| Tests | `test/controllers/api/v1/sync_api_test.rb`, `test/controllers/api/v1/sync_writing_api_test.rb`, `test/controllers/api/v1/sync_images_api_test.rb`, `test/integration/mobile_app_oauth_test.rb` |
+
+## Signing in
+
+The app is a first-party OAuth client (`oauth_applications.first_party`). Create it in each
+environment with:
+
+    rake oauth:mobile_app
+    # options: MOBILE_APP_CLIENT_ID (default notebook-mobile),
+    #          MOBILE_APP_REDIRECT_URIS (default notebookai://oauth/callback, space separated)
+
+The app runs the normal authorization code flow with PKCE (S256) in a browser session:
+`/oauth/authorize?client_id=notebook-mobile&scope=read+write&...`, then `POST /oauth/token`.
+Because the client is first party, the user isn't shown a consent screen, the token always
+reaches every universe, and the token can delete pages (to the trash) and template fields.
+Personal access tokens and third-party apps (Claude, ChatGPT, ...) still can't delete anything
+(`ApiCredential#can_delete?`). Access tokens last an hour; refresh tokens rotate.
+
+Sync needs a token that reaches every universe (`403 insufficient_scope` otherwise). Pulling
+needs `read`; pushing needs `write`.
+
+## What syncs
+
+A device syncs the user's own pages, every page in universes they own or contribute to, the
+templates those pages use, and their field values. The same goes for documents and timelines
+(with their events); document folders are the user's own. Gallery images come with the page,
+document or timeline they're on. Nine collections:
+
+| Collection | Rows | Server tables |
+|---|---|---|
+| `pages` | Every page type, universes included (`type`: "Universe", "Character", ...) | `universes`, `characters`, ... |
+| `categories` | Template categories (`entity_type`: "Character", ...) | `attribute_categories` |
+| `fields` | Template fields, in a category (`category_uuid`) | `attribute_fields` |
+| `values` | One per page per field (`page_type` + `page_uuid`, `field_uuid`) | `attributes` |
+| `folders` | Document folders (`parent_folder_uuid`) | `folders` (context "Document") |
+| `documents` | Documents, in a folder (`folder_uuid`) and universe (`universe_uuid`) | `documents` |
+| `timelines` | Timelines (`universe_uuid`) | `timelines` |
+| `timeline_events` | Events on a timeline (`timeline_uuid`), ordered by `position` | `timeline_events` |
+| `images` | Gallery images on a page, document or timeline (`owner_type` + `owner_uuid`), ordered by `position` | `image_uploads`, `basil_commissions` (saved ones) |
+
+Documents, timelines and events carry their tags as a list (`tags: ["draft"]`); documents and
+events carry their linked pages as a list of page codes (`linked_pages: ["Character-12"]`),
+like link values. Changing a tag or a linked page on the website gives the row a new version.
+Document bodies are HTML, as the website's editor writes them.
+
+A pull's `collections` lists the collections the server syncs. An app that knows more than
+that (talking to an older server) keeps its changes to the others in its outbox.
+
+Templates of other people whose pages the user can see (universe owners and co-contributors)
+are included, since their pages use their own templates.
+
+Default template rows carry the key they have in `config/attributes/*.yml`: a category's `name`
+(`"overview"`) and a field's `source` (`"role"`, null for fields the user added). Both stay the
+same when the user renames the row, so a device can match its built-in default templates to the
+user's. Deleted template rows come in the pull too (with `deleted_at`), so a device can tell a
+field the user deleted from one they never had.
+
+Rows refer to each other by `uuid`. Integer `id`s are included for the REST API. Link values
+are stored as a JSON list of page codes with integer ids (`["Location-4"]`); match them to
+local pages by `type` + `id`. Tag values are tags joined by `,,,|||,,,`. The universe field's
+value is a universe id.
+
+Not synced yet: books (and their images), document revisions and analyses, document passwords, tags
+with colors, mentions ("mentioned in" backlinks). Use REST for those.
+
+## Pull
+
+    GET /api/v1/sync/pull?cursor=0&limit=500
+
+    {
+      "changes": { "pages": [...], "categories": [...], "fields": [...], "values": [...] },
+      "tombstones": [ { "collection": "pages", "type": "Universe", "uuid": "...", "id": 12, "reason": "access_lost", "version": 9001 } ],
+      "cursor": 9001,
+      "has_more": false
+    }
+
+Start at `cursor=0` and repeat with the returned `cursor` until `has_more` is false. Save the
+cursor and send it next time. `limit` is 1 to 1000 rows (default 500) across all collections.
+
+- Upsert every row by `uuid`. Rows with `deleted_at` set were moved to the trash: hide them
+  (they can be restored on the website, and come back with `deleted_at: null`).
+- Tombstones mean "drop this row":
+  - `deleted`: permanently deleted.
+  - `moved`: a page moved out of a universe the user only reached as a contributor.
+  - `access_lost`: the user was removed from a universe (`type` "Universe"). Drop the
+    universe and every page in it that the user doesn't own, with their values.
+- The cursor never moves past rows changed in the last 10 seconds, so a device may see the
+  same row twice. Upserts must be idempotent (they are, by uuid and `version`).
+- **A universe that newly appears** (the user was just added as a contributor) arrives as an
+  updated universe row, but its pages are older than the device's cursor. When a pull brings a
+  universe the device didn't have, pull that universe on its own from the start, with a
+  separate cursor: `GET /api/v1/sync/pull?universe_uuid=<uuid>&cursor=0`, until `has_more`
+  is false.
+
+Existing rows get their `uuid` and first `version` the first time they're pulled, so a first
+sync of a large account may be slower.
+
+## Push
+
+    POST /api/v1/sync/push
+    { "mutations": [
+      { "id": "m-001", "collection": "pages", "op": "upsert", "uuid": "<new uuid>",
+        "data": { "type": "Character", "name": "Mira", "universe_uuid": "<uuid>", "favorite": true } },
+      { "id": "m-002", "collection": "values", "op": "upsert", "uuid": "<new uuid>", "base_version": null,
+        "data": { "page_type": "Character", "page_uuid": "<uuid>", "field_uuid": "<uuid>", "value": "Smuggler" } }
+    ] }
+
+At most 100 mutations per push, applied in order, each in its own transaction. Create a page
+before the values and links that refer to it. Every mutation needs a device-made `id` (up to
+64 characters): pushes are idempotent by id, so retry freely after a dropped connection. Keep a
+change in the outbox until its result comes back.
+
+| collection | op | data |
+|---|---|---|
+| `pages` | upsert | `type` (required), `name`, `universe_uuid` (or `universe_id`, null for none), `favorite`, `archived`, `privacy` ("private"/"public", owner only) |
+| `pages` | delete | `type`. Moves the page to the trash. |
+| `values` | upsert | `page_type`, `page_uuid`, `field_uuid`, `value`. Links: a list of codes, which may use uuids (`"Location-<uuid>"`) for pages created offline. Tags: a list or delimited string. |
+| `values` | delete | Same as upsert; clears the value. |
+| `categories` | upsert | `entity_type` (new only), `label`, `icon`, `description`, `hidden`, `position` |
+| `categories` | delete | Not allowed for a category holding the name, universe or tags field. |
+| `fields` | upsert | `category_uuid` (required when new; moves the field otherwise), `label`, `field_type` ("text_area" or "link", new only), `field_options` (`linkable_types`), `description`, `hidden`, `position` |
+| `fields` | delete | Not allowed for name, universe and tags fields. Deleting a category's last field deletes the category, as on the website. |
+| `folders` | upsert | `title`, `parent_folder_uuid` (null for the top level) |
+| `folders` | delete | Deletes for good (folders have no trash). Documents and folders in it move up to its parent, as on the website. Gives a `deleted` tombstone. |
+| `documents` | upsert | `title`, `body` (HTML), `synopsis`, `notes_text`, `status` ("idea" ... "complete"), `folder_uuid`, `universe_uuid`, `favorite`, `archived`, `privacy` ("private"/"public"; a password can only be set on the website, and setting privacy removes one), `tags`, `linked_pages`. Owner only. |
+| `documents` | delete | Moves the document to the trash. Owner only. |
+| `timelines` | upsert | `name`, `subtitle`, `description`, `notes`, `private_notes`, `universe_uuid`, `favorite`, `archived`, `privacy` (owner only), `tags`. Creating one needs Premium, as on the website. A timeline made here gets no automatic first event: send it. |
+| `timelines` | delete | Moves the timeline to the trash. Owner only. |
+| `timeline_events` | upsert | `timeline_uuid` (new only), `title`, `time_label`, `end_time_label`, `description`, `notes`, `private_notes`, `event_type` (general, setup, exposition, inciting_incident, complication, obstacle, conflict, progress, revelation, transformation, climax, resolution, aftermath), `position` (1-based; moves the event and renumbers the rest), `tags`, `linked_pages` |
+| `timeline_events` | delete | Moves the event to the trash. |
+| `images` | upsert | `position` (1-based, across the whole gallery; renumbers the rest), `pinned` (default cover), `cover_for` (list of shapes), `focal_x`, `focal_y`, `crops` (a patch, see [Images](#images)), `notes`, `privacy` (uploads only). Only for an image that exists: upload new ones first. |
+| `images` | delete | Uploads are deleted for good (tombstone) and give back their upload space; Basil images move to the trash. First-party app only. |
+
+Results, in the same order:
+
+    { "results": [
+      { "id": "m-001", "status": "applied", "uuid": "...", "version": 9002, "record": { ...the row now... } },
+      { "id": "m-002", "status": "conflict", "uuid": "...", "client_uuid": "...", "overwritten_value": "Pilot", "record": {...} },
+      { "id": "m-003", "status": "rejected", "code": "page_deleted", "message": "...", "record": {...} }
+    ] }
+
+- `applied`: saved. Replace the local row with `record`.
+- `conflict`: saved, but someone changed this value after `base_version` (the version the
+  device last saw). Their value is in `overwritten_value` and in the page's changelog; show
+  "Edited on another device" with a way to view it.
+- `rejected`: not saved. Roll back the local change. `record` is the server's row when there is
+  one. Codes include `page_deleted` / `deleted` (delete wins: offer to keep the text in a
+  "Recovered" list), `forbidden`, `page_not_found`, `field_deleted`, `invalid_field`,
+  `invalid`. Rejected mutations aren't remembered, so a retry tries again.
+- `client_uuid` is set when the server already had a row for this (two devices both filled in
+  the same empty field offline). Re-key the local row from `client_uuid` to `uuid`.
+- `duplicate: true` marks a result replayed for a mutation id that was already applied.
+
+Pull again after pushing to pick up side effects (page names from the name field, links).
+
+## Images
+
+A page's gallery is the same on the website and in the app: uploaded images and saved Basil
+images, in order, with a default cover, covers for particular shapes, notes, privacy and
+framing (`docs/gallery_ux_plan.md`). The app creates an image by uploading its file; every
+other change goes through push.
+
+### Uploading
+
+    POST /api/v1/images   (multipart/form-data)
+      uuid        the image's uuid, made on the device (required)
+      owner_type  "Character", ..., "Document" or "Timeline"
+      owner_uuid  the owner's uuid (or owner_id)
+      file        the image
+      privacy     "public" (default) or "private"
+
+    201 { "image": { ...an images row... }, "remaining_kb": 48210 }
+
+The upload goes through the website's `ImageUploadService`: HEIC is converted to JPEG, files
+must be under 25 MB, and the file's size is charged against the user's upload space (`upload_space`
+in `GET /api/v1/me`). Uploading the same `uuid` again returns the stored image (`200`) without
+charging, so retry freely. Errors are `422` with a `code`: `out_of_bandwidth` (with
+`remaining_kb`), `too_large`, `not_an_image`, `invalid`; `404 owner_not_found`; `403 forbidden`.
+Push changes for a new image only after its upload succeeds.
+
+### The `images` row
+
+    { "uuid": "...", "id": 42, "kind": "upload", "owner_type": "Character", "owner_uuid": "...", "owner_id": 12,
+      "user_id": 1, "position": 1, "pinned": true, "cover_for": ["banner"],
+      "focal_x": 0.5, "focal_y": 0.3, "crops": { "banner": { "x": 0, "y": 0.1, "w": 1, "h": 0.33 } },
+      "notes": "At the docks", "privacy": "public", "width": 3024, "height": 4032, "byte_size": 912345,
+      "urls": { "square_sm": "...", "square": "...", "card": "...", "banner_sm": "...", "banner": "...",
+                "social": "...", "large": "...", "xlarge": "...", "original": "..." },
+      "framed_at": "2026-12-19T10:00:00Z", "created_at": "...", "updated_at": "...", "deleted_at": null, "version": 9100 }
+
+- `kind` is `upload` or `basil`. Basil images can be reordered, framed, covered and deleted, not created.
+- Shapes (`ImagePresets`): `banner` 3:1, `card` 3:2, `square` 1:1, `social` 40:21. A crop is a
+  rectangle in fractions of the original image and must have its shape's aspect ratio (2%
+  tolerance). A shape without a crop uses the largest rectangle of that shape centred on the
+  focal point.
+- `urls` are full URLs. The shape URLs are cut on the server after an upload or reframe; they're
+  `null` until then, and cut to the old framing while a reframe is processing (`framed_at`
+  changes when it's done, with a new version). Meanwhile draw the shape from `xlarge` yourself.
+- Cover resolution, as on the website: the image whose `cover_for` holds the shape, else the
+  `pinned` image, else the first image by `position`.
+- Private images are synced to everyone who can edit the page (owner and universe contributors).
+
+### Push rules
+
+- `crops` is a patch: listed shapes are set, `null` removes a shape's crop, shapes not listed
+  are kept. Send only the shapes the person changed, so crops made on two devices both survive.
+- `pinned: true` or a shape in `cover_for` takes that role from the page's other images, like
+  the website's cover buttons; those images get new versions. `pinned: false` clears the default cover.
+- `position` moves the image and renumbers the whole gallery 1..n; the others get new versions.
+- Notes, privacy and the focal point are last write wins.
+
+## How versions work (server side)
+
+`Syncable` (included in every page type, `Attribute`, `AttributeCategory`, `AttributeField`,
+`Document`, `Folder`, `Timeline`, `TimelineEvent`, `ImageUpload`, `BasilCommission`)
+sets `uuid` on create and gives a row a new `sync_version` on every save, soft delete and
+restore. Versions come from the `sync_version_seq` Postgres sequence (`SyncVersion`).
+
+Writes that skip callbacks (`update_all`, `update_column`, `delete_all`, `insert_all`) don't
+change the version, so devices won't see them until the row changes again. After a bulk
+update of synced rows, call `SyncVersion.bump_all!(relation)`. Template list reordering
+(acts_as_list) already does this (`sync_list_siblings`). Gallery cover changes and reordering
+(`ContentCoverService`, `GalleryImagesController#sort`) and finished crop regeneration
+(`ImageDerivativeService`) bump the images they touch (`SyncImages.bump_gallery!`).
+
+Tombstones (`SyncTombstone`) are written for permanent deletes, contributor removal and pages
+moved out of a shared universe. Applied pushes are remembered in `sync_mutations` for 30 days
+(`SyncMutation.prune!`).

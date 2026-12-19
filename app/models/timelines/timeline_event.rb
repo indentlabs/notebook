@@ -7,8 +7,10 @@ class TimelineEvent < ApplicationRecord
   has_many :word_count_updates, as: :entity
 
   include HasPageTags
+  include Syncable
 
   acts_as_list scope: [:timeline_id]
+  sync_list_siblings :timeline_id
   attr_accessor :skip_word_count_update
 
   # Events don't have their own edit page; they're edited on their timeline.

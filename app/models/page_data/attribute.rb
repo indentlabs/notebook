@@ -1,5 +1,6 @@
 class Attribute < ApplicationRecord
   acts_as_paranoid
+  include Syncable
 
   belongs_to :user
   belongs_to :attribute_field

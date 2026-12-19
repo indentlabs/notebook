@@ -1,0 +1,719 @@
+# POST /api/v1/sync/push: applies a device's queued offline changes, in order.
+# See docs/mobile_sync.md for the protocol.
+#
+# Each mutation is
+#
+#   { id: "<device-made id>", collection: "pages" | "values" | "categories" | "fields" |
+#     "folders" | "documents" | "timelines" | "timeline_events" | "images",
+#     op: "upsert" | "delete", uuid: "<row uuid>", base_version: <version the device last saw>,
+#     data: { ... } }
+#
+# and gets back a result with a status:
+#
+#   applied   - saved; `record` is the row as it is now
+#   conflict  - saved, but someone else changed the same value since base_version; the value
+#               they wrote is in `overwritten_value` (and in the page's changelog)
+#   rejected  - not saved; `code` and `message` say why, and `record` is the server's row when
+#               there is one (e.g. the page was deleted elsewhere: delete wins)
+#
+# Mutations are idempotent by id: a retried push gets the first answer back.
+class SyncPush
+  MAX_MUTATIONS = 100
+  COLLECTIONS   = %w[pages values categories fields folders documents timelines timeline_events images].freeze
+  CREATABLE_FIELD_TYPES = %w[text_area link].freeze
+
+  class Rejected < StandardError
+    attr_reader :code, :record
+
+    def initialize(code, message, record: nil)
+      super(message)
+      @code   = code
+      @record = record
+    end
+  end
+
+  attr_reader :credential, :user, :applied_count
+
+  def initialize(credential:)
+    @credential    = credential
+    @user          = credential.user
+    @applied_count = 0
+  end
+
+  def call(mutations)
+    Array(mutations).first(MAX_MUTATIONS).map { |mutation| apply(mutation) }
+  end
+
+  def apply(raw)
+    mutation    = (raw.respond_to?(:to_unsafe_h) ? raw.to_unsafe_h : raw.to_h).with_indifferent_access
+    mutation_id = mutation[:id].to_s
+    return rejected(mutation_id, Rejected.new('invalid_mutation', 'Every mutation needs an id of at most 64 characters.')) if mutation_id.blank? || mutation_id.length > 64
+
+    prior = SyncMutation.find_by(user_id: user.id, mutation_id: mutation_id)
+    return prior.result.merge('duplicate' => true) if prior
+
+    result = begin
+      ActiveRecord::Base.transaction(requires_new: true) { dispatch(mutation) }
+    rescue Rejected => e
+      return rejected(mutation_id, e)
+    rescue PageWriter::Forbidden => e
+      return rejected(mutation_id, Rejected.new('forbidden', e.message))
+    rescue PageWriter::InvalidField => e
+      return rejected(mutation_id, Rejected.new('invalid_field', e.message))
+    rescue ActiveRecord::RecordInvalid => e
+      return rejected(mutation_id, Rejected.new('invalid', e.record.errors.full_messages.to_sentence))
+    end
+
+    result = { id: mutation_id }.merge(result).as_json
+    @applied_count += 1
+    begin
+      SyncMutation.create!(user: user, mutation_id: mutation_id, result: result)
+    rescue ActiveRecord::RecordNotUnique
+      # The same mutation was applied by a concurrent push; the first answer stands
+      return SyncMutation.find_by(user_id: user.id, mutation_id: mutation_id).result.merge('duplicate' => true)
+    end
+    result
+  end
+
+  private
+
+  def dispatch(mutation)
+    collection = mutation[:collection].to_s
+    op         = mutation[:op].to_s
+    uuid       = mutation[:uuid].to_s.downcase
+    data       = (mutation[:data] || {}).to_h.with_indifferent_access
+
+    raise Rejected.new('invalid_mutation', "Unknown collection \"#{collection}\". Use one of: #{COLLECTIONS.join(', ')}.") unless COLLECTIONS.include?(collection)
+    raise Rejected.new('invalid_mutation', 'op must be "upsert" or "delete".') unless %w[upsert delete].include?(op)
+    raise Rejected.new('invalid_mutation', 'uuid must be a UUID.') unless Syncable.valid_uuid?(uuid)
+
+    base_version = mutation[:base_version].presence&.to_i
+    send("#{op}_#{collection.singularize}", uuid, data, base_version)
+  end
+
+  # --- pages (every page type, including universes) ---
+
+  def upsert_page(uuid, data, _base_version)
+    klass = page_class!(data[:type])
+    page  = klass.with_deleted.find_by(uuid: uuid)
+    return applied(create_page!(klass, uuid, data)) if page.nil?
+
+    check_page_readable!(page)
+    raise Rejected.new('deleted', 'This page was deleted.', record: page) if page.deleted?
+    raise PageWriter::Forbidden, "You don't have permission to edit that." unless page.updatable_by?(user)
+
+    writer = PageWriter.new(page, user: user, scope: credential.universe_scope)
+    values = {}
+
+    if data.key?(:name) && data[:name].to_s != page.name.to_s
+      writer.name_field ? values[writer.name_field.id] = data[:name].to_s : page.update!(name: data[:name].to_s)
+    end
+
+    if klass != Universe && (data.key?(:universe_uuid) || data.key?(:universe_id))
+      universe_id = resolve_universe_id(data)
+      if universe_id != page.universe_id
+        raise PageWriter::Forbidden, "This page's template has no universe field." unless writer.universe_field
+
+        values[writer.universe_field.id] = universe_id || 0
+      end
+    end
+
+    writer.write!(values) if values.any?
+    apply_page_flags!(page, data)
+    applied(page.reload)
+  end
+
+  def create_page!(klass, uuid, data)
+    page = PageWriter.create!(
+      content_class: klass,
+      user:          user,
+      name:          data[:name],
+      universe_id:   klass == Universe ? nil : resolve_universe_id(data),
+      scope:         credential.universe_scope,
+      uuid:          uuid
+    )
+    apply_page_flags!(page, data)
+    page.reload
+  end
+
+  def apply_page_flags!(page, data)
+    updates = {}
+    updates[:favorite]    = ActiveModel::Type::Boolean.new.cast(data[:favorite]) || false if data.key?(:favorite) && page.has_attribute?(:favorite)
+    updates[:archived_at] = (ActiveModel::Type::Boolean.new.cast(data[:archived]) ? (page.archived_at || Time.current) : nil) if data.key?(:archived) && page.has_attribute?(:archived_at)
+    if data.key?(:privacy) && page.has_attribute?(:privacy)
+      raise PageWriter::Forbidden, "Only the page's owner can change its privacy." unless page.user_id == user.id
+      raise Rejected.new('invalid', 'privacy must be "private" or "public".') unless %w[private public].include?(data[:privacy].to_s)
+
+      updates[:privacy] = data[:privacy].to_s
+    end
+    page.update!(updates) if updates.any?
+  end
+
+  def delete_page(uuid, data, _base_version)
+    klass = page_class!(data[:type])
+    page  = klass.with_deleted.find_by(uuid: uuid)
+    return { status: 'applied', uuid: uuid } if page.nil?
+
+    check_page_readable!(page)
+    raise Rejected.new('forbidden', 'Pages can only be deleted on the website or in the Notebook.ai app.') unless credential.can_delete?
+    raise PageWriter::Forbidden, "Only the page's owner can delete it." unless user.can_delete?(page)
+
+    page.destroy unless page.deleted?
+    applied(klass.with_deleted.find(page.id))
+  end
+
+  # --- field values ---
+
+  def upsert_value(uuid, data, base_version, clearing: false)
+    page = find_page!(data[:page_type], data[:page_uuid])
+    raise Rejected.new('page_deleted', 'The page was deleted.', record: page) if page.deleted?
+    raise PageWriter::Forbidden, "You don't have permission to edit that." unless page.updatable_by?(user)
+
+    field = AttributeField.with_deleted.find_by(uuid: data[:field_uuid].to_s.downcase)
+    raise Rejected.new('field_not_found', 'No such field.') if field.nil?
+    raise Rejected.new('field_deleted', 'That field was deleted from the template.', record: field) if field.deleted?
+    unless field.user_id == page.user_id && AttributeCategory.with_deleted.where(id: field.attribute_category_id, entity_type: page.class.content_name).exists?
+      raise Rejected.new('field_not_on_template', "That field isn't on this page's template.")
+    end
+
+    existing = Attribute.find_by(entity_type: page.class.name, entity_id: page.id, attribute_field_id: field.id)
+    previous_value   = existing&.value
+    previous_version = existing&.sync_version
+
+    value  = clearing ? '' : resolve_value(field, data[:value])
+    writer = PageWriter.new(page, user: user, scope: credential.universe_scope)
+    attribute = if writer.fields.include?(field)
+      writer.write_field!(field, value, value_uuid: uuid)
+    else
+      # A hidden field (or one in a hidden category): keep the value, as the website does
+      writer.save_value!(field, value.is_a?(Array) ? value.to_json : value.to_s, value_uuid: uuid)
+    end
+    attribute.reload
+
+    result = applied(attribute)
+    result[:client_uuid] = uuid if attribute.uuid != uuid
+    if base_version && existing && previous_version.to_i > base_version && previous_value != attribute.value
+      result[:status]            = 'conflict'
+      result[:overwritten_value] = previous_value
+    end
+    result
+  end
+
+  # Values aren't deleted, only cleared
+  def delete_value(uuid, data, base_version)
+    upsert_value(uuid, data, base_version, clearing: true)
+  end
+
+  # Link values may name pages by uuid ("Character-<uuid>"), since a device can link to a page
+  # it created offline; the universe field may hold a universe uuid.
+  def resolve_value(field, value)
+    case field.field_type
+    when 'link'
+      Array(value).map do |code|
+        type, id = code.to_s.strip.split('-', 2)
+        next code.to_s.strip unless Syncable.valid_uuid?(id)
+
+        klass  = PageWriter.content_class(type)
+        linked = klass&.find_by(uuid: id.downcase)
+        raise Rejected.new('link_not_found', "Can't link to #{code}: no such page.") unless linked
+
+        "#{klass.name}-#{linked.id}"
+      end
+    when 'universe'
+      next_value = value.to_s
+      if Syncable.valid_uuid?(next_value)
+        Universe.find_by(uuid: next_value.downcase)&.id || raise(Rejected.new('universe_not_found', 'No such universe.'))
+      else
+        next_value
+      end
+    else
+      value.is_a?(Array) && field.field_type == 'tags' ? value : value.to_s
+    end
+  end
+
+  # --- templates: categories and fields ---
+
+  def upsert_category(uuid, data, _base_version)
+    category = AttributeCategory.with_deleted.find_by(uuid: uuid)
+
+    if category.nil?
+      entity_class = PageWriter.content_class(data[:entity_type])
+      raise Rejected.new('invalid', 'entity_type must be a page type, like "Character".') unless entity_class && entity_class.name.casecmp?(data[:entity_type].to_s)
+      raise Rejected.new('invalid', 'A category needs a label.') if data[:label].blank?
+
+      category = AttributeCategory.create!(
+        user:        user,
+        entity_type: entity_class.content_name,
+        label:       data[:label].to_s,
+        icon:        data[:icon].presence,
+        description: data[:description].presence,
+        hidden:      ActiveModel::Type::Boolean.new.cast(data[:hidden]) || false,
+        uuid:        uuid
+      )
+    else
+      raise PageWriter::Forbidden, 'You can only change your own templates.' unless category.user_id == user.id
+      raise Rejected.new('deleted', 'This category was deleted.', record: category) if category.deleted?
+
+      updates = data.slice(:label, :icon, :description).transform_values(&:to_s)
+      updates[:hidden] = ActiveModel::Type::Boolean.new.cast(data[:hidden]) || false if data.key?(:hidden)
+      category.update!(updates) if updates.any?
+    end
+
+    category.insert_at(data[:position].to_i) if data[:position].present? && data[:position].to_i != category.position
+    applied(category.reload)
+  end
+
+  def delete_category(uuid, _data, _base_version)
+    category = AttributeCategory.with_deleted.find_by(uuid: uuid)
+    return { status: 'applied', uuid: uuid } if category.nil?
+    raise PageWriter::Forbidden, 'You can only change your own templates.' unless category.user_id == user.id
+    raise Rejected.new('forbidden', 'Template categories can only be deleted on the website or in the Notebook.ai app.') unless credential.can_delete?
+
+    if category.attribute_fields.where(field_type: AttributeField::UNDELETEABLE_FIELD_TYPES).exists?
+      raise Rejected.new('forbidden', "This category holds the page's name, universe or tags field, so it can't be deleted. Hide it instead.")
+    end
+
+    category.destroy unless category.deleted?
+    applied(AttributeCategory.with_deleted.find(category.id))
+  end
+
+  def upsert_field(uuid, data, _base_version)
+    field = AttributeField.with_deleted.find_by(uuid: uuid)
+    category = data[:category_uuid].present? ? AttributeCategory.find_by(uuid: data[:category_uuid].to_s.downcase) : nil
+    if data[:category_uuid].present? && (category.nil? || category.user_id != user.id)
+      raise Rejected.new('category_not_found', 'No such category in your templates.')
+    end
+
+    if field.nil?
+      raise Rejected.new('invalid', 'A new field needs a category_uuid.') if category.nil?
+      raise Rejected.new('invalid', 'A field needs a label.') if data[:label].blank?
+
+      field_type = data[:field_type].presence || 'text_area'
+      raise Rejected.new('invalid', "field_type must be one of: #{CREATABLE_FIELD_TYPES.join(', ')}.") unless CREATABLE_FIELD_TYPES.include?(field_type)
+
+      field = AttributeField.create!(
+        user:                 user,
+        attribute_category:   category,
+        label:                data[:label].to_s,
+        field_type:           field_type,
+        field_options:        field_options_param(data),
+        description:          data[:description].presence,
+        hidden:               ActiveModel::Type::Boolean.new.cast(data[:hidden]) || false,
+        migrated_from_legacy: true,
+        uuid:                 uuid
+      )
+    else
+      raise PageWriter::Forbidden, 'You can only change your own templates.' unless field.user_id == user.id
+      raise Rejected.new('deleted', 'This field was deleted.', record: field) if field.deleted?
+
+      updates = data.slice(:label, :description).transform_values(&:to_s)
+      updates[:hidden]                = ActiveModel::Type::Boolean.new.cast(data[:hidden]) || false if data.key?(:hidden)
+      updates[:field_options]         = field_options_param(data) if data.key?(:field_options)
+      updates[:attribute_category_id] = category.id if category && category.entity_type == field.attribute_category&.entity_type
+      updates[:migrated_from_legacy]  = true
+      field.update!(updates)
+    end
+
+    field.insert_at(data[:position].to_i) if data[:position].present? && data[:position].to_i != field.position
+    applied(field.reload)
+  end
+
+  def delete_field(uuid, _data, _base_version)
+    field = AttributeField.with_deleted.find_by(uuid: uuid)
+    return { status: 'applied', uuid: uuid } if field.nil?
+    raise PageWriter::Forbidden, 'You can only change your own templates.' unless field.user_id == user.id
+    raise Rejected.new('forbidden', 'Template fields can only be deleted on the website or in the Notebook.ai app.') unless credential.can_delete?
+    raise Rejected.new('forbidden', "The #{field.field_type} field can't be deleted. Hide it instead.") if AttributeField::UNDELETEABLE_FIELD_TYPES.include?(field.field_type)
+
+    unless field.deleted?
+      category = field.attribute_category
+      field.destroy
+      # As on the website, a category left with no fields goes too
+      category.destroy if category && category.attribute_fields.empty?
+    end
+    applied(AttributeField.with_deleted.find(field.id))
+  end
+
+  def field_options_param(data)
+    options = data[:field_options].respond_to?(:to_h) ? data[:field_options].to_h : {}
+    options = options.slice('linkable_types', :linkable_types).transform_keys(&:to_s)
+    if options['linkable_types']
+      options['linkable_types'] = Array(options['linkable_types']).map(&:to_s).select { |type| PageWriter.content_class(type)&.name == type }
+    end
+    options
+  end
+
+  # --- writing: folders, documents, timelines, timeline events ---
+
+  def upsert_folder(uuid, data, _base_version)
+    folder = Folder.find_by(uuid: uuid)
+    if folder
+      raise PageWriter::Forbidden, 'You can only change your own folders.' unless folder.user_id == user.id
+    else
+      folder = Folder.new(user: user, uuid: uuid, context: 'Document')
+    end
+
+    folder.title = data[:title].to_s if data.key?(:title)
+    if data.key?(:parent_folder_uuid) || data.key?(:parent_folder_id)
+      parent = find_folder(data[:parent_folder_uuid], data[:parent_folder_id])
+      raise Rejected.new('invalid', "A folder can't go inside itself.") if parent && folder_ancestor?(folder, parent)
+
+      folder.parent_folder_id = parent&.id
+    end
+    folder.save!
+    applied(folder.reload)
+  end
+
+  # Folders have no trash, so this deletes for good. Like the website, what was in the folder
+  # moves up to its parent.
+  def delete_folder(uuid, _data, _base_version)
+    folder = Folder.find_by(uuid: uuid)
+    return { status: 'applied', uuid: uuid } if folder.nil?
+    raise PageWriter::Forbidden, 'You can only change your own folders.' unless folder.user_id == user.id
+
+    moved = Document.with_deleted.where(folder_id: folder.id).pluck(:id)
+    Document.with_deleted.where(id: moved).update_all(folder_id: folder.parent_folder_id)
+    SyncVersion.bump_all!(Document.with_deleted.where(id: moved))
+    Folder.where(parent_folder_id: folder.id).find_each { |child| child.update!(parent_folder_id: folder.parent_folder_id) }
+    folder.destroy!
+    { status: 'applied', uuid: uuid }
+  end
+
+  def upsert_document(uuid, data, _base_version)
+    document = Document.with_deleted.find_by(uuid: uuid)
+    if document.nil?
+      document = Document.new(user: user, uuid: uuid)
+    else
+      check_readable!(document)
+      raise Rejected.new('deleted', 'This document was deleted.', record: document) if document.deleted?
+      raise PageWriter::Forbidden, "You don't have permission to edit that." unless document.updatable_by?(user)
+    end
+
+    %i[title body synopsis notes_text].each { |key| document[key] = data[key] if data.key?(key) }
+    document.status   = data[:status].to_s if data.key?(:status) && Document.statuses.key?(data[:status].to_s)
+    document.favorite = ActiveModel::Type::Boolean.new.cast(data[:favorite]) || false if data.key?(:favorite)
+    document.archived_at = (ActiveModel::Type::Boolean.new.cast(data[:archived]) ? (document.archived_at || Time.current) : nil) if data.key?(:archived)
+    if data.key?(:folder_uuid) || data.key?(:folder_id)
+      folder = find_folder(data[:folder_uuid], data[:folder_id])
+      document.folder_id = folder&.id
+    end
+    assign_universe!(document, data)
+    if data.key?(:privacy)
+      privacy = data[:privacy].to_s
+      raise Rejected.new('invalid', 'privacy must be "private" or "public". Set a password on the website.') unless %w[private public].include?(privacy)
+
+      if document.password_protected?
+        document.remove_password_protection(privacy) || raise(ActiveRecord::RecordInvalid, document)
+      else
+        document.privacy = privacy
+      end
+    end
+
+    document.save!
+    SyncWriting.write_tags!(document, data[:tags], user) if data.key?(:tags)
+    SyncWriting.write_document_links!(document, data[:linked_pages], user) if data.key?(:linked_pages)
+    applied(document.reload)
+  end
+
+  def delete_document(uuid, _data, _base_version)
+    document = Document.with_deleted.find_by(uuid: uuid)
+    return { status: 'applied', uuid: uuid } if document.nil?
+
+    check_readable!(document)
+    raise Rejected.new('forbidden', 'Documents can only be deleted on the website or in the Notebook.ai app.') unless credential.can_delete?
+    raise PageWriter::Forbidden, "Only the document's owner can delete it." unless document.user_id == user.id
+
+    document.destroy unless document.deleted?
+    applied(Document.with_deleted.find(document.id))
+  end
+
+  def upsert_timeline(uuid, data, _base_version)
+    timeline = Timeline.with_deleted.find_by(uuid: uuid)
+    if timeline.nil?
+      raise PageWriter::Forbidden, 'Creating timelines needs a Premium account.' unless user.can_create?(Timeline)
+
+      # The app sends the new timeline's first event itself
+      timeline = Timeline.new(user: user, uuid: uuid, skip_first_event: true)
+    else
+      check_readable!(timeline)
+      raise Rejected.new('deleted', 'This timeline was deleted.', record: timeline) if timeline.deleted?
+      raise PageWriter::Forbidden, "You don't have permission to edit that." unless timeline.updatable_by?(user)
+    end
+
+    %i[name subtitle description notes private_notes].each { |key| timeline[key] = data[key] if data.key?(key) }
+    timeline.favorite    = ActiveModel::Type::Boolean.new.cast(data[:favorite]) || false if data.key?(:favorite)
+    timeline.archived_at = (ActiveModel::Type::Boolean.new.cast(data[:archived]) ? (timeline.archived_at || Time.current) : nil) if data.key?(:archived)
+    assign_universe!(timeline, data)
+    if data.key?(:privacy)
+      raise PageWriter::Forbidden, "Only the timeline's owner can change its privacy." unless timeline.user_id == user.id
+      raise Rejected.new('invalid', 'privacy must be "private" or "public".') unless %w[private public].include?(data[:privacy].to_s)
+
+      timeline.privacy = data[:privacy].to_s
+    end
+
+    timeline.save!
+    SyncWriting.write_tags!(timeline, data[:tags], user) if data.key?(:tags)
+    applied(timeline.reload)
+  end
+
+  def delete_timeline(uuid, _data, _base_version)
+    timeline = Timeline.with_deleted.find_by(uuid: uuid)
+    return { status: 'applied', uuid: uuid } if timeline.nil?
+
+    check_readable!(timeline)
+    raise Rejected.new('forbidden', 'Timelines can only be deleted on the website or in the Notebook.ai app.') unless credential.can_delete?
+    raise PageWriter::Forbidden, "Only the timeline's owner can delete it." unless timeline.user_id == user.id
+
+    timeline.destroy unless timeline.deleted?
+    applied(Timeline.with_deleted.find(timeline.id))
+  end
+
+  def upsert_timeline_event(uuid, data, _base_version)
+    event = TimelineEvent.with_deleted.find_by(uuid: uuid)
+    if event.nil?
+      timeline = find_timeline!(data[:timeline_uuid], data[:timeline_id])
+      event = timeline.timeline_events.build(uuid: uuid)
+    else
+      timeline = Timeline.with_deleted.find_by(id: event.timeline_id)
+      check_readable!(timeline)
+      raise Rejected.new('deleted', 'This event was deleted.', record: event) if event.deleted?
+    end
+    raise Rejected.new('deleted', 'The timeline was deleted.', record: timeline) if timeline.deleted?
+    raise PageWriter::Forbidden, "You don't have permission to edit that." unless timeline.updatable_by?(user)
+
+    %i[title time_label end_time_label description notes private_notes].each { |key| event[key] = data[key] if data.key?(key) }
+    event.event_type       = data[:event_type].to_s if data.key?(:event_type)
+    event.importance_level = data[:importance_level].to_s if data[:importance_level].present?
+    event.status           = data[:status].to_s if data[:status].present?
+    event.save!
+    event.insert_at(data[:position].to_i) if data[:position].present? && data[:position].to_i != event.position
+
+    SyncWriting.write_tags!(event, data[:tags], user) if data.key?(:tags)
+    SyncWriting.write_event_links!(event, data[:linked_pages], user) if data.key?(:linked_pages)
+    applied(event.reload)
+  end
+
+  # Moves the event to the trash, as on the website
+  def delete_timeline_event(uuid, _data, _base_version)
+    event = TimelineEvent.with_deleted.find_by(uuid: uuid)
+    return { status: 'applied', uuid: uuid } if event.nil?
+
+    timeline = Timeline.with_deleted.find_by(id: event.timeline_id)
+    check_readable!(timeline)
+    raise PageWriter::Forbidden, "You don't have permission to edit that." unless timeline.updatable_by?(user)
+
+    event.destroy unless event.deleted?
+    applied(TimelineEvent.with_deleted.find(event.id))
+  end
+
+  # --- images (gallery uploads and saved Basil images) ---
+  #
+  # A new image is created by uploading its file (POST /api/v1/images), not by push. Push
+  # changes its order, covers, framing, notes and privacy, or deletes it.
+
+  def upsert_image(uuid, data, _base_version)
+    image = find_image!(uuid)
+    raise Rejected.new('deleted', 'This image was deleted.', record: image) if image.try(:deleted_at).present?
+
+    owner = image_owner!(image)
+    image.notes   = data[:notes].to_s if data.key?(:notes)
+    image.privacy = (%w[public private].include?(data[:privacy].to_s) ? data[:privacy].to_s : 'public') if data.key?(:privacy) && image.is_a?(ImageUpload)
+    image.focal_x = data[:focal_x] if data.key?(:focal_x)
+    image.focal_y = data[:focal_y] if data.key?(:focal_y)
+    image.crops   = SyncImages.merged_crops(image, data[:crops]) if data[:crops].is_a?(Hash)
+    image.save!
+    changes = GalleryActivity.changes_from(image)
+    GalleryActivity.record!(owner, user: user, action: :image_updated, image: image, changes: changes) if changes.any?
+
+    apply_image_covers!(image, owner, data)
+    SyncImages.move!(image, data[:position]) if data[:position].present? && data[:position].to_i != image.reload.position
+
+    applied(image.reload)
+  end
+
+  def delete_image(uuid, _data, _base_version)
+    image = ImageUpload.find_by(uuid: uuid) || BasilCommission.with_deleted.find_by(uuid: uuid)
+    return { status: 'applied', uuid: uuid } if image.nil? || image.try(:deleted_at).present?
+
+    raise Rejected.new('forbidden', 'Images can only be deleted on the website or in the Notebook.ai app.') unless credential.can_delete?
+
+    owner = image_owner!(image)
+    image.destroy!
+    GalleryActivity.record!(owner, user: user, action: :image_removed, image: image)
+    SyncImages.bump_gallery!(owner)
+
+    # Uploads are gone for good (devices get a tombstone); Basil images are soft-deleted
+    image.is_a?(BasilCommission) ? applied(BasilCommission.with_deleted.find(image.id)) : { status: 'applied', uuid: uuid }
+  end
+
+  def find_image!(uuid)
+    image = ImageUpload.find_by(uuid: uuid) || BasilCommission.with_deleted.where.not(saved_at: nil).find_by(uuid: uuid)
+    raise Rejected.new('image_not_found', 'No such image. Upload its file first with POST /api/v1/images.') unless image
+
+    image
+  end
+
+  # The page the image is on, after checking the user may manage its gallery
+  def image_owner!(image)
+    owner = image.sync_owner
+    raise Rejected.new('page_not_found', 'No such page.') unless owner && SyncableImage.owner_class(owner.class.name)
+
+    check_readable!(owner)
+    raise Rejected.new('deleted', 'The page this image is on was deleted.', record: image) if owner.try(:deleted?)
+    raise PageWriter::Forbidden, "You don't have permission to change this page's images." unless ContentImageAuthorization.can_manage?(user, owner)
+    raise PageWriter::Forbidden, "This connection can't change that page." if owner.respond_to?(:universe_id) && !credential.covers?(owner)
+
+    owner
+  end
+
+  # `pinned` (the default cover) and `cover_for` (the cover for particular shapes) work like
+  # the website's cover buttons: taking a role clears it from the page's other images.
+  def apply_image_covers!(image, owner, data)
+    changed = false
+
+    if data.key?(:pinned) && ActiveModel::Type::Boolean.new.cast(data[:pinned]) != (image.pinned == true)
+      ContentCoverService.toggle!(image)
+      changed = true
+    end
+
+    if data.key?(:cover_for)
+      wanted = Array(data[:cover_for]).map(&:to_s).select { |key| ImagePresets.valid?(key) }.uniq
+      current = image.reload.cover_for
+      ((wanted - current) + (current - wanted)).each do |preset|
+        ContentCoverService.toggle!(image, preset: preset)
+        changed = true
+      end
+    end
+
+    return unless changed
+
+    GalleryActivity.record!(owner, user: user, action: :cover_changed, image: image, changes: { 'cover' => [nil, 'changed'] })
+  end
+
+  def find_folder(folder_uuid, folder_id)
+    return nil if folder_uuid.blank? && folder_id.blank?
+
+    folder = folder_uuid.present? ? Folder.find_by(uuid: folder_uuid.to_s.downcase) : Folder.find_by(id: folder_id.to_i)
+    raise Rejected.new('folder_not_found', 'No such folder.') unless folder && folder.user_id == user.id
+
+    folder
+  end
+
+  def folder_ancestor?(folder, candidate)
+    seen = Set.new
+    while candidate && seen.add?(candidate.id)
+      return true if folder.persisted? && candidate.id == folder.id
+
+      candidate = candidate.parent_folder
+    end
+    false
+  end
+
+  def find_timeline!(timeline_uuid, timeline_id)
+    timeline = timeline_uuid.present? ? Timeline.with_deleted.find_by(uuid: timeline_uuid.to_s.downcase) : Timeline.with_deleted.find_by(id: timeline_id.to_i)
+    raise Rejected.new('page_not_found', 'No such timeline.') unless timeline
+
+    check_readable!(timeline)
+    timeline
+  end
+
+  # Documents and timelines keep their universe in a column (no universe field)
+  def assign_universe!(record, data)
+    return unless data.key?(:universe_uuid) || data.key?(:universe_id)
+
+    universe_id = resolve_universe_id(data)
+    return if universe_id == record.universe_id
+
+    if record.persisted? && record.user_id != user.id
+      raise PageWriter::Forbidden, "Only the owner can move this to another universe."
+    end
+    raise PageWriter::Forbidden, "You can only use your own universes and ones you contribute to." unless record.can_move_to_universe?(universe_id)
+    raise PageWriter::Forbidden, "This connection can't use that universe." unless credential.covers_universe_id?(universe_id)
+
+    record.universe_id = universe_id
+  end
+
+  def check_readable!(record)
+    return if record.user_id == user.id
+    return if !record.deleted? && record.readable_by?(user)
+    return if record.deleted? && universe_accessible?(record)
+
+    raise Rejected.new('page_not_found', 'No such page.')
+  end
+
+  # --- helpers ---
+
+  def page_class!(type)
+    klass = PageWriter.content_class(type)
+    raise Rejected.new('invalid', "Unknown page type \"#{type}\".") unless klass && klass.name == type.to_s
+
+    klass
+  end
+
+  def find_page!(type, uuid)
+    klass = page_class!(type)
+    page  = klass.with_deleted.find_by(uuid: uuid.to_s.downcase)
+    raise Rejected.new('page_not_found', "No #{type} with uuid #{uuid}.") if page.nil?
+
+    check_page_readable!(page)
+    page
+  end
+
+  def check_page_readable!(page)
+    return if page.user_id == user.id && credential.covers?(page)
+    return if !page.deleted? && page.readable_by?(user) && credential.covers?(page)
+    return if page.deleted? && universe_accessible?(page)
+
+    raise Rejected.new('page_not_found', 'No such page.')
+  end
+
+  def universe_accessible?(page)
+    universe_id = page.is_a?(Universe) ? page.id : page.try(:universe_id)
+    universe_id.present? && (Universe.with_deleted.where(id: universe_id, user_id: user.id).exists? || Contributor.where(universe_id: universe_id, user_id: user.id).exists?)
+  end
+
+  def resolve_universe_id(data)
+    if data[:universe_uuid].present?
+      universe = Universe.find_by(uuid: data[:universe_uuid].to_s.downcase)
+      raise Rejected.new('universe_not_found', 'No such universe.') unless universe
+
+      universe.id
+    elsif data[:universe_id].present?
+      data[:universe_id].to_i
+    end
+  end
+
+  def applied(record)
+    { status: 'applied', uuid: record.uuid, version: record.sync_version, record: serialize(record) }
+  end
+
+  def rejected(mutation_id, error)
+    {
+      id:      mutation_id,
+      status:  'rejected',
+      code:    error.code,
+      message: error.message,
+      record:  error.record && serialize(error.record)
+    }.compact.as_json
+  end
+
+  def serialize(record)
+    case record
+    when Document      then SyncWriting.serialize_documents([record]).first
+    when Folder        then SyncWriting.serialize_folders([record]).first
+    when Timeline      then SyncWriting.serialize_timelines([record]).first
+    when TimelineEvent then SyncWriting.serialize_timeline_events([record]).first
+    when ImageUpload, BasilCommission then SyncImages.serialize([record]).first
+    when AttributeCategory then SyncSerializer.category(record)
+    when AttributeField
+      SyncSerializer.field(record, category_uuid: SyncBackfill.uuids_for(AttributeCategory, [record.attribute_category_id])[record.attribute_category_id])
+    when Attribute
+      page_uuid  = SyncBackfill.uuids_for(record.entity_type.constantize, [record.entity_id])[record.entity_id]
+      field_uuid = SyncBackfill.uuids_for(AttributeField, [record.attribute_field_id])[record.attribute_field_id]
+      SyncSerializer.value(record, page_uuid: page_uuid, field_uuid: field_uuid)
+    else
+      universe_id = record.is_a?(Universe) ? nil : record.try(:universe_id)
+      SyncSerializer.page(record, universe_uuid: SyncBackfill.uuids_for(Universe, [universe_id])[universe_id])
+    end
+  end
+end

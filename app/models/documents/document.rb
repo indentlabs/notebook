@@ -25,6 +25,7 @@ class Document < ApplicationRecord
   include HasPageTags
   include BelongsToUniverse
   include HasPrivacy
+  include Syncable
   include RequiresConfirmedEmailToPublish
 
   PRIVACY_LABELS = {
