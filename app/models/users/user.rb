@@ -80,6 +80,8 @@ class User < ApplicationRecord
   end
 
   has_many :user_blockings,               dependent: :destroy
+  has_many :push_devices,                 dependent: :destroy
+  has_many :forum_reports,                dependent: :destroy
   has_many :blocked_users,                through: :user_blockings, source: :blocked_user
   def blocked_by_users
     @cached_blocked_by_users ||= User.joins(:user_blockings).where(user_blockings: { blocked_user_id: self.id })
