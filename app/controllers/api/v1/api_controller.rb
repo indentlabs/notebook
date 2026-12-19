@@ -6,6 +6,7 @@ module Api
       skip_forgery_protection if: :bearer_token_present?
 
       before_action :initialize_updates_used_tracker
+      before_action { Current.request_base_url = request.base_url }
       before_action :authenticate_api_user!
       before_action :track_usage!
       before_action :require_write_scope!, unless: -> { request.get? || request.head? }

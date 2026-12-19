@@ -32,7 +32,8 @@ module Api
           premium:       @current_api_user.on_premium_plan?,
           content_types: content_type_summaries,
           token_scopes:  @credential.scopes,
-          universes:     @credential.universe_scope.describe
+          universes:     @credential.universe_scope.describe,
+          upload_space:  upload_space
         }
       end
 
@@ -119,6 +120,14 @@ module Api
       end
 
       private
+
+      # Gallery upload space, in kilobytes: what's left, what the user's images take up, and the
+      # two together (which grows with Premium and referrals).
+      def upload_space
+        used = ImageUpload.where(user_id: @current_api_user.id).sum('(COALESCE(src_file_size, 0) + 999) / 1000').to_i
+        remaining = [@current_api_user.upload_bandwidth_kb.to_i, 0].max
+        { remaining_kb: remaining, used_kb: used, total_kb: remaining + used }
+      end
 
       def set_content_class
         @content_class = PageWriter.content_class(params[:content_type])

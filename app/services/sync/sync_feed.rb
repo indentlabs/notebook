@@ -3,7 +3,8 @@
 #
 # A device syncs the user's own pages plus every page in universes they own or contribute to,
 # the templates (categories and fields) those pages use, and their field values. Documents and
-# timelines (with their events) follow the same rule; document folders are the user's own. Rows are
+# timelines (with their events) follow the same rule; document folders are the user's own.
+# Gallery images come with the page, document or timeline they're on. Rows are
 # returned in sync_version order across all collections, soft-deleted rows included (with
 # deleted_at set), along with tombstones for rows the device must drop.
 #
@@ -68,10 +69,14 @@ class SyncFeed
   end
 
   def full_sources
-    list = [[:pages, Universe.with_deleted.where(user_id: user.id).or(Universe.with_deleted.where(id: contributed_universe_ids))]]
+    universes = Universe.with_deleted.where(user_id: user.id).or(Universe.with_deleted.where(id: contributed_universe_ids))
+    list = [[:pages, universes]]
+    add_images(list, universes)
 
     (self.class.page_types - [Universe]).each do |klass|
-      list << [:pages, klass.with_deleted.where(user_id: user.id).or(klass.with_deleted.where(universe_id: accessible_universe_ids))]
+      pages = klass.with_deleted.where(user_id: user.id).or(klass.with_deleted.where(universe_id: accessible_universe_ids))
+      list << [:pages, pages]
+      add_images(list, pages)
     end
 
     list << [:categories, AttributeCategory.with_deleted.where(user_id: template_owner_ids)]
@@ -94,28 +99,41 @@ class SyncFeed
     list << [:documents,       documents]
     list << [:timelines,       timelines]
     list << [:timeline_events, TimelineEvent.with_deleted.where(timeline_id: timelines.select(:id))]
+    add_images(list, documents)
+    add_images(list, timelines)
 
     list << [:tombstones, SyncTombstone.where(user_id: user.id)]
     list
   end
 
   def universe_sources
-    list = [[:pages, Universe.with_deleted.where(id: universe.id)]]
+    universes = Universe.with_deleted.where(id: universe.id)
+    list = [[:pages, universes]]
+    add_images(list, universes)
     (self.class.page_types - [Universe]).each do |klass|
       pages = klass.with_deleted.where(universe_id: universe.id)
       list << [:pages,  pages]
       list << [:values, Attribute.with_deleted.where(entity_type: klass.name, entity_id: pages.select(:id))]
+      add_images(list, pages)
     end
 
+    documents = Document.with_deleted.where(universe_id: universe.id)
     timelines = Timeline.with_deleted.where(universe_id: universe.id)
-    list << [:documents,       Document.with_deleted.where(universe_id: universe.id)]
+    list << [:documents,       documents]
     list << [:timelines,       timelines]
     list << [:timeline_events, TimelineEvent.with_deleted.where(timeline_id: timelines.select(:id))]
+    add_images(list, documents)
+    add_images(list, timelines)
 
     owners = ([universe.user_id] + Contributor.where(universe_id: universe.id).where.not(user_id: nil).pluck(:user_id)).uniq
     list << [:categories, AttributeCategory.with_deleted.where(user_id: owners)]
     list << [:fields,     AttributeField.with_deleted.where(user_id: owners)]
     list
+  end
+
+  # Gallery images on the pages, documents or timelines in +owners+
+  def add_images(list, owners)
+    SyncImages.sources_for(owners).each { |relation| list << [:images, relation] }
   end
 
   def contributed_universe_ids
@@ -188,7 +206,8 @@ class SyncFeed
       folders:         SyncWriting.serialize_folders(Array(grouped[:folders])),
       documents:       SyncWriting.serialize_documents(Array(grouped[:documents])),
       timelines:       SyncWriting.serialize_timelines(Array(grouped[:timelines])),
-      timeline_events: SyncWriting.serialize_timeline_events(Array(grouped[:timeline_events]))
+      timeline_events: SyncWriting.serialize_timeline_events(Array(grouped[:timeline_events])),
+      images:          SyncImages.serialize(Array(grouped[:images]))
     }
   end
 end

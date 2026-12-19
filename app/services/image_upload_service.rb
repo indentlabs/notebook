@@ -13,14 +13,16 @@ class ImageUploadService
     end
   end
 
-  def self.upload(user:, content:, file:, privacy: 'public')
-    new(user: user, content: content, file: file, privacy: privacy).call
+  # +uuid+ is the id a device gave the image offline (see docs/mobile_sync.md).
+  def self.upload(user:, content:, file:, privacy: 'public', uuid: nil)
+    new(user: user, content: content, file: file, privacy: privacy, uuid: uuid).call
   end
 
-  def initialize(user:, content:, file:, privacy: 'public')
+  def initialize(user:, content:, file:, privacy: 'public', uuid: nil)
     @user    = user
     @content = content
     @file    = file
+    @uuid    = uuid
     @privacy = %w[public private].include?(privacy.to_s) ? privacy.to_s : 'public'
   end
 
@@ -55,7 +57,8 @@ class ImageUploadService
       content_type: @content.class.name,
       content_id:   @content.id,
       src:          @file,
-      privacy:      @privacy
+      privacy:      @privacy,
+      uuid:         @uuid
     )
 
     if image.persisted?

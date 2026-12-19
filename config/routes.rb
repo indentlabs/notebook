@@ -591,6 +591,7 @@ Rails.application.routes.draw do
       # Offline sync for the mobile app (see Api::V1::SyncController, docs/mobile_sync.md)
       get    '/sync/pull',                  to: 'sync#pull'
       post   '/sync/push',                  to: 'sync#push'
+      post   '/images',                     to: 'images#create'
 
       # Content index path
       Rails.application.config.content_types[:all].each do |content_type|
