@@ -8,6 +8,7 @@ Rails.application.routes.draw do
   post '/oauth/register', to: 'oauth/registrations#create', as: :oauth_registration
   get  '/.well-known/oauth-protected-resource(/*resource_path)', to: 'oauth_metadata#protected_resource', as: :oauth_protected_resource_metadata, format: false
   get  '/.well-known/oauth-authorization-server(/*issuer_path)',  to: 'oauth_metadata#authorization_server', as: :oauth_authorization_server_metadata, format: false
+  get  '/.well-known/assetlinks.json', to: 'app_links#android', as: :android_asset_links, format: false
   # Add password route for devise registrations
   devise_scope :user do
     get 'users/password', to: 'registrations#password', as: 'user_password_edit'
@@ -587,11 +588,23 @@ Rails.application.routes.draw do
       get    '/pages/:content_type/:id',    to: 'pages#show'
       patch  '/pages/:content_type/:id',    to: 'pages#update'
       delete '/pages/:content_type/:id',    to: 'pages#destroy'
+      get    '/pages/:content_type/:id/changes', to: 'page_changes#index'
 
       # Offline sync for the mobile app (see Api::V1::SyncController, docs/mobile_sync.md)
       get    '/sync/pull',                  to: 'sync#pull'
       post   '/sync/push',                  to: 'sync#push'
       post   '/images',                     to: 'images#create'
+      get    '/documents/:document_id/revisions',     to: 'document_revisions#index'
+      get    '/documents/:document_id/revisions/:id', to: 'document_revisions#show'
+      delete '/documents/:document_id/revisions/:id', to: 'document_revisions#destroy'
+
+      # Universe collaboration (mobile app)
+      get    '/collaboration',                         to: 'collaboration#index'
+      post   '/universes/:universe_id/contributors',   to: 'collaboration#create'
+      post   '/contributors/:id/resend',               to: 'collaboration#resend'
+      delete '/contributors/:id',                      to: 'collaboration#destroy'
+      get    '/universe_invite',                       to: 'collaboration#show_invite'
+      post   '/universe_invite/accept',                to: 'collaboration#accept_invite'
 
       # Content index path
       Rails.application.config.content_types[:all].each do |content_type|

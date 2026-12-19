@@ -4,7 +4,7 @@
 # Each mutation is
 #
 #   { id: "<device-made id>", collection: "pages" | "values" | "categories" | "fields" |
-#     "folders" | "documents" | "timelines" | "timeline_events" | "images",
+#     "folders" | "documents" | "document_revisions" | "timelines" | "timeline_events" | "images",
 #     op: "upsert" | "delete", uuid: "<row uuid>", base_version: <version the device last saw>,
 #     data: { ... } }
 #
@@ -19,7 +19,7 @@
 # Mutations are idempotent by id: a retried push gets the first answer back.
 class SyncPush
   MAX_MUTATIONS = 100
-  COLLECTIONS   = %w[pages values categories fields folders documents timelines timeline_events images].freeze
+  COLLECTIONS   = %w[pages values categories fields folders documents document_revisions timelines timeline_events images].freeze
   CREATABLE_FIELD_TYPES = %w[text_area link].freeze
 
   class Rejected < StandardError
@@ -389,7 +389,14 @@ class SyncPush
       raise PageWriter::Forbidden, "You don't have permission to edit that." unless document.updatable_by?(user)
     end
 
+    # Restoring a revision on a device: keep the text it replaces (as the website's restore does),
+    # and don't count the restored words as written today
+    restoring   = data[:restored_from_revision].present? && document.persisted? && data.key?(:body)
+    words_before = WordCountService.count(document.body) if restoring
+    document.keep_current_version! if restoring
+
     %i[title body synopsis notes_text].each { |key| document[key] = data[key] if data.key?(key) }
+    document.cached_word_count = WordCountService.count(document.body) if restoring
     document.status   = data[:status].to_s if data.key?(:status) && Document.statuses.key?(data[:status].to_s)
     document.favorite = ActiveModel::Type::Boolean.new.cast(data[:favorite]) || false if data.key?(:favorite)
     document.archived_at = (ActiveModel::Type::Boolean.new.cast(data[:archived]) ? (document.archived_at || Time.current) : nil) if data.key?(:archived)
@@ -410,6 +417,7 @@ class SyncPush
     end
 
     document.save!
+    document.discount_restored_words!(document.cached_word_count - words_before, word_count_now: document.cached_word_count) if restoring
     SyncWriting.write_tags!(document, data[:tags], user) if data.key?(:tags)
     SyncWriting.write_document_links!(document, data[:linked_pages], user) if data.key?(:linked_pages)
     applied(document.reload)
@@ -425,6 +433,52 @@ class SyncPush
 
     document.destroy unless document.deleted?
     applied(Document.with_deleted.find(document.id))
+  end
+
+  # --- document revisions (made offline by the app; never pulled, never changed once made) ---
+
+  def upsert_document_revision(uuid, data, _base_version)
+    existing = DocumentRevision.with_deleted.find_by(uuid: uuid)
+    if existing
+      document = Document.with_deleted.find_by(id: existing.document_id)
+      raise Rejected.new('document_not_found', 'No such document.') unless document && document.updatable_by?(user)
+      raise Rejected.new('deleted', 'This revision was deleted.', record: existing) if existing.deleted?
+
+      return applied_revision(existing)
+    end
+
+    document = find_document(data[:document_uuid], data[:document_id])
+    raise Rejected.new('document_not_found', 'No such document.') if document.nil?
+
+    check_readable!(document)
+    raise Rejected.new('deleted', 'This document was deleted.') if document.deleted?
+    raise PageWriter::Forbidden, "You don't have permission to edit that." unless document.updatable_by?(user)
+    raise Rejected.new('invalid', 'A revision needs its body.') unless data.key?(:body)
+
+    kept_at  = sync_time(data[:kept_at]) || Time.current
+    saved_at = sync_time(data[:saved_at]) || kept_at
+    version  = { title: data[:title], body: data[:body].to_s, synopsis: data[:synopsis], notes_text: data[:notes_text] }
+
+    # History never holds the same text twice in a row
+    previous = document.document_revisions.where('created_at <= ?', kept_at).order(created_at: :desc, id: :desc).first
+    return { status: 'applied', uuid: uuid, duplicate_of: previous.uuid } if previous && Document.same_text?(previous, version)
+
+    revision = document.document_revisions.create!(
+      version.merge(uuid: uuid, universe_id: document.universe_id, cached_word_count: WordCountService.count(version[:body]),
+                    created_at: kept_at, updated_at: saved_at)
+    )
+    applied_revision(revision)
+  end
+
+  def delete_document_revision(uuid, _data, _base_version)
+    revision = DocumentRevision.with_deleted.find_by(uuid: uuid)
+    return { status: 'applied', uuid: uuid } if revision.nil?
+
+    document = Document.with_deleted.find_by(id: revision.document_id)
+    raise Rejected.new('forbidden', "You don't have permission to delete that.") unless document&.updatable_by?(user)
+
+    revision.destroy unless revision.deleted?
+    applied_revision(DocumentRevision.with_deleted.find(revision.id))
   end
 
   def upsert_timeline(uuid, data, _base_version)
@@ -609,6 +663,22 @@ class SyncPush
     false
   end
 
+  def find_document(document_uuid, document_id)
+    if document_uuid.present?
+      Document.with_deleted.find_by(uuid: document_uuid.to_s.downcase)
+    elsif document_id.present?
+      Document.with_deleted.find_by(id: document_id.to_i)
+    end
+  end
+
+  # A time a device sent, never in the future
+  def sync_time(value)
+    time = Time.zone.parse(value.to_s) if value.present?
+    time && [time, Time.current].min
+  rescue ArgumentError
+    nil
+  end
+
   def find_timeline!(timeline_uuid, timeline_id)
     timeline = timeline_uuid.present? ? Timeline.with_deleted.find_by(uuid: timeline_uuid.to_s.downcase) : Timeline.with_deleted.find_by(id: timeline_id.to_i)
     raise Rejected.new('page_not_found', 'No such timeline.') unless timeline
@@ -687,6 +757,10 @@ class SyncPush
     { status: 'applied', uuid: record.uuid, version: record.sync_version, record: serialize(record) }
   end
 
+  def applied_revision(revision)
+    { status: 'applied', uuid: revision.uuid, version: nil, record: SyncWriting.serialize_revisions([revision]).first }
+  end
+
   def rejected(mutation_id, error)
     {
       id:      mutation_id,
@@ -700,6 +774,7 @@ class SyncPush
   def serialize(record)
     case record
     when Document      then SyncWriting.serialize_documents([record]).first
+    when DocumentRevision then SyncWriting.serialize_revisions([record]).first
     when Folder        then SyncWriting.serialize_folders([record]).first
     when Timeline      then SyncWriting.serialize_timelines([record]).first
     when TimelineEvent then SyncWriting.serialize_timeline_events([record]).first
