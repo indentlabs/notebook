@@ -176,7 +176,7 @@
 function showPageController() {
   return {
     currentView: 'overview',
-    currentCategory: '<%= @serialized_content.data[:categories].find { |cat| cat[:label] != "Gallery" }&.dig(:label) %>',
+    currentCategory: <%= @serialized_content.data[:categories].find { |cat| cat[:label] != "Gallery" }&.dig(:id).to_json %>,
     expandAllCategories: false,
     showRightSidebar: false,
     showLeftSidebar: false,
@@ -225,9 +225,9 @@ function showPageController() {
       document.getElementById('dynamic-content').scrollTop = 0;
     },
     
-    showCategory(categoryName) {
+    showCategory(categoryId) {
       this.currentView = 'overview';
-      this.currentCategory = categoryName;
+      this.currentCategory = categoryId;
       this.expandAllCategories = false;
       window.location.hash = 'overview';
 
@@ -249,8 +249,8 @@ function showPageController() {
       return this.currentView === view;
     },
     
-    isCategoryActive(categoryName) {
-      return this.currentView === 'overview' && this.currentCategory === categoryName && !this.expandAllCategories;
+    isCategoryActive(categoryId) {
+      return this.currentView === 'overview' && this.currentCategory === categoryId && !this.expandAllCategories;
     },
     
     isExpandAllActive() {

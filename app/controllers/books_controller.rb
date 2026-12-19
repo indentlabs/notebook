@@ -1,4 +1,6 @@
 class BooksController < ApplicationController
+  include UploadsGalleryImages
+
   # How many characters we pull from the database before privacy-filtering them
   # for the book's sidebar (see #readable_book_characters).
   CHARACTER_LOOKUP_LIMIT = 50
@@ -20,7 +22,7 @@ class BooksController < ApplicationController
       return redirect_to root_path, notice: "That book doesn't exist!"
     end
 
-    unless (current_user || User.new).can_read?(@book)
+    unless @book.readable_by?(current_user)
       return redirect_to root_path, notice: "You don't have permission to view that book."
     end
 
@@ -67,6 +69,14 @@ class BooksController < ApplicationController
   end
 
   def update
+    # The gallery's no-JavaScript form posts its files as nested image fields.
+    gallery_files = nested_gallery_files(params[:book])
+    if gallery_files.present?
+      errors = upload_gallery_images(@book, gallery_files)
+      flash[:alert] = errors.to_sentence if errors.any?
+      return redirect_to edit_book_path(@book)
+    end
+
     if @book.update(book_params)
       respond_to do |format|
         format.html { redirect_to edit_book_path(@book), notice: 'Book updated.' }
@@ -169,7 +179,7 @@ class BooksController < ApplicationController
   end
 
   def book_params
-    params.require(:book).permit(:name, :subtitle, :description, :blurb, :status, :privacy, :universe_id, image_uploads_attributes: [:id, :src, :privacy, :_destroy])
+    params.require(:book).permit(:name, :subtitle, :description, :blurb, :status, :privacy, :universe_id)
   end
 
   # Characters to show alongside a book, filtered down to the ones the current
@@ -185,8 +195,7 @@ class BooksController < ApplicationController
       source = :universe
     end
 
-    viewer = current_user || User.new
-    [characters.select { |character| viewer.can_read?(character) }, source]
+    [characters.select { |character| character.readable_by?(current_user) }, source]
   end
 
   # Characters that document analysis has linked to one of this book's chapters.

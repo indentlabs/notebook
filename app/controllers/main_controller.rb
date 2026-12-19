@@ -1,6 +1,7 @@
 # Controller for top-level pages of the site that do not have
 # an associated model
 class MainController < ApplicationController
+  QUESTION_CANDIDATES = 12
   #layout 'landing', only: [:about_notebook, :for_writers, :for_roleplayers, :for_friends]
 
   before_action :authenticate_user!, only: [:dashboard, :prompts, :notes, :recent_content]
@@ -44,9 +45,11 @@ class MainController < ApplicationController
     
     # Check if user has any content for null state detection
     cache_current_user_content
-    @user_has_content = @current_user_content.values.flatten.any?
-    preload_cover_images(@current_user_content.except('Universe').values.flatten)
+    @user_has_content = @current_user_content.values.any?(&:any?)
     
+    cache_recently_edited_pages
+    cache_most_edited_pages
+
     set_questionable_content # for questions
     generate_dashboard_analytics # for activity chart and streak
 
@@ -65,7 +68,7 @@ class MainController < ApplicationController
   def table_of_contents
     @universe = Universe.find(params[:id])
 
-    unless (current_user || User.new).can_read?(@universe)
+    unless @universe.readable_by?(current_user)
       raise ActiveRecord::RecordNotFound
     end
 
@@ -205,8 +208,7 @@ class MainController < ApplicationController
         action: content_page.created_at == content_page.updated_at ? 'created' : 'updated',
         days_since_created: (Date.current - content_page.created_at.to_date).to_i,
         days_since_updated: (Date.current - content_page.updated_at.to_date).to_i,
-        word_count: content_page.try(:cached_word_count) || 0,
-        has_image: helpers.content_cover_image?(content_page, include_private: true)
+        word_count: content_page.try(:cached_word_count) || 0
       }
     end
     
@@ -225,6 +227,8 @@ class MainController < ApplicationController
     @total_pages = (@filtered_content.length.to_f / @per_page).ceil
     @paginated_content = @filtered_content.slice((@page - 1) * @per_page, @per_page) || []
     preload_cover_images(@paginated_content.map { |item| item[:page] })
+    # Only the cards on this page show an image badge, so only ask them (was two queries per page owned)
+    @paginated_content.each { |item| item[:has_image] = helpers.content_cover_image?(item[:page], include_private: true) }
     
     # Eager load image uploads for only the items being rendered
     pages_to_preload = @paginated_content.map { |item| item[:page] }.select { |p| p.respond_to?(:image_uploads) }
@@ -452,9 +456,11 @@ class MainController < ApplicationController
   private
 
   def set_questionable_content
-    content_pool = @current_user_content.except(*%w(Timeline Document)).values.flatten.shuffle
+    # Try a handful of random pages for an unanswered question. Each try costs about five
+    # queries, so trying every page could mean tens of thousands for a big notebook
+    # whose pages are filled in.
+    content_pool = @current_user_content.except(*%w(Timeline Document)).values.flatten.sample(QUESTION_CANDIDATES)
 
-    # Try to find content with an unanswered question
     content_pool.each do |content|
       question = SerendipitousService.question_for(content)
       if question.present?

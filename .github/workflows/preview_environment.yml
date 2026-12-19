@@ -1,0 +1,206 @@
+# Gives a pull request its own Railway environment, only when asked for.
+#
+# Add the "preview" label to a PR and this workflow creates a Railway
+# environment for it (https://notebook-notebook-pr-<number>.up.railway.app),
+# deploys the PR's branch there, and comments on the PR once it's up. Later
+# pushes to the PR deploy on their own, after the tests pass. Removing the
+# label or closing the PR deletes the environment.
+#
+# Railway's own automatic PR environments must stay off (Railway project
+# settings → Environments → "Enable PR Environments"), or every PR gets one
+# again and this workflow would find it already there.
+#
+# Setup: a Railway account or workspace token (not a project token; it has to
+# create environments) in the RAILWAY_API_TOKEN Actions secret.
+#
+# Uses pull_request, not pull_request_target (GitHub blocks pull_request_target
+# in public repositories by default since December 2026). So it runs the PR's
+# own copy of this file, which a PR only has once it includes this file from
+# master, and PRs from forks or bots, which get no secrets, are left out.
+
+name: Preview environment
+
+on:
+  pull_request:
+    types: [labeled, unlabeled, closed, reopened]
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: preview-environment-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+env:
+  LABEL: preview
+  RAILWAY_API: https://backboard.railway.com/graphql/v2
+  # "Notebook.ai Feature Review" project, its "notebook" service, and the
+  # environment whose settings each preview copies.
+  RAILWAY_PROJECT_ID: 02533818-4eee-4c58-b92d-b467f567b3f5
+  RAILWAY_SERVICE_ID: e33e7f71-7fc8-4ca6-aebd-150ee52b8f48
+  RAILWAY_BASE_ENVIRONMENT_ID: 43185201-03ff-438c-8cf8-4ccad7c82d98
+  PR_NUMBER: ${{ github.event.pull_request.number }}
+  ENV_NAME: notebook-pr-${{ github.event.pull_request.number }}
+  DOMAIN: notebook-notebook-pr-${{ github.event.pull_request.number }}.up.railway.app
+
+jobs:
+  create:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.state == 'open' &&
+      ((github.event.action == 'labeled' && github.event.label.name == 'preview') ||
+       (github.event.action == 'reopened' && contains(github.event.pull_request.labels.*.name, 'preview')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      RAILWAY_API_TOKEN: ${{ secrets.RAILWAY_API_TOKEN }}
+      BRANCH: ${{ github.event.pull_request.head.ref }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+    - name: Create the Railway environment and deploy the branch
+      run: |
+        set -euo pipefail
+        if [ -z "$RAILWAY_API_TOKEN" ]; then
+          echo "::error::The RAILWAY_API_TOKEN Actions secret isn't set, so there's no way to create the environment."
+          exit 1
+        fi
+
+        # gql QUERY [VARIABLES_JSON] prints the response's data, or fails
+        # with Railway's error message.
+        gql() {
+          local body response
+          body=$(jq -n --arg q "$1" --argjson v "${2:-null}" '{query: $q, variables: $v}')
+          response=$(curl -sS --fail-with-body --max-time 60 "$RAILWAY_API" \
+            -H "Authorization: Bearer $RAILWAY_API_TOKEN" \
+            -H "Content-Type: application/json" \
+            -d "$body") || { echo "::error::Railway API request failed: $response"; return 1; }
+          if [ "$(jq '.errors | length' <<<"$response")" != 0 ]; then
+            echo "::error::Railway API error: $(jq -c '.errors' <<<"$response")"
+            return 1
+          fi
+          jq '.data' <<<"$response"
+        }
+
+        env_id=$(gql 'query($p: String!) { environments(projectId: $p) { edges { node { id name } } } }' \
+          "$(jq -n --arg p "$RAILWAY_PROJECT_ID" '{p: $p}')" |
+          jq -r --arg n "$ENV_NAME" '[.environments.edges[].node | select(.name == $n)][0].id // empty')
+
+        if [ -n "$env_id" ]; then
+          echo "$ENV_NAME already exists ($env_id); deploying $HEAD_SHA to it."
+        else
+          env_id=$(gql 'mutation($i: EnvironmentCreateInput!) { environmentCreate(input: $i) { id } }' \
+            "$(jq -n --arg p "$RAILWAY_PROJECT_ID" --arg n "$ENV_NAME" '{i: {projectId: $p, name: $n}}')" |
+            jq -r '.environmentCreate.id')
+          echo "Created $ENV_NAME ($env_id)."
+
+          # Copy the base environment's settings for the service (builder,
+          # sleep when idle, region...), pointed at the PR's branch and its
+          # own domain. Railway deploys a branch's pushes once CI passes
+          # (checkSuites), like its automatic PR environments did.
+          base_config=$(gql 'query($id: String!) { environment(id: $id) { config } }' \
+            "$(jq -n --arg id "$RAILWAY_BASE_ENVIRONMENT_ID" '{id: $id}')" | jq '.environment.config')
+          patch=$(jq -n --argjson base "$base_config" --arg svc "$RAILWAY_SERVICE_ID" \
+            --arg branch "$BRANCH" --arg domain "$DOMAIN" '
+            ($base.services[$svc] // error("the base environment has no notebook service")) as $s
+            | {services: {($svc): ($s
+                | .isCreated = true
+                | .source.branch = $branch
+                | .source.checkSuites = true
+                | .networking = {serviceDomains: {($domain): {port: ($s.networking.serviceDomains // {} | to_entries | first.value.port // 3000)}}}
+              )}}')
+          gql 'mutation($e: String!, $p: EnvironmentConfig!) { environmentPatchCommit(environmentId: $e, patch: $p, commitMessage: "Preview for a pull request") }' \
+            "$(jq -n --arg e "$env_id" --argjson p "$patch" '{e: $e, p: $p}')" > /dev/null
+          echo "Configured $ENV_NAME to deploy $BRANCH at https://$DOMAIN"
+          # Committing the settings usually starts a deploy of the branch.
+          # Give it a moment to show up before deploying ourselves.
+          sleep 20
+        fi
+
+        latest=$(gql 'query($e: String!, $s: String!) { serviceInstance(environmentId: $e, serviceId: $s) { latestDeployment { id status meta } } }' \
+          "$(jq -n --arg e "$env_id" --arg s "$RAILWAY_SERVICE_ID" '{e: $e, s: $s}')" |
+          jq -c '.serviceInstance.latestDeployment')
+        if [ "$(jq -r '.meta.commitHash // empty' <<<"$latest")" = "$HEAD_SHA" ] &&
+           ! jq -e '.status | IN("FAILED","CRASHED","REMOVED","SKIPPED")' <<<"$latest" > /dev/null; then
+          echo "Railway is already deploying $HEAD_SHA: $latest"
+        else
+          gql 'mutation($e: String!, $s: String!, $c: String!) { serviceInstanceDeployV2(environmentId: $e, serviceId: $s, commitSha: $c) }' \
+            "$(jq -n --arg e "$env_id" --arg s "$RAILWAY_SERVICE_ID" --arg c "$HEAD_SHA" '{e: $e, s: $s, c: $c}')" > /dev/null
+          echo "Started a deploy of $HEAD_SHA."
+        fi
+
+    - name: Wait for it to serve the PR's commit
+      run: |
+        # Every response names the commit it runs in an X-Release header
+        # (config/initializers/release_header.rb).
+        deadline=$((SECONDS + 35 * 60))
+        while [ $SECONDS -lt $deadline ]; do
+          release=$(curl -s -o /dev/null -D - --max-time 20 "https://$DOMAIN/help" | tr -d '\r' | awk -F': ' 'tolower($1)=="x-release"{print $2}')
+          if [ "$release" = "$HEAD_SHA" ]; then
+            echo "https://$DOMAIN is serving $HEAD_SHA"
+            exit 0
+          fi
+          echo "Waiting for https://$DOMAIN to serve $HEAD_SHA (now: ${release:-not up yet})"
+          sleep 30
+        done
+        echo "::error::https://$DOMAIN didn't serve $HEAD_SHA within 35 minutes. Check the $ENV_NAME environment's deploy on Railway."
+        exit 1
+
+    - name: Comment the link on the pull request
+      if: always()
+      env:
+        RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      run: |
+        if [ "${{ job.status }}" = success ]; then
+          body="Preview is up at https://$DOMAIN (commit ${HEAD_SHA:0:7}). Later pushes deploy there once the tests pass. Remove the \`$LABEL\` label or close the PR to delete it."
+        else
+          body="The preview at https://$DOMAIN didn't come up. See [the workflow run]($RUN_URL) and the \`$ENV_NAME\` environment on Railway. Remove and re-add the \`$LABEL\` label to try again."
+        fi
+        curl -sS -X POST \
+          -H "Authorization: Bearer $GH_TOKEN" \
+          -H "Accept: application/vnd.github+json" \
+          "https://api.github.com/repos/${{ github.repository }}/issues/$PR_NUMBER/comments" \
+          -d "$(jq -n --arg b "$body" '{body: $b}')" > /dev/null
+
+  delete:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      ((github.event.action == 'unlabeled' && github.event.label.name == 'preview') ||
+       (github.event.action == 'closed' && contains(github.event.pull_request.labels.*.name, 'preview')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      RAILWAY_API_TOKEN: ${{ secrets.RAILWAY_API_TOKEN }}
+    steps:
+    - name: Delete the Railway environment
+      run: |
+        set -euo pipefail
+        gql() {
+          local body response
+          body=$(jq -n --arg q "$1" --argjson v "${2:-null}" '{query: $q, variables: $v}')
+          response=$(curl -sS --fail-with-body --max-time 60 "$RAILWAY_API" \
+            -H "Authorization: Bearer $RAILWAY_API_TOKEN" \
+            -H "Content-Type: application/json" \
+            -d "$body") || { echo "::error::Railway API request failed: $response"; return 1; }
+          if [ "$(jq '.errors | length' <<<"$response")" != 0 ]; then
+            echo "::error::Railway API error: $(jq -c '.errors' <<<"$response")"
+            return 1
+          fi
+          jq '.data' <<<"$response"
+        }
+
+        env_id=$(gql 'query($p: String!) { environments(projectId: $p) { edges { node { id name } } } }' \
+          "$(jq -n --arg p "$RAILWAY_PROJECT_ID" '{p: $p}')" |
+          jq -r --arg n "$ENV_NAME" '[.environments.edges[].node | select(.name == $n)][0].id // empty')
+        if [ -z "$env_id" ]; then
+          echo "$ENV_NAME doesn't exist; nothing to delete."
+          exit 0
+        fi
+        if [ "$env_id" = "$RAILWAY_BASE_ENVIRONMENT_ID" ]; then
+          echo "::error::Refusing to delete the base environment."
+          exit 1
+        fi
+        gql 'mutation($id: String!) { environmentDelete(id: $id) }' "$(jq -n --arg id "$env_id" '{id: $id}')" > /dev/null
+        echo "Deleted $ENV_NAME ($env_id)."

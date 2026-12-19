@@ -11,6 +11,13 @@
           </div>
 
           <%= form_for(resource, as: resource_name, url: registration_path(resource_name)) do |f| %>
+            <%# The device's time zone, so the new account's writing days end at the writer's own midnight %>
+            <%= hidden_field_tag 'user[device_time_zone]', '', id: 'user_device_time_zone' %>
+            <script>
+              try {
+                document.getElementById('user_device_time_zone').value = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+              } catch (e) {}
+            </script>
             <% if resource.errors.any? %>
               <div class="bg-red-200 rounded-md p-4 text-sm">
                 <strong>Please fix the following errors:</strong>

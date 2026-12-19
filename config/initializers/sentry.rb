@@ -16,6 +16,13 @@ Sentry.init do |config|
   # see https://docs.sentry.io/platforms/ruby/data-management/data-collected/ for more info
   config.send_default_pii = true
 
+  # send_default_pii also sends request bodies, query strings, cookies and
+  # headers exactly as they arrived, which skips Rails' filter_parameters.
+  # Run them through the same filter list the logs use.
+  config.before_send             = lambda { |event, hint| SentryEventScrubber.scrub_event(event, hint) }
+  config.before_send_transaction = lambda { |event, hint| SentryEventScrubber.scrub_event(event, hint) }
+  config.before_breadcrumb       = lambda { |breadcrumb, hint| SentryEventScrubber.scrub_breadcrumb(breadcrumb, hint) }
+
   # Errors are always all reported; these only control performance tracing
   # and profiling. Tracing every request at our traffic is costly and buries
   # the signal, so sample a slice by default. Raise these with environment

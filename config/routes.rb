@@ -110,7 +110,10 @@ Rails.application.routes.draw do
   post 'customization/toggle_content_type'
 
   # User-centric stuff
-  devise_for :users, :controllers => { registrations: 'registrations', sessions: 'sessions' }
+  devise_for :users, :controllers => { registrations: 'registrations', sessions: 'sessions', confirmations: 'confirmations' }
+  # Set the account's time zone from the device it's used on. Must come before resources :users,
+  # whose PATCH /users/:id would otherwise take this path as the id of a user.
+  patch 'users/update_timezone', to: 'users#update_timezone'
   resources :users do
     devise_scope :user do
       get 'preferences',  to: 'registrations#preferences'
@@ -138,9 +141,6 @@ Rails.application.routes.draw do
   end
   resources :user_followings, only: [:create, :destroy]
   resources :user_blockings, only: [:create, :destroy]
-
-  # Silent timezone auto-update for legacy users (remove after Jan 31, 2026)
-  patch 'users/update_timezone', to: 'users#update_timezone'
 
   # Username URL aliases
   get '/@:username', to: 'users#show', as: :profile_by_username
@@ -176,6 +176,7 @@ Rails.application.routes.draw do
     post   '/unlock',            to: 'document_passwords#unlock',         on: :member, format: false, constraints: { id: /\d+/ }
 
     resources :document_revisions, path: 'revisions', on: :member, only: [:index, :show, :destroy] do
+      get 'current_diff', on: :collection
       member do
         get 'diff'
         post 'restore'
@@ -254,16 +255,17 @@ Rails.application.routes.draw do
       get '/subscription',       to: 'subscriptions#new', as: :subscription
       get '/history',            to: 'subscriptions#history', as: :billing_history
 
-      # Plan changes mutate billing state, so links submit them via POST. The
-      # GET route remains for legacy links/bookmarks; the change action itself
-      # is idempotent either way.
-      match '/to/:stripe_plan_id', to: 'subscriptions#change', via: [:get, :post], as: :change_subscription
+      # Plan changes and card removal only happen on POST/DELETE (from button_to
+      # forms, with the form's authenticity token). The GET routes just show a
+      # confirmation page, so old links and bookmarks still land somewhere useful.
+      get  '/to/:stripe_plan_id', to: 'subscriptions#confirm_change', as: :confirm_change_subscription
+      post '/to/:stripe_plan_id', to: 'subscriptions#change',         as: :change_subscription
 
       get '/information',        to: 'subscriptions#information',        as: :payment_info
       post '/information',       to: 'subscriptions#information_change', as: :process_payment_info
 
-      # This should probably be a DELETE
-      get '/payment_method/delete', to: 'subscriptions#delete_payment_method', as: :delete_payment_method
+      get    '/payment_method/delete', to: 'subscriptions#confirm_delete_payment_method', as: :confirm_delete_payment_method
+      delete '/payment_method',        to: 'subscriptions#delete_payment_method',         as: :delete_payment_method
 
       # Promotional codes & sharing
       post '/redeem',    to: 'subscriptions#redeem_code'
@@ -309,6 +311,10 @@ Rails.application.routes.draw do
   delete 'delete_my_account', to: 'users#delete_my_account'
   delete 'contributor/:id/remove', to: 'contributors#destroy', as: :remove_contributor
   post 'universes/:universe_id/contributors', to: 'contributors#create', as: :universe_contributors
+  post 'contributor/:id/resend', to: 'contributors#resend', as: :resend_contributor_invite
+  # The token rides in the query string: it's base64 and can contain slashes
+  get  'universe_invite',        to: 'contributor_invites#show',   as: :contributor_invite
+  post 'universe_invite/accept', to: 'contributor_invites#accept', as: :accept_contributor_invite
   get '/unsubscribe/emails/:code', to: 'emails#one_click_unsubscribe'
 
   get '/universes/:id/contents', to: 'main#table_of_contents', as: :universe_contents
@@ -327,6 +333,7 @@ Rails.application.routes.draw do
   get '/help/free-features', to: 'help#free_features', as: :help_free_features
   get '/help/your-account', to: 'help#your_account', as: :help_your_account
   get '/help/your-data', to: 'help#your_data', as: :help_your_data
+  get '/help/email-confirmation', to: 'help#email_confirmation', as: :help_email_confirmation
   get '/help/troubleshooting', to: 'help#troubleshooting', as: :help_troubleshooting
 
   # Main pages
