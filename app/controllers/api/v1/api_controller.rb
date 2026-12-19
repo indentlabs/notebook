@@ -67,6 +67,16 @@ module Api
         bearer_token.present?
       end
 
+      # How the app shows a person: display name and avatar (nil when they use Gravatar)
+      def user_json(user)
+        return nil if user.nil?
+
+        avatar = (SyncImages.absolute(Rails.application.routes.url_helpers.rails_blob_path(user.avatar, only_path: true)) if user.avatar.attached?)
+        { id: user.id, name: user.display_name, avatar_url: avatar }
+      rescue StandardError
+        { id: user.id, name: user.display_name, avatar_url: nil }
+      end
+
       def render_api_error(status, code, message)
         @request_success = :error
         render json: { error: message, code: code }, status: status

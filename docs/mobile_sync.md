@@ -290,6 +290,48 @@ The list also returns `document` (its current word count and `updated_at`), `rev
 uuids or integer ids. Only people who can edit the document see its revisions, even when the
 document is public.
 
+## Collaboration
+
+Universes can have contributors, as on the website's contributors panel. Contributors see,
+create and edit everything in the universe, but can't delete other people's pages, change a
+page's universe or privacy, or invite people; push refuses those. Shared universes and their
+pages sync like any others (see "A universe that newly appears" under Pull, and the
+`access_lost` tombstone). Pages render from their owner's template, which the pull includes.
+
+Who is in a universe comes over REST (online only):
+
+    GET /api/v1/collaboration
+    { "universes": [ { "uuid": "...", "id": 12, "name": "Eldoria", "role": "owner",
+                       "owner": { "id": 1, "name": "@andrew", "avatar_url": null },
+                       "contributors": [ { "id": 5, "pending": false, "user": { ... }, "email": null,
+                                           "you": false, "created_at": "..." } ] } ] }
+
+Universes the user owns that have contributors or invites, and universes they contribute to
+(owned first, then by name). Pending invites (`user: null`) carry their `email` for the owner
+only, and are left out of universes the user only contributes to.
+
+- `POST /api/v1/universes/:universe_id/contributors {email}`: the owner invites someone
+  (`:universe_id` is a uuid or id). An address with an account is added at once and notified;
+  any other gets an emailed link and stays `pending`. Errors: `invalid_email`, `own_universe`,
+  `already_contributor` (422), `forbidden` (not the owner).
+- `POST /api/v1/contributors/:id/resend`: the owner sends a pending invite's email again
+  (`already_accepted` once it's used).
+- `DELETE /api/v1/contributors/:id`: the owner removes someone, or a contributor leaves
+  (`{removed: true, left: true}`). Both get a notification; the removed person's devices get
+  an `access_lost` tombstone.
+- `GET /api/v1/universe_invite?token=...` and `POST /api/v1/universe_invite/accept {token}`:
+  an invite link (`https://www.notebook.ai/universe_invite?token=...`) opened in the app.
+  `invite.status` is `pending` (can be accepted), `accepted`, `own_universe` or
+  `already_contributor`; a used or expired token is a 404 `invite_invalid`. After accepting,
+  the universe arrives with the next pull.
+
+Inviting, resending, removing and accepting are for the official app only (third-party tokens
+get `first_party_only`); listing works for any token, limited to the universes it covers.
+
+Invite links open the app on Android through App Links: `/.well-known/assetlinks.json` names
+the app's package and the signing certificate fingerprints in `ANDROID_APP_CERT_FINGERPRINTS`
+(comma separated). Without that variable the list is empty and links open the website.
+
 ## How versions work (server side)
 
 `Syncable` (included in every page type, `Attribute`, `AttributeCategory`, `AttributeField`,

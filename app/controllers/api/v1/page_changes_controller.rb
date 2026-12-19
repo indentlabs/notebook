@@ -147,15 +147,6 @@ module Api
           changes:   event.field_changes
         }
       end
-
-      def user_json(user)
-        return nil if user.nil?
-
-        avatar = (SyncImages.absolute(Rails.application.routes.url_helpers.rails_blob_path(user.avatar, only_path: true)) if user.avatar.attached?)
-        { id: user.id, name: user.display_name, avatar_url: avatar }
-      rescue StandardError
-        { id: user.id, name: user.display_name, avatar_url: nil }
-      end
     end
   end
 end
