@@ -6,9 +6,9 @@
        x-transition:leave="transform transition ease-in-out duration-200"
        x-transition:leave-start="translate-x-0"
        x-transition:leave-end="translate-x-full"
-       x-data="{
+       data-selected-privacy="<%= @book.privacy || 'private' %>" x-data="{
          settingsTab: 'privacy',
-         selectedPrivacy: '<%= @book.privacy || 'private' %>',
+         selectedPrivacy: $el.dataset.selectedPrivacy,
          inheritedPublic: <%= @book.universe.present? && @book.universe.privacy == 'public' %>,
          isDark: document.documentElement.classList.contains('dark'),
          isLoading: false,

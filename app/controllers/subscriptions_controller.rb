@@ -102,12 +102,19 @@ class SubscriptionsController < ApplicationController
   #   end
   # end
 
+  # Old links and bookmarks to a plan change land here: plan changes only
+  # happen from the confirmation button below (a POST).
+  def confirm_change
+    @selected_plan = SubscriptionService.available_plans.find_by!(stripe_plan_id: params[:stripe_plan_id])
+    @current_plan  = current_user.active_billing_plans.first
+  end
+
   def change
     new_plan_id = params[:stripe_plan_id]
     possible_plan_ids = SubscriptionService.available_plans.pluck(:stripe_plan_id)
 
     unless possible_plan_ids.include?(new_plan_id)
-      raise "Invalid billing plan ID: #{new_plan_id}"
+      raise ActiveRecord::RecordNotFound, "Unknown billing plan: #{new_plan_id}"
     end
 
     result = move_user_to_plan_requested(new_plan_id)
@@ -188,6 +195,11 @@ class SubscriptionsController < ApplicationController
 
   end
 
+  # Old links and bookmarks to card removal land here: the card is only
+  # removed from the confirmation button below (a DELETE).
+  def confirm_delete_payment_method
+  end
+
   def delete_payment_method
     stripe_customer = Stripe::Customer.retrieve current_user.stripe_customer_id
 
@@ -214,7 +226,7 @@ class SubscriptionsController < ApplicationController
     end
 
     flash[:notice] = notice.join ' '
-    redirect_back fallback_location: subscription_path
+    redirect_to billing_history_path
   end
 
   def stripe_webhook
@@ -240,7 +252,10 @@ class SubscriptionsController < ApplicationController
     end      
 
     # If it looks like a valid code and quacks like a valid code, it's probably a valid code
-    code.activate!(current_user)
+    unless code.activate!(current_user)
+      redirect_back(fallback_location: subscription_path, alert: "This promo code couldn't be activated. It may have just been used up.")
+      return
+    end
 
     # Also, give the user the Premium upload bandwidth
     # TODO we should probably use SubscriptionService#recalculate_bandwidth_for() here so we can reduce
@@ -252,6 +267,10 @@ class SubscriptionsController < ApplicationController
     bandwidth_remaining += current_user.referrals.count * 100_000
 
     current_user.update(upload_bandwidth_kb: bandwidth_remaining)
+
+    # Take the extra space back once the code's promotions end
+    promotions_end = code.promotions.where(user_id: current_user.id).maximum(:expires_at)
+    PremiumDowngradeJob.set(wait_until: promotions_end + 1.minute).perform_later(current_user.id) if promotions_end
 
     current_user.notifications.create(
       message_html:     "<div class='yellow-text text-darken-4'>You activated a Premium Code!</div><div>Click here to turn on your Premium pages.</div>",

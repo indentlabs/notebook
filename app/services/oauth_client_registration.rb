@@ -60,6 +60,7 @@ class OauthClientRegistration
   # The application for a Client ID Metadata Document URL, fetching or refreshing it as needed.
   def self.application_for_metadata_document!(client_id)
     application = Doorkeeper::Application.find_by(uid: client_id)
+    raise Invalid, 'That client_id belongs to a registered app' if application && application.registration_type != 'metadata_document'
     return application if application && application.metadata_fetched_at&.after?(METADATA_TTL.ago)
 
     metadata = fetch_metadata_document!(client_id)

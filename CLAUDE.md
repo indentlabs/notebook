@@ -47,6 +47,9 @@ rails test test/smoke/route_smoke_test.rb
 
 # The older RSpec specs (CI runs these too)
 bundle exec rspec
+
+# Click through the app in headless Chromium; fails on any JS/Alpine error
+bin/browser_tests
 ```
 
 See `docs/release_safety.md` for what CI checks and how to keep it passing:
@@ -55,8 +58,27 @@ See `docs/release_safety.md` for what CI checks and how to keep it passing:
   `test/smoke/smoke_data.rb` if needed.
 - Removed or renamed a method, helper, route or constant: add the old name
   to `RetiredCodeTest::RETIRED` (test/lint/retired_code_test.rb).
+- New screen with its own JavaScript, or a change to one: add its URL to
+  `test/browser/pages.spec.js` (and a click-through to `interactions.spec.js`
+  for interactions people rely on), then run `bin/browser_tests`.
 - Prefer redirects or `ActiveRecord::RecordNotFound` over `raise "..."` for
   "not allowed" or "not found" cases: a bare `raise` is a 500 for the visitor.
+
+### Pull requests feed the public changelog
+
+Each PR's "User-facing changes" bullets are copied word for word into the
+GitHub release notes, which are the public changelog (see `docs/releases.md`).
+When opening a PR:
+- Use the PR template. Write each "User-facing changes" bullet as a finished
+  changelog line for users: plain language, a complete sentence, no file,
+  class, method or route names, no "this PR". Start a bullet with
+  `**Bug fix:**` for fixes. Write "None (internal only)" for refactors,
+  dependency bumps, tests, docs and CI work. The "Release notes" check fails
+  until this section is filled in.
+- Write the PR title as a short changelog line too ("Timelines can have cover
+  images", "Fix tag filtering on the timelines page"). It's used in the
+  changelog when a PR has no notes, and it's what people scan in the list.
+  Avoid titles like "Today's changes", "WIP" or a branch name.
 
 ### Database Operations
 ```bash

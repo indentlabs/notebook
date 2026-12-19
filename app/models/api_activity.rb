@@ -9,6 +9,7 @@ class ApiActivity < ApplicationRecord
     'update_page'     => 'Edited',
     'create_document' => 'Created document',
     'update_document' => 'Edited document',
+    'delete_page'     => 'Moved to trash',
     'get_page'        => 'Read',
     'get_document'    => 'Read document',
     'get_universe_overview' => 'Read universe'

@@ -3,6 +3,9 @@ require 'active_support/concern'
 module HasAttributes
   extend ActiveSupport::Concern
 
+  # Parsed config/attributes/*.yml templates, by content name (see default_template_from_yaml)
+  DEFAULT_TEMPLATES = Concurrent::Map.new
+
   included do
     attr_accessor :custom_attribute_values
     after_save :update_custom_attributes
@@ -24,17 +27,30 @@ module HasAttributes
       end
     end
 
+    # The default categories and fields from config/attributes/<type>.yml. The files
+    # only change with a deploy, so they're parsed once per process instead of on
+    # every page view (outside development, where they're re-read so edits show up).
+    def self.default_template_from_yaml
+      path = Rails.root.join('config', 'attributes', "#{content_name}.yml")
+      return YAML.load_file(path) if Rails.env.development?
+
+      HasAttributes::DEFAULT_TEMPLATES[content_name] ||= YAML.load_file(path).freeze
+    end
+
     def self.attribute_categories(user, show_hidden: false)
       # TODO: this is a code smell; we should probably either be whitelisting or fixing whatever is calling
       #       this with the wrong models
       return [] if ['attribute_category', 'attribute_field'].include?(content_name)
 
-      # Cache the result in case we call this function multiple times this request
-      @cached_attribute_categories_for_this_content = begin
-        # Always include  the flatfile categories (but create AR versions if they don't exist)
-        categories_list  = AttributeCategory.with_deleted.where(user: user).to_a
+      # A local, not a class-level ivar: the class is shared by every thread in the
+      # process, so another request could swap in its user's categories before this
+      # one returned. (It was reassigned on every call, so it never cached anything.)
+      categories_for_this_content = begin
+        # Always include  the flatfile categories (but create AR versions if they don't exist).
+        # Only this type's: the user's categories for every other type aren't used here.
+        categories_list  = AttributeCategory.with_deleted.where(user: user, entity_type: content_name).to_a
         full_fields_list = AttributeField.with_deleted.where(user: user, attribute_category_id: categories_list.map(&:id))
-        categories = YAML.load_file(Rails.root.join('config', 'attributes', "#{content_name}.yml")).map do |category_name, details|
+        categories = default_template_from_yaml.map do |category_name, details|
           category = categories_list.detect do |persisted_category|
             persisted_category.entity_type == self.content_name &&
             persisted_category.name        == category_name.to_s
@@ -57,7 +73,7 @@ module HasAttributes
           fields_list = full_fields_list.select do |field|
             field.attribute_category_id == category.id
           end
-          category.attribute_fields << details[:attributes].map do |field|
+          template_fields = details[:attributes].map do |field|
             af_field = fields_list.detect do |persisted_field|
               persisted_field.old_column_source == field[:name] &&
               persisted_field.field_type        == field[:field_type].presence || "text_area"
@@ -78,6 +94,12 @@ module HasAttributes
             af_field
           end if details.key?(:attributes)
 
+          # Fields built above with attribute_fields.new are already on the association.
+          # Appending to a saved category would also save every field again, which runs
+          # an empty transaction (and a user lookup) per category on every page view;
+          # only an unsaved category needs its fields attached this way.
+          category.attribute_fields << template_fields if template_fields && category.new_record?
+
           if show_hidden
             category
           else
@@ -85,11 +107,11 @@ module HasAttributes
           end
         end.compact
 
-        if categories.first&.user&.present?
+        # Every category above was looked up or built for `user`, so this asks the same
+        # question as categories.first.user without loading the user again.
+        if categories.any? && user.present?
           acceptable_hidden_values = show_hidden ? [true, false, nil] : [false, nil]
-          categories
-            .first
-            .user
+          user
             .attribute_categories
               .where(entity_type: self.content_name, hidden: acceptable_hidden_values)
               .eager_load(:attribute_fields)
@@ -103,7 +125,7 @@ module HasAttributes
         end
       end
 
-      @cached_attribute_categories_for_this_content
+      categories_for_this_content
     end
 
     # Replacement method for the above that doesn't make create calls, for use after everyone is migrated

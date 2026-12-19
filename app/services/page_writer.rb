@@ -16,7 +16,8 @@ class PageWriter
 
   # Creates a page owned by `user`. `fields` is a hash of field label (or id) => value.
   # `scope` (a UniverseScope) limits which universes an API client may put pages in or link to.
-  def self.create!(content_class:, user:, name: nil, universe_id: nil, fields: {}, scope: UniverseScope.everything)
+  # `uuid` is the id a device minted when it created the page offline (see Syncable).
+  def self.create!(content_class:, user:, name: nil, universe_id: nil, fields: {}, scope: UniverseScope.everything, uuid: nil)
     # A new universe is always allowed; the caller adds it to a limited connection's universes
     # (ApiCredential#grant_universe!).
     if content_class != Universe && !scope.covers?(universe_id.presence)
@@ -30,6 +31,7 @@ class PageWriter
     end
 
     page = content_class.new(user: user)
+    page.uuid = uuid if uuid.present?
     page.name = name.presence || "Untitled #{content_class.name.downcase}"
     page.universe_id = universe_id.presence if page.respond_to?(:universe_id=) && universe_id.present?
 
@@ -93,10 +95,12 @@ class PageWriter
   end
 
   # Saves one field's value and runs its side effects. Returns the saved Attribute.
-  def write_field!(field, value)
+  # `value_uuid` is used if this creates the value's row (an offline device's id for it).
+  def write_field!(field, value, value_uuid: nil)
     field = find_field(field)
     raise Forbidden, "You don't have permission to edit that." unless page.updatable_by?(user)
 
+    @value_uuid = value_uuid
     case field.field_type
     when 'name'     then write_name!(field, value)
     when 'universe' then write_universe!(field, value)
@@ -104,19 +108,22 @@ class PageWriter
     when 'link'     then write_links!(field, value)
     else                 write_text!(field, value)
     end
+  ensure
+    @value_uuid = nil
   end
 
   # Finds or creates the Attribute for `field` on this page and saves `value` to it.
   # Concurrent autosaves on a field with no value yet can both miss the existing-row lookup and try to
   # create it. The loser fails either the uniqueness validation or, if both passed validation at once,
   # the unique index on live attributes; either way we retry once and update the winner's row.
-  def save_value!(field, value)
+  def save_value!(field, value, value_uuid: @value_uuid)
     retried = false
     begin
       attribute_value = field.attribute_values.find_or_initialize_by(
         entity_type: page.class.name, entity_id: page.id, attribute_field_id: field.id
       )
       attribute_value.user_id ||= user.id
+      attribute_value.uuid = value_uuid if attribute_value.new_record? && value_uuid.present?
       attribute_value.value = value
       attribute_value.save!
       attribute_value

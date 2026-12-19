@@ -3,13 +3,13 @@
 
 <!-- Timeline Header -->
 <div class="timeline-header-container relative mb-8"
-     x-data="{
+     data-description-preview="<%= timeline.description.to_s.truncate(60) %>" data-description="<%= timeline.description %>" data-notes="<%= timeline.notes %>" data-private-notes="<%= timeline.private_notes %>" x-data="{
        showDescription: false,
        hasContent: <%= (timeline.description.present? || timeline.notes.present? || timeline.private_notes.present?) ? 'true' : 'false' %>,
-       descriptionPreview: '<%= j(timeline.description.to_s.truncate(60)) %>',
-       description: '<%= j(timeline.description) %>',
-       notes: '<%= j(timeline.notes) %>',
-       private_notes: '<%= j(timeline.private_notes) %>',
+       descriptionPreview: $el.dataset.descriptionPreview,
+       description: $el.dataset.description,
+       notes: $el.dataset.notes,
+       private_notes: $el.dataset.privateNotes,
        updateOverviewState(field, value) {
          // Update the local field value
          this[field] = value;
@@ -38,9 +38,9 @@
          }
        },
        getTotalWords() {
-         const descWords = (this.description || '').split(/\s+/).filter(w => w.length > 0).length;
-         const notesWords = (this.notes || '').split(/\s+/).filter(w => w.length > 0).length;
-         const privateWords = (this.private_notes || '').split(/\s+/).filter(w => w.length > 0).length;
+         const descWords = NotebookWordCount.count(this.description || '');
+         const notesWords = NotebookWordCount.count(this.notes || '');
+         const privateWords = NotebookWordCount.count(this.private_notes || '');
          const totalWords = descWords + notesWords + privateWords;
          return totalWords + (totalWords === 1 ? ' word' : ' words');
        }
@@ -95,7 +95,7 @@
             <div class="flex justify-between items-center text-xs text-gray-500 mt-2">
               <span>This description helps provide context for anyone viewing your timeline</span>
               <span x-show="description"
-                    x-text="description.split(/\s+/).filter(w => w.length > 0).length + ' words'"></span>
+                    x-text="NotebookWordCount.count(description) + ' words'"></span>
             </div>
           </div>
 
@@ -130,8 +130,8 @@
           </div>
 
           <!-- Tags Field -->
-          <div x-data="{
-            currentTags: <%= timeline.page_tags.map(&:tag).to_json %>,
+          <div data-tags="<%= timeline.page_tags.map(&:tag).to_json %>" x-data="{
+            currentTags: JSON.parse($el.dataset.tags),
             timelineId: <%= timeline.id %>,
             availableTags: [],
             showSuggestions: false,

@@ -1,4 +1,6 @@
 class ExportController < ApplicationController
+  EXPORT_BATCH_SIZE = 500
+
   before_action :authenticate_user!
   before_action :whitelist_pluralized_model, only: [:csv]
 
@@ -63,33 +65,14 @@ class ExportController < ApplicationController
   end
 
   def to_csv ar_relation
-    # todo change this and (ALL `.build.class` to `.klass`)
-    ar_class = ar_relation.build.class
-    attribute_categories = ar_class.attribute_categories(current_user)
+    ar_class = ar_relation.klass
+    fields   = ar_class.attribute_categories(current_user).flat_map(&:attribute_fields)
 
     CSV.generate(headers: true) do |csv|
-      csv << attribute_categories.flat_map(&:attribute_fields).map(&:label)
+      csv << fields.map(&:label)
 
-      ar_relation.each do |content|
-        csv << attribute_categories.flat_map(&:attribute_fields).map do |attr|
-          begin
-            value = content.send(attr.name)
-          rescue
-            # TODO: Since this is gonna be the default for every field now, we should probably hit them all with a single query
-            # and then pluck them out of a results hash as needed here. This causes a ton of slow queries.
-            value = Attribute.where(user: current_user, attribute_field: attr, entity: content).first
-            value = value.value if value
-          end
-
-          if value.is_a?(ActiveRecord::Associations::CollectionProxy)
-            value = value.map(&:name).to_sentence
-          elsif attr.name.end_with?('_id') && value.present?
-            universe = Universe.where(id: value.to_i).first
-            value = universe.name if universe
-          end
-
-          value
-        end
+      each_page_with_values(ar_class, ar_relation, fields) do |_content, values|
+        csv << values.map { |_field, value| value }
       end
     end
   end
@@ -103,32 +86,15 @@ class ExportController < ApplicationController
   end
 
   def fill_relations(ar_class, ar_relation)
-    attribute_categories = ar_class.attribute_categories(current_user)
+    fields = ar_class.attribute_categories(current_user).flat_map(&:attribute_fields)
 
-    ar_relation.map do |content|
-      content_repr = {}
-
-      attribute_categories.flat_map(&:attribute_fields).each do |attr|
-        begin
-          value = content.send(attr.name)
-        rescue
-          value = Attribute.find_by(user: current_user, attribute_field: attr, entity_id: content.id, entity_type: ar_class.name)
-          value = value.value if value
-        end
-        next if value.nil? || value.blank?
-
-        if value.is_a?(ActiveRecord::Associations::CollectionProxy)
-          value = value.map(&:name).to_sentence
-        elsif attr.name.end_with?('_id') && value.present?
-          universe = Universe.where(id: value.to_i)
-          value = universe.name if universe
-        end
-
-        content_repr[attr.label] = value
+    pages = []
+    each_page_with_values(ar_class, ar_relation, fields) do |_content, values|
+      pages << values.each_with_object({}) do |(field, value), content_repr|
+        content_repr[field.label] = value unless value.blank?
       end
-
-      content_repr
     end
+    pages
   end
 
   def content_to_outline
@@ -137,29 +103,16 @@ class ExportController < ApplicationController
     text = ""
     content_types.each do |content_type|
       ar_class = content_type.constantize
-      attribute_categories = ar_class.attribute_categories(current_user)
+      fields   = ar_class.attribute_categories(current_user).flat_map(&:attribute_fields)
 
       text << "\n#{content_type.upcase}\n"
-      current_user.send(content_type.downcase.pluralize).each do |content|
+      each_page_with_values(ar_class, current_user.send(content_type.downcase.pluralize), fields) do |content, values|
         text << "  #{content.name}\n"
 
-        attribute_categories.flat_map(&:attribute_fields).each do |attr|
-          begin
-            value = content.send(attr.name)
-          rescue
-            value = Attribute.where(user: current_user, attribute_field: attr, entity: content).first
-            value = value.value if value
-          end
-          next if value.nil? || value.blank? || (value.respond_to?(:empty) && value.empty?)
+        values.each do |field, value|
+          next if value.blank?
 
-          if value.is_a?(ActiveRecord::Associations::CollectionProxy)
-            value = value.map(&:name).to_sentence
-          elsif attr.name.end_with?('_id') && value.present?
-            universe = Universe.where(id: value.to_i).first
-            value = universe.name if universe
-          end
-
-          text << "    #{attr.label}: #{value.to_s.split("\n").join("\n      ")}\n"
+          text << "    #{field.label}: #{value.to_s.split("\n").join("\n      ")}\n"
         end
 
         text << "\n"
@@ -167,5 +120,68 @@ class ExportController < ApplicationController
     end
 
     text
+  end
+
+  # Yields each page with [field, value] pairs for the given fields. Values are
+  # the stored Attributes, looked up a batch of pages at a time rather than one
+  # query per field.
+  def each_page_with_values(ar_class, pages, fields)
+    field_ids = fields.map(&:id)
+
+    pages.each_slice(EXPORT_BATCH_SIZE) do |batch|
+      # Oldest first, so the newest value wins if a page somehow has two
+      stored = Attribute.where(
+        user:               current_user,
+        attribute_field_id: field_ids,
+        entity_type:        ar_class.name,
+        entity_id:          batch.map(&:id)
+      ).order(:created_at, :id).index_by { |value| [value.attribute_field_id, value.entity_id] }
+
+      batch.each do |content|
+        values = fields.map do |field|
+          [field, export_value(content, field, stored[[field.id, content.id]])]
+        end
+        yield content, values
+      end
+    end
+  end
+
+  def export_value(content, field, stored_value)
+    value = if stored_value
+      stored_value.value
+    elsif field.name_field?
+      content.name
+    elsif field.universe_field?
+      content.try(:universe_id)
+    elsif AttributeField.page_column?(content, field.name)
+      AttributeField.page_column_value(content, field.name)
+    else
+      legacy_link_names(content, field.name)
+    end
+
+    if value.present? && (field.universe_field? || field.name == 'universe_id')
+      value = export_universe_names.fetch(value.to_i, value)
+    end
+
+    value
+  end
+
+  # Names of the universes this person can see, for universe fields
+  def export_universe_names
+    @export_universe_names ||= Universe
+      .where(id: current_user.my_universe_ids + current_user.contributable_universe_ids)
+      .pluck(:id, :name).to_h
+  end
+
+  # Old-style links, kept as associations on the page (character.races).
+  # Only collections of other pages count, by their association name.
+  def legacy_link_names(content, field_name)
+    reflection = content.class.reflect_on_association(field_name)
+    return unless reflection&.collection?
+
+    linked_class = reflection.klass rescue nil
+    return unless Rails.application.config.content_types[:all].include?(linked_class)
+
+    content.public_send(reflection.name).map(&:name).to_sentence
   end
 end

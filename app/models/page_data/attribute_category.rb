@@ -1,5 +1,6 @@
 class AttributeCategory < ApplicationRecord
   acts_as_paranoid
+  include Syncable
 
   validates :name, presence: true
   # validates :entity_type, presence: true # todo turn this on, but check prod data for exceptions first
@@ -14,6 +15,7 @@ class AttributeCategory < ApplicationRecord
   self.authorizer_name = 'AttributeAuthorizer'
 
   acts_as_list scope: [:user_id, :entity_type]
+  sync_list_siblings :user_id, :entity_type
 
   before_validation :ensure_name
 

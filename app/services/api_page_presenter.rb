@@ -25,6 +25,7 @@ module ApiPagePresenter
     universe = content.is_a?(Universe) ? nil : content.try(:universe)
     {
       id:          content.id,
+      uuid:        content.try(:uuid),
       type:        content.class.name,
       name:        content.name,
       description: content.try(:description).presence,
@@ -37,7 +38,7 @@ module ApiPagePresenter
   # lookup per link. Codes are what you send back when setting a link field.
   def full(content, credential, include_blank_fields: false)
     data = ApiContentSerializer.new(content, include_blank_fields: include_blank_fields).data
-    data = { id: content.id, type: content.class.name }.merge(data)
+    data = { id: content.id, uuid: content.try(:uuid), type: content.class.name }.merge(data)
 
     link_fields = data[:categories].flat_map { |category| category[:fields] }.select { |field| field[:type] == 'link' }
     names = names_for(link_fields.flat_map { |field| Array(field[:value]) }, credential)

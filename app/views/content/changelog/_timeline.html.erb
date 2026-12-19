@@ -1,4 +1,5 @@
 <!-- Beautiful Timeline Layout -->
+<%# The first few dates start expanded %>
 <div class="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8" 
      x-data="{ 
        expandedDates: new Set(),
@@ -14,12 +15,8 @@
          return this.expandedDates.has(date);
        }
      }"
-     x-init="
-       // Expand the first few dates by default
-       <% @grouped_changes.first(3).each do |group| %>
-         expandedDates.add('<%= group[:date].to_s %>');
-       <% end %>
-     ">
+     data-expanded-dates="<%= @grouped_changes.first(3).map { |group| group[:date].to_s }.to_json %>"
+     x-init="JSON.parse($el.dataset.expandedDates).forEach(date => expandedDates.add(date))">
 
   <!-- Timeline Header -->
   <div class="text-center mb-12">

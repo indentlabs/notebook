@@ -40,6 +40,8 @@ jobs:
       uses: actions/setup-node@v1
       with:
         node-version: 20.19.5 # keep in step with the production server
+    - name: Test the release-notes scripts
+      run: node --test .github/scripts/release_notes.test.js
     - name: Compile JS
       run: RAILS_ENV=test bundle exec rake assets:precompile
     - name: Set up database
@@ -54,3 +56,45 @@ jobs:
     - name: Run specs
       if: ${{ !cancelled() }}
       run: RAILS_ENV=test bundle exec rspec spec
+
+  # Opens the main pages and clicks through the busiest screens in headless
+  # Chromium, as a writer whose names and labels are full of quotes, backslashes
+  # and markup. Fails on any JavaScript or Alpine error. See test/browser and
+  # docs/release_safety.md.
+  browser:
+    name: Browser tests
+
+    runs-on: ubuntu-latest
+
+    env:
+      NODE_OPTIONS: --openssl-legacy-provider
+
+    steps:
+    - uses: actions/checkout@v4
+    - name: Install native dependencies
+      run: sudo apt-get update && sudo apt-get install -y libmagickwand-dev imagemagick
+    - name: Set up Ruby
+      uses: ruby/setup-ruby@v1
+      with:
+        ruby-version: 3.2
+        bundler-cache: true
+    - name: Set up Node
+      uses: actions/setup-node@v4
+      with:
+        node-version: 20.19.5 # keep in step with the production server
+        cache: npm
+        cache-dependency-path: test/browser/package-lock.json
+    - name: Install Playwright and Chromium
+      working-directory: test/browser
+      run: npm ci && npx playwright install --with-deps chromium
+    - name: Compile JS
+      run: RAILS_ENV=test bundle exec rake assets:precompile
+    - name: Run browser tests
+      run: bin/browser_tests
+    - name: Keep screenshots of failures
+      if: ${{ failure() }}
+      uses: actions/upload-artifact@v4
+      with:
+        name: browser-test-results
+        path: tmp/browser-test-results
+        retention-days: 7

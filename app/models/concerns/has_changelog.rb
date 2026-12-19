@@ -6,6 +6,11 @@ module HasChangelog
   included do
     attr_accessor :disable_changelog_this_request
 
+    # Offline sync bookkeeping (Syncable) isn't a change worth showing in the changelog
+    def changelog_changes
+      changes.except(*Syncable::COLUMNS)
+    end
+
     def content_change_events
       ContentChangeEvent.where(
         content_id: id,
@@ -56,6 +61,7 @@ module HasChangelog
     before_update do
       if self.is_a?(Attribute)
         # todo how to get current_user?
+        changes = changelog_changes
 
         ContentChangeEvent.create(
           user:           find_current_user,
@@ -82,6 +88,9 @@ module HasChangelog
     private
 
     def find_current_user
+      # Set for every request by ApplicationController; the stack search below covers anything else
+      return Current.user if Current.user
+
       (1..Kernel.caller.length).each do |n|
         RubyVM::DebugInspector.open do |i|
           current_user = eval "current_user rescue nil", i.frame_binding(n)

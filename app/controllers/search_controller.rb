@@ -11,6 +11,7 @@ class SearchController < ApplicationController
       @matched_attributes = Attribute.none
       @result_types = []
       @seen_result_pages = {}
+      @result_pages = {}
       return
     end
 
@@ -35,54 +36,19 @@ class SearchController < ApplicationController
     end
 
     # 2. Also search entity names (old-style name columns) with multi-word support
-    @matched_names = []
-    (Rails.application.config.content_types[:all] + [Document]).each do |content_type|
-      begin
-        model_class = content_type.name.constantize
-
-        # Determine the name column (Document uses 'title', others use 'name')
-        name_column = if model_class == Document
-          'title' if model_class.column_names.include?('title')
-        else
-          'name' if model_class.column_names.include?('name')
-        end
-
-        if name_column
-          # Build multi-word search for entity names
-          if search_words.length > 1
-            # Multi-word search: all words must be present in name/title
-            name_conditions = search_words.map { "LOWER(#{name_column}) LIKE LOWER(?)" }.join(" AND ")
-            name_values = search_words.map { |word| "%#{word}%" }
-            matching_entities = model_class
-              .where(user_id: current_user.id)
-              .where(name_conditions, *name_values)
-          else
-            # Single word search
-            matching_entities = model_class
-              .where(user_id: current_user.id)
-              .where("LOWER(#{name_column}) LIKE LOWER(?)", "%#{@query}%")
-          end
-
-          matching_entities = matching_entities.to_a
-          preload_cover_images(matching_entities)
-          matching_entities.each do |entity|
-            # Create a virtual attribute-like object for the name match
-            # Use the name method which returns title for Documents
-            @matched_names << OpenStruct.new(
-              id: "name_#{entity.class.name}_#{entity.id}",
-              entity_type: entity.class.name,
-              entity_id: entity.id,
-              value: entity.name,
-              attribute_field: OpenStruct.new(label: 'Name', field_type: 'name'),
-              created_at: entity.created_at,
-              updated_at: entity.updated_at
-            )
-          end
-        end
-      rescue => e
-        # Skip any content types that don't exist or have issues
-        Rails.logger.debug "Skipping search in #{content_type.name}: #{e.message}"
-      end
+    # One UNION ALL query over every page table (plus documents) instead of one
+    # query per type, so search doesn't get slower as page types are added.
+    @matched_names = matching_page_names(search_words).map do |page_type, page_id, name, created_at, updated_at|
+      # Create a virtual attribute-like object for the name match
+      OpenStruct.new(
+        id: "name_#{page_type}_#{page_id}",
+        entity_type: page_type,
+        entity_id: page_id,
+        value: name,
+        attribute_field: OpenStruct.new(label: 'Name', field_type: 'name'),
+        created_at: created_at,
+        updated_at: updated_at
+      )
     end
 
     # Get result types for filtering (before pagination)
@@ -124,6 +90,9 @@ class SearchController < ApplicationController
     per_page = 100
     start_index = (page - 1) * per_page
     @matched_attributes = all_matches[start_index, per_page] || []
+
+    # Load just the pages this page of results shows, not every page the user owns
+    @result_pages = result_pages_for(@matched_attributes)
 
     # Debug: Log search info in development
     if Rails.env.development?
@@ -230,5 +199,60 @@ class SearchController < ApplicationController
 
   def search_params
     params.permit(:q, :sort, :filter, :page, :refine)
+  end
+
+  # [[page_type, id, name, created_at, updated_at], ...] for the current user's pages
+  # and documents whose name contains every search word.
+  def matching_page_names(search_words)
+    connection = ActiveRecord::Base.connection
+    conditions = lambda do |column|
+      search_words.map { |word| "LOWER(#{column}) LIKE LOWER(#{connection.quote("%#{word}%")})" }.join(' AND ')
+    end
+
+    selects = Rails.application.config.content_types[:all].map do |klass|
+      "SELECT #{connection.quote(klass.name)} AS page_type, id, name, created_at, updated_at " \
+        "FROM #{connection.quote_table_name(klass.table_name)} " \
+        "WHERE user_id = #{current_user.id.to_i} AND deleted_at IS NULL AND #{conditions.call('name')}"
+    end
+    selects << "SELECT 'Document' AS page_type, id, title AS name, created_at, updated_at " \
+               "FROM #{connection.quote_table_name(Document.table_name)} " \
+               "WHERE user_id = #{current_user.id.to_i} AND deleted_at IS NULL AND #{conditions.call('title')}"
+
+    connection.select_rows(selects.join(' UNION ALL ')).map do |page_type, page_id, name, created_at, updated_at|
+      [page_type, page_id.to_i, name, cast_time(created_at), cast_time(updated_at)]
+    end
+  end
+
+  def cast_time(value)
+    ActiveRecord::Type::DateTime.new.cast(value)
+  end
+
+  # { [page_type, id] => page } for the results being shown, keeping the same rules
+  # the full page list used: the user's own, unarchived pages of types they have
+  # turned on (plus universes, timelines, documents and books), in the current
+  # universe if one is selected.
+  def result_pages_for(matches)
+    cache_activated_content_types
+    allowed_types = @activated_content_types + %w[Universe Timeline Document Book]
+    pages = {}
+
+    matches.group_by(&:entity_type).each do |page_type, typed_matches|
+      next unless allowed_types.include?(page_type)
+
+      klass = page_type.safe_constantize
+      next unless klass && klass < ActiveRecord::Base
+
+      relation = klass.where(id: typed_matches.map(&:entity_id).uniq, user_id: current_user.id)
+      relation = relation.where(archived_at: nil) if page_type != 'Timeline' && klass.column_names.include?('archived_at')
+      if @universe_scope && page_type != 'Universe' && klass.column_names.include?('universe_id')
+        relation = relation.where(universe_id: @universe_scope.id)
+      end
+      relation = relation.includes(:universe) if klass.reflect_on_association(:universe)
+
+      relation.each { |page| pages[[page_type, page.id]] = page }
+    end
+
+    preload_cover_images(pages.values)
+    pages
   end
 end

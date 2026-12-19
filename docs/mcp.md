@@ -43,6 +43,8 @@ Both the OAuth consent screen and the token form let users choose:
 - **Access:** "View only" (scope `read`, the default) or "View and edit" (`read write`). Edit is
   only offered on the consent screen when the client asked for `write`. Nothing deletes through
   the API or MCP: there is no delete tool, and `DELETE /api/v1/pages/...` returns 403 for tokens.
+  The one exception is the official Notebook.ai mobile app, a first-party OAuth client (see
+  `docs/mobile_sync.md`).
 - **Universes:** all universes (default) or a checklist, plus whether pages outside a universe are
   included. Stored as a `UniverseScope` string (`app/models/universe_scope.rb`) on `api_keys`,
   `oauth_access_grants` and `oauth_access_tokens` (Doorkeeper's `custom_access_token_attributes`
