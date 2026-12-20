@@ -1,4 +1,5 @@
 require 'test_helper'
+require 'minitest/mock'
 
 # Premium from the mobile app: status and Premium codes
 class Api::V1::PremiumApiTest < ActionDispatch::IntegrationTest
@@ -86,5 +87,32 @@ class Api::V1::PremiumApiTest < ActionDispatch::IntegrationTest
     post '/api/v1/premium/redeem', params: { code: @code.code }, headers: headers(token), as: :json
     assert_response :forbidden
     assert_equal 1, @code.reload.uses_remaining
+  end
+
+  test 'refresh asks RevenueCat and reports Play Premium' do
+    ENV['REVENUECAT_SECRET_KEY'] = 'sk_test'
+    payload = {
+      'subscriber' => {
+        'management_url' => 'https://play.google.com/store/account/subscriptions',
+        'entitlements' => { 'premium' => { 'product_identifier' => 'premium_yearly', 'purchase_date' => 1.hour.ago.iso8601, 'expires_date' => 1.year.from_now.iso8601 } },
+        'subscriptions' => { 'premium_yearly' => { 'store' => 'play_store', 'is_sandbox' => false } }
+      }
+    }
+    RevenueCatService.stub(:fetch_subscriber, payload) do
+      post '/api/v1/premium/refresh', headers: headers, as: :json
+    end
+    assert_response :success
+    assert_equal true, json['premium']
+    assert_equal 'store', json['source']
+    assert_equal 'premium_yearly', json.dig('store', 'product_id')
+    assert_equal 'https://play.google.com/store/account/subscriptions', json.dig('store', 'management_url')
+  ensure
+    ENV.delete('REVENUECAT_SECRET_KEY')
+  end
+
+  test 'refresh says so when the server has no store set up' do
+    post '/api/v1/premium/refresh', headers: headers, as: :json
+    assert_response :service_unavailable
+    assert_equal 'store_not_configured', json['code']
   end
 end

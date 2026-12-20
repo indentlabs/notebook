@@ -53,8 +53,12 @@ class User < ApplicationRecord
   has_many :billing_plans, through: :subscriptions
   def on_premium_plan?
     # Use Ruby filtering on eager-loaded promotions to avoid N+1 queries
-    BillingPlan::PREMIUM_IDS.include?(self.selected_billing_plan_id) || promotions.any?(&:active?)
+    BillingPlan::PREMIUM_IDS.include?(self.selected_billing_plan_id) ||
+      promotions.any?(&:active?) ||
+      store_subscriptions.any?(&:active?)
   end
+  # Premium bought in the mobile app through Google Play / the App Store (RevenueCatService)
+  has_many :store_subscriptions, dependent: :destroy
   has_many :promotions, dependent: :destroy
   has_many :paypal_invoices
   has_many :page_unlock_promo_codes, through: :paypal_invoices

@@ -604,6 +604,7 @@ Rails.application.routes.draw do
       delete '/documents/:document_id/password',      to: 'document_passwords#destroy'
       get    '/premium',                              to: 'premium#show'
       post   '/premium/redeem',                       to: 'premium#redeem'
+      post   '/premium/refresh',                      to: 'premium#refresh'
 
       # Universe collaboration (mobile app)
       get    '/collaboration',                         to: 'collaboration#index'
@@ -726,6 +727,7 @@ Rails.application.routes.draw do
   get '/save/:slug',         to: 'thredded_proxy#save_to_document',  as: :documentize_topic
 
   mount StripeEvent::Engine, at: '/webhooks/stripe'
+  post '/webhooks/revenuecat', to: 'webhooks/revenue_cat#create'
 
   # Sidekiq Web UI with authentication for v7+
   require 'sidekiq/web'

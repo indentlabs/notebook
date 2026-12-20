@@ -1,5 +1,5 @@
 # Returns a user's upload space to the free allowance once the Premium they got
-# from a promo code (including prepaid Premium) has ended.
+# from a promo code (including prepaid Premium) or an app store subscription has ended.
 #
 # Queued when a code is redeemed (to run when its promotions end) and by the
 # PayPal prepay flow. It sets the allowance from scratch rather than subtracting,
@@ -20,6 +20,13 @@ class PremiumDowngradeJob < ApplicationJob
     last_promotion_end = user.promotions.active.maximum(:expires_at)
     if last_promotion_end
       self.class.set(wait_until: last_promotion_end + 1.minute).perform_later(user.id)
+      return
+    end
+
+    # Premium bought in the app (Google Play) still running: check again when it ends.
+    store_end = user.store_subscriptions.active.to_a.map(&:ends_at)
+    unless store_end.empty?
+      self.class.set(wait_until: store_end.compact.max + 1.minute).perform_later(user.id) if store_end.all?
       return
     end
 

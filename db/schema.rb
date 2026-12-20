@@ -3380,6 +3380,25 @@ ActiveRecord::Schema.define(version: 2026_12_20_090000) do
     t.integer "subgroup_id"
   end
 
+  create_table "store_subscriptions", force: :cascade do |t|
+    t.integer "user_id", null: false
+    t.string "entitlement", null: false
+    t.string "store"
+    t.string "product_id"
+    t.datetime "purchased_at"
+    t.datetime "expires_at"
+    t.datetime "grace_period_expires_at"
+    t.boolean "will_renew", default: true, null: false
+    t.boolean "billing_issue", default: false, null: false
+    t.boolean "sandbox", default: false, null: false
+    t.string "management_url"
+    t.datetime "synced_at"
+    t.datetime "created_at", precision: 6, null: false
+    t.datetime "updated_at", precision: 6, null: false
+    t.index ["user_id", "entitlement"], name: "index_store_subscriptions_on_user_id_and_entitlement", unique: true
+    t.index ["user_id"], name: "index_store_subscriptions_on_user_id"
+  end
+
   create_table "subscriptions", force: :cascade do |t|
     t.integer "user_id"
     t.integer "billing_plan_id"
