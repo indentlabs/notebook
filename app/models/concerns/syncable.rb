@@ -59,6 +59,8 @@ module Syncable
     when Book              then 'books'
     when BookDocument      then 'book_documents'
     when Folder            then 'folders'
+    when WritingGoal       then 'writing_goals'
+    when WordCountUpdate   then 'word_counts'
     else                        'pages'
     end
   end
@@ -69,7 +71,7 @@ module Syncable
     when Attribute
       entity = entity_type.safe_constantize&.with_deleted&.find_by(id: entity_id)
       entity ? entity.sync_audience_ids : [user_id]
-    when AttributeCategory, AttributeField, Folder
+    when AttributeCategory, AttributeField, Folder, WritingGoal, WordCountUpdate
       [user_id]
     when TimelineEvent
       timeline = Timeline.with_deleted.find_by(id: timeline_id)

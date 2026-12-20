@@ -5,9 +5,13 @@
 #
 #   { id: "<device-made id>", collection: "pages" | "values" | "categories" | "fields" |
 #     "folders" | "documents" | "document_revisions" | "timelines" | "timeline_events" |
-#     "books" | "book_documents" | "images",
+#     "books" | "book_documents" | "images" | "writing_goals" | "word_counts",
 #     op: "upsert" | "delete", uuid: "<row uuid>", base_version: <version the device last saw>,
+#     edited_at: "<when the change was made on the device>", count_words: false (optional),
 #     data: { ... } }
+#
+# edited_at dates the words a change adds (never later than now); count_words: false leaves them
+# uncounted, for changes whose words the device already sent as word_counts rows.
 #
 # and gets back a result with a status:
 #
@@ -20,7 +24,7 @@
 # Mutations are idempotent by id: a retried push gets the first answer back.
 class SyncPush
   MAX_MUTATIONS = 100
-  COLLECTIONS   = %w[pages values categories fields folders documents document_revisions timelines timeline_events books book_documents images].freeze
+  COLLECTIONS   = %w[pages values categories fields folders documents document_revisions timelines timeline_events books book_documents images writing_goals word_counts].freeze
   CREATABLE_FIELD_TYPES = %w[text_area link].freeze
 
   class Rejected < StandardError
@@ -54,7 +58,10 @@ class SyncPush
     return prior.result.merge('duplicate' => true) if prior
 
     result = begin
-      ActiveRecord::Base.transaction(requires_new: true) { dispatch(mutation) }
+      # Word counts are recorded in after_commit callbacks, so Current covers the commit too
+      Current.set(edited_at: sync_time(mutation[:edited_at]), skip_word_counts: ActiveModel::Type::Boolean.new.cast(mutation[:count_words]) == false) do
+        ActiveRecord::Base.transaction(requires_new: true) { dispatch(mutation) }
+      end
     rescue Rejected => e
       return rejected(mutation_id, e)
     rescue PageWriter::Forbidden => e
@@ -189,7 +196,7 @@ class SyncPush
       # A hidden field (or one in a hidden category): keep the value, as the website does
       writer.save_value!(field, value.is_a?(Array) ? value.to_json : value.to_s, value_uuid: uuid)
     end
-    attribute.reload
+    attribute = fresh(attribute)
 
     result = applied(attribute)
     result[:client_uuid] = uuid if attribute.uuid != uuid
@@ -417,11 +424,13 @@ class SyncPush
       end
     end
 
+    # A dated change counts its words when it commits (Document#record_synced_edit!): restored words don't count
+    Current.skip_word_counts = true if restoring && Current.edited_at
     document.save!
-    document.discount_restored_words!(document.cached_word_count - words_before, word_count_now: document.cached_word_count) if restoring
+    document.discount_restored_words!(document.cached_word_count - words_before, word_count_now: document.cached_word_count) if restoring && !Current.edited_at
     SyncWriting.write_tags!(document, data[:tags], user) if data.key?(:tags)
     SyncWriting.write_document_links!(document, data[:linked_pages], user) if data.key?(:linked_pages)
-    applied(document.reload)
+    applied(fresh(document))
   end
 
   def delete_document(uuid, _data, _base_version)
@@ -545,7 +554,7 @@ class SyncPush
 
     SyncWriting.write_tags!(event, data[:tags], user) if data.key?(:tags)
     SyncWriting.write_event_links!(event, data[:linked_pages], user) if data.key?(:linked_pages)
-    applied(event.reload)
+    applied(fresh(event))
   end
 
   # Moves the event to the trash, as on the website
@@ -596,7 +605,7 @@ class SyncPush
 
     book.save!
     SyncWriting.write_tags!(book, data[:tags], user) if data.key?(:tags)
-    applied(book.reload)
+    applied(fresh(book))
   end
 
   def delete_book(uuid, _data, _base_version)
@@ -657,6 +666,116 @@ class SyncPush
 
     check_readable!(book)
     book
+  end
+
+  # --- writing goals and the words-written ledger (always the person's own) ---
+
+  GOAL_FIELDS = %i[title target_word_count start_date end_date].freeze
+
+  def upsert_writing_goal(uuid, data, _base_version)
+    goal = WritingGoal.find_by(uuid: uuid)
+    if goal.nil?
+      goal = user.writing_goals.build(uuid: uuid)
+    elsif goal.user_id != user.id
+      raise Rejected.new('not_found', 'No such writing goal.')
+    end
+
+    GOAL_FIELDS.each { |key| goal[key] = data[key] if data.key?(key) }
+    goal.active   = ActiveModel::Type::Boolean.new.cast(data[:active]) ? true : false if data.key?(:active)
+    goal.archived = ActiveModel::Type::Boolean.new.cast(data[:archived]) ? true : false if data.key?(:archived)
+    goal.completed_at = sync_time(data[:completed_at]) if data.key?(:completed_at)
+    goal.save!
+    applied(goal.reload)
+  end
+
+  # Goals have no trash on the website: deleting one is permanent (devices get a tombstone)
+  def delete_writing_goal(uuid, _data, _base_version)
+    goal = WritingGoal.find_by(uuid: uuid)
+    return { status: 'applied', uuid: uuid } if goal.nil?
+    raise Rejected.new('not_found', 'No such writing goal.') unless goal.user_id == user.id
+
+    goal.destroy!
+    { status: 'applied', uuid: uuid }
+  end
+
+  # Without entity_uuid: a manual adjustment (words added or removed by hand on for_date), as on the
+  # website's word count log. With entity_uuid: words the app counted before the account was linked,
+  # for a page, document, timeline event or book on for_date; merged with any row the server already
+  # has for that day, keeping whichever credits more.
+  def upsert_word_count(uuid, data, _base_version)
+    row = WordCountUpdate.find_by(uuid: uuid)
+    if row
+      raise Rejected.new('not_found', 'No such word count.') unless row.user_id == user.id
+
+      row.for_date   = parse_sync_date!(data[:for_date]) if data.key?(:for_date)
+      row.word_count = data[:word_count].to_i if data.key?(:word_count)
+      row.save!
+      return applied(fresh(row))
+    end
+
+    for_date = parse_sync_date!(data[:for_date])
+    return import_word_count(uuid, data, for_date) if data[:entity_uuid].present?
+
+    row = user.word_count_updates.build(uuid: uuid, entity_type: WordCountUpdate::MANUAL_ADJUSTMENT, for_date: for_date, word_count: data[:word_count].to_i)
+    attempts = 0
+    begin
+      # Each adjustment has its own random entity_id, so several fit on one day (see WordCountUpdatesController)
+      row.entity_id = SecureRandom.random_number(2_000_000_000) + 1
+      ActiveRecord::Base.transaction(requires_new: true) { row.save! }
+    rescue ActiveRecord::RecordNotUnique
+      attempts += 1
+      retry if attempts < 3
+      raise
+    end
+    applied(row.reload)
+  end
+
+  def import_word_count(uuid, data, for_date)
+    klass = word_count_entity_class(data[:entity_type])
+    raise Rejected.new('invalid', "entity_type must be a page type, Document, TimelineEvent or Book.") unless klass
+
+    entity = klass.respond_to?(:with_deleted) ? klass.with_deleted.find_by(uuid: data[:entity_uuid].to_s.downcase) : klass.find_by(uuid: data[:entity_uuid].to_s.downcase)
+    raise Rejected.new('page_not_found', 'No such page.') if entity.nil?
+
+    readable = entity.is_a?(TimelineEvent) ? Timeline.with_deleted.find_by(id: entity.timeline_id) : entity
+    raise Rejected.new('page_not_found', 'No such page.') if readable.nil?
+
+    PageWriter.content_class(readable.class.name) == readable.class ? check_page_readable!(readable) : check_readable!(readable)
+
+    words    = data[:word_count].to_i - data[:starting_count].to_i
+    existing = WordCountUpdate.find_by(entity: entity, user_id: user.id, for_date: for_date)
+    if existing
+      if words > existing.counted_words
+        existing.update!(starting_word_count: existing.word_count.to_i - words)
+      end
+      result = applied(existing.reload)
+      result[:client_uuid] = uuid
+      return result
+    end
+
+    row = WordCountUpdate.create!(uuid: uuid, user: user, entity: entity, for_date: for_date,
+                                  starting_word_count: data[:starting_count].to_i, word_count: data[:word_count].to_i)
+    applied(row)
+  end
+
+  def delete_word_count(uuid, _data, _base_version)
+    row = WordCountUpdate.find_by(uuid: uuid)
+    return { status: 'applied', uuid: uuid } if row.nil?
+    raise Rejected.new('not_found', 'No such word count.') unless row.user_id == user.id
+
+    row.destroy!
+    { status: 'applied', uuid: uuid }
+  end
+
+  def word_count_entity_class(type)
+    PageWriter.content_class(type).then { |klass| klass if klass&.name == type.to_s } ||
+      [Document, TimelineEvent, Book].detect { |klass| klass.name == type.to_s }
+  end
+
+  def parse_sync_date!(value)
+    Date.iso8601(value.to_s)
+  rescue ArgumentError
+    raise Rejected.new('invalid', 'for_date must be a date like 2026-12-20.')
   end
 
   # --- images (gallery uploads and saved Basil images) ---
@@ -852,6 +971,12 @@ class SyncPush
     end
   end
 
+  # A fresh copy of a saved row, for the result. Not reload: that clears the row's saved changes,
+  # which its after_commit callbacks (word counts, revisions) still need when the mutation commits.
+  def fresh(record)
+    (record.class.respond_to?(:with_deleted) ? record.class.with_deleted : record.class.unscoped).find(record.id)
+  end
+
   def applied(record)
     { status: 'applied', uuid: record.uuid, version: record.sync_version, record: serialize(record) }
   end
@@ -880,6 +1005,8 @@ class SyncPush
     when Book          then SyncWriting.serialize_books([record]).first
     when BookDocument  then SyncWriting.serialize_book_documents([record]).first
     when ImageUpload, BasilCommission then SyncImages.serialize([record]).first
+    when WritingGoal   then SyncSerializer.writing_goal(record)
+    when WordCountUpdate then SyncSerializer.word_counts([record]).first
     when AttributeCategory then SyncSerializer.category(record)
     when AttributeField
       SyncSerializer.field(record, category_uuid: SyncBackfill.uuids_for(AttributeCategory, [record.attribute_category_id])[record.attribute_category_id])

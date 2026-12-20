@@ -5,7 +5,8 @@
 # the templates (categories and fields) those pages use, and their field values. Documents and
 # timelines (with their events) and books (with their chapter lists) follow the same rule;
 # document folders are the user's own.
-# Gallery images come with the page, document or timeline they're on. Rows are
+# Gallery images come with the page, document or timeline they're on. Writing goals and the
+# words-written ledger (the last WORD_COUNT_DAYS) are the user's own. Rows are
 # returned in sync_version order across all collections, soft-deleted rows included (with
 # deleted_at set), along with tombstones for rows the device must drop.
 #
@@ -20,6 +21,9 @@ class SyncFeed
   # a lower version after a pull has moved past it. The cursor never moves past rows changed in
   # the last few seconds; devices get those again on their next pull and apply them idempotently.
   SETTLE_WINDOW = 10.seconds
+
+  # How far back a device gets the words-written ledger (enough for a year of streaks and goals)
+  WORD_COUNT_DAYS = 400.days
 
   attr_reader :user, :cursor, :limit, :universe
 
@@ -103,6 +107,9 @@ class SyncFeed
     add_books(list, Book.with_deleted.where(user_id: user.id).or(Book.with_deleted.where(universe_id: accessible_universe_ids)))
     add_images(list, documents)
     add_images(list, timelines)
+
+    list << [:writing_goals, WritingGoal.where(user_id: user.id)]
+    list << [:word_counts,   WordCountUpdate.with_previous_word_count.where(user_id: user.id).where('for_date >= ?', WORD_COUNT_DAYS.ago.to_date)]
 
     list << [:tombstones, SyncTombstone.where(user_id: user.id)]
     list
@@ -219,7 +226,9 @@ class SyncFeed
       timeline_events: SyncWriting.serialize_timeline_events(Array(grouped[:timeline_events])),
       books:           SyncWriting.serialize_books(Array(grouped[:books])),
       book_documents:  SyncWriting.serialize_book_documents(Array(grouped[:book_documents])),
-      images:          SyncImages.serialize(Array(grouped[:images]))
+      images:          SyncImages.serialize(Array(grouped[:images])),
+      writing_goals:   Array(grouped[:writing_goals]).map { |goal| SyncSerializer.writing_goal(goal) },
+      word_counts:     SyncSerializer.word_counts(Array(grouped[:word_counts]))
     }
   end
 end

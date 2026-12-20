@@ -3,6 +3,7 @@ module Api
     # Read and write worldbuilding pages (characters, locations, universes, ...).
     #
     #   GET    /api/v1/me
+    #   PATCH  /api/v1/me                   { time_zone: "America/Denver" }  (the official app only)
     #   GET    /api/v1/content_types
     #   GET    /api/v1/schema/:content_type
     #   GET    /api/v1/pages/:content_type          ?universe_id=&q=&page=&per_page=
@@ -17,7 +18,7 @@ module Api
     class PagesController < ApiController
       MAX_PER_PAGE = 100
 
-      before_action :set_content_class, except: [:me, :content_types]
+      before_action :set_content_class, except: [:me, :update_me, :content_types]
       before_action :set_page, only: [:show, :update, :destroy]
 
       rescue_from PageWriter::Forbidden,    with: ->(e) { render_api_error(:forbidden, 'forbidden', e.message) }
@@ -35,8 +36,30 @@ module Api
           content_types: content_type_summaries,
           token_scopes:  @credential.scopes,
           universes:     @credential.universe_scope.describe,
-          upload_space:  upload_space
+          upload_space:  upload_space,
+          # The day words count towards (IANA name), and whether the person picked it on the website
+          # (if not, the app keeps it in step with the phone's zone through PATCH /me)
+          time_zone:        TimeZoneResolver.iana_for(@current_api_user.time_zone.presence || 'UTC') || 'Etc/UTC',
+          time_zone_chosen: @current_api_user.time_zone_chosen?
         }
+      end
+
+      # The app sends the phone's time zone. Like the website's automatic time zone, it only changes
+      # an account still on the UTC default, never a zone the person picked.
+      def update_me
+        unless @credential.session? || @credential.first_party?
+          return render_api_error(:forbidden, 'first_party_only', 'Only the Notebook.ai app can change account settings.')
+        end
+
+        if params.key?(:time_zone)
+          zone = TimeZoneResolver.rails_name_for(params[:time_zone])
+          return render_api_error(:unprocessable_entity, 'invalid', 'time_zone must be an IANA time zone, like "America/Denver".') if zone.nil?
+
+          user = @current_api_user
+          user.update!(time_zone: zone) if !user.time_zone_chosen? && user.time_zone.to_s.in?(['', 'UTC'])
+        end
+
+        me
       end
 
       def content_types

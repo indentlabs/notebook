@@ -217,4 +217,58 @@ module SyncSerializer
       version:          event.sync_version
     }
   end
+
+  # Writing goals and the words-written ledger: the person's own rows only.
+
+  def writing_goal(goal)
+    {
+      uuid:              goal.uuid,
+      id:                goal.id,
+      user_id:           goal.user_id,
+      title:             goal.title,
+      target_word_count: goal.target_word_count,
+      start_date:        goal.start_date&.iso8601,
+      end_date:          goal.end_date&.iso8601,
+      active:            goal.active ? true : false,
+      completed_at:      goal.completed_at,
+      archived:          goal.archived ? true : false,
+      deleted_at:        nil,
+      created_at:        goal.created_at,
+      updated_at:        goal.updated_at,
+      version:           goal.sync_version
+    }
+  end
+
+  # One row per tracked thing (page, document, timeline event, book) per day the person changed it,
+  # plus manual adjustments (entity_type "ManualAdjustment", no entity_uuid). Words written that day
+  # are word_count - starting_count (at least 0); a manual adjustment's word_count is the words
+  # added (or removed, if negative) and its starting_count is 0.
+  def word_counts(rows)
+    return [] if rows.empty?
+
+    entity_uuids = rows.reject(&:is_manual_adjustment?).group_by(&:entity_type).each_with_object({}) do |(type, typed), map|
+      klass = type.safe_constantize
+      next unless klass.is_a?(Class) && klass < ActiveRecord::Base && klass.column_names.include?('uuid')
+
+      SyncBackfill.uuids_for(klass, typed.map(&:entity_id)).each { |id, uuid| map[[type, id]] = uuid }
+    end
+
+    rows.map do |row|
+      {
+        uuid:           row.uuid,
+        id:             row.id,
+        user_id:        row.user_id,
+        entity_type:    row.entity_type,
+        entity_uuid:    row.is_manual_adjustment? ? nil : entity_uuids[[row.entity_type, row.entity_id]],
+        entity_id:      row.is_manual_adjustment? ? nil : row.entity_id,
+        for_date:       row.for_date&.iso8601,
+        word_count:     row.word_count.to_i,
+        starting_count: row.starting_count,
+        deleted_at:     nil,
+        created_at:     row.created_at,
+        updated_at:     row.updated_at,
+        version:        row.sync_version
+      }
+    end
+  end
 end

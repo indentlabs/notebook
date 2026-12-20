@@ -42,7 +42,8 @@ class Attribute < ApplicationRecord
     # the page's owner. The counts from before and after this edit go with it, so the job records
     # exactly this edit even if someone else changes the field before it runs.
     prose = CacheAttributeWordCountJob::NON_PROSE_FIELD_TYPES.exclude?(attribute_field&.field_type)
-    CacheAttributeWordCountJob.perform_later(
+    WordCountUpdate.count_edit(
+      CacheAttributeWordCountJob,
       self.id,
       recount_page:        true,
       previous_word_count: (count_in_request(value_before_last_save) if prose),

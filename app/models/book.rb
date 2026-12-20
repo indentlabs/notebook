@@ -46,7 +46,7 @@ class Book < ApplicationRecord
     )
     word_count = self.class.word_count_of(*WORD_COUNT_TRACKED_FIELDS.map { |field| public_send(field) })
     # The words go to whoever made the edit: a collaborator on a shared universe, or the owner
-    CacheBookWordCountJob.perform_later(self.id, previous_word_count, word_count, Current.user&.id)
+    WordCountUpdate.count_edit(CacheBookWordCountJob, self.id, previous_word_count, word_count, Current.user&.id)
   rescue StandardError => e
     Rails.logger.error("Failed to enqueue CacheBookWordCountJob: #{e.message}")
   end
