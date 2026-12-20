@@ -166,3 +166,53 @@ if ENV.fetch('DATA', '').upcase == 'LOTS'
   puts "All done!"
 
 end
+# Forum boards, so the app's Community tab has something to read on a fresh
+# database (the test server). Only runs when there are no boards at all, so it
+# never touches a site whose forums already exist. Board slugs match the
+# website's links (ForumsLinkbuilderService).
+if Thredded::Messageboard.none?
+  forum = {
+    'Community' => [
+      ['Beginner\'s Lounge', 'beginner-s-lounge', 'New here? Say hi, ask anything and find your way around Notebook.ai.'],
+      ['Help and feedback', 'help-and-feedback', 'Questions about Notebook.ai, bug reports and ideas for new features.'],
+      ['Off-topic', 'off-topic', 'Everything else: books, games, music and what you\'re up to.'],
+    ],
+    'Worldbuilding' => [
+      ['Characters', 'characters-board', 'Talk about building characters: personalities, backstories, relationships.'],
+      ['Locations', 'locations', 'Cities, countries, landmarks and the places your stories happen.'],
+      ['Items', 'items', 'Weapons, artifacts, heirlooms and everyday things with a story.'],
+      ['Magic', 'magic', 'Magic systems, their rules and their costs.'],
+      ['Religions', 'religions', 'Faiths, gods, rituals and the people who believe.'],
+    ],
+    'Roleplaying' => [
+      ['Fantasy Tavern', 'fantasy-tavern', 'Pull up a chair: fantasy roleplays of every kind.'],
+      ['Futuristic', 'futuristic', 'Sci-fi, cyberpunk and space roleplays.'],
+      ['Realistic and modern', 'realistic-modern', 'Roleplays set in a world like ours.'],
+    ],
+  }
+  forum.each_with_index do |(group_name, boards), group_position|
+    group = Thredded::MessageboardGroup.find_or_create_by!(name: group_name) { |g| g.position = group_position + 1 }
+    boards.each_with_index do |(name, slug, description), position|
+      Thredded::Messageboard.create!(
+        name: name, slug: slug, description: description,
+        group: group, position: position + 1
+      )
+    end
+  end
+
+  # A welcome topic with a reply, so a topic can be opened and read.
+  lounge = Thredded::Messageboard.find_by!(slug: 'beginner-s-lounge')
+  helper = seed_user(name: 'Forum Helper', email: 'forum.helper@test.test', password: 'testtest')
+  topic = Thredded::Topic.create!(
+    messageboard: lounge, user: tester, last_user: helper,
+    title: 'Welcome to the Notebook.ai forums!'
+  )
+  [
+    [tester, "Hi everyone! This is the place to **introduce yourself** and ask questions.\n\nTell us what you're working on: a novel, a campaign, a world just for fun?"],
+    [helper, "Welcome! I'm building a *floating island* setting. Happy to help anyone getting started.\n\n> Tell us what you're working on\n\nA fantasy series, three books planned. <spoiler>The island is falling.</spoiler>"],
+  ].each do |author, content|
+    Thredded::Post.create!(postable: topic, messageboard: lounge, user: author, content: content)
+  end
+  topic.update_columns(posts_count: 2, last_post_at: Time.current)
+  lounge.update_columns(topics_count: 1, posts_count: 2, last_topic_id: topic.id)
+end
