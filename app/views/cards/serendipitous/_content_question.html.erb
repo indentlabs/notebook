@@ -9,11 +9,7 @@
       <div class="collapsible-header <%= content.color %> white-text">
         <i class="material-icons tooltipped" data-tooltip="Answer this randomly-generated question to have it automatically saved to your <%= content.name %> <%= content.page_type.downcase %> page.">help</i>
         <%=
-          t(
-            "serendipitous_questions.attributes.#{content.page_type.downcase}.#{field.label.parameterize.underscore}",
-            name:    content.name,
-            default: "What is #{content.name}'s #{field.label.downcase}?"
-          )
+          SerendipitousService.question_text(content, field)
         %>
       </div>
       <div class="collapsible-body">

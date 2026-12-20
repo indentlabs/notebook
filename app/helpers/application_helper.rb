@@ -57,6 +57,14 @@ module ApplicationHelper
     ContentFormatterService.substitute_content_links(html.dup, current_user).html_safe
   end
 
+  # Plain text someone wrote (like a timeline event's description) as paragraphs, with its
+  # [[Character-12]] page tokens shown as links, or as "Private character" to people who can't
+  # read the page.
+  def formatted_plain_text(text)
+    html = simple_format(h(text.to_s)).to_str
+    ContentFormatterService.substitute_content_links(html, current_user).html_safe
+  end
+
   def show_notice?(id: nil)
     user_signed_in? && current_user.notice_dismissals.where(notice_id: id).none?
   end

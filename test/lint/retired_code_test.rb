@@ -60,6 +60,9 @@ class RetiredCodeTest < ActiveSupport::TestCase
       count_with_fallback
       simple_count
     ],
+
+    # The dashboard's question picking moved into SerendipitousService, shared with index pages.
+    'Pick questions with SerendipitousService.question_from (SerendipitousService::CANDIDATES)' => %w[QUESTION_CANDIDATES],
   }.freeze
 
   SEARCHED_FILES = 'app/**/*.{rb,erb,builder,js,scss,jbuilder}'.freeze

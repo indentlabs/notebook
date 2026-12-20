@@ -108,6 +108,27 @@ test.describe('page lists', () => {
     await expectShown(ids.character, true);
     await expectShown(ids.plain_character, true);
   });
+
+  // The Tags button sits mid-row on a phone, so a menu hung off it used to run
+  // past the right edge of the screen and cut long tag names off.
+  for (const [url, tag] of [['/plan/characters', 'Villain'], ['/plan/timelines', 'Epic']]) {
+    test(`keeps the tag menu on screen on a phone (${url})`, async ({ page }) => {
+      await page.setViewportSize({ width: 375, height: 740 });
+      await visit(page, url);
+
+      await page.locator('button:visible').filter({ has: page.locator('i', { hasText: /^label$/ }) }).click();
+      const menu = page.locator('[data-dropdown-target="menu"]').filter({ hasText: 'Apply filters' });
+      await expect(menu).toBeVisible();
+
+      const width = page.viewportSize().width;
+      const box = await menu.boundingBox();
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(width);
+
+      const label = await menu.getByText(tricky(tag)).boundingBox();
+      expect(label.x + label.width).toBeLessThanOrEqual(box.x + box.width);
+    });
+  }
 });
 
 test.describe('timeline editor', () => {
@@ -137,6 +158,33 @@ test.describe('timeline editor', () => {
 
     await visit(page, editorUrl);
     await expect(titleInputs(page).nth(0)).toHaveValue(newTitle);
+  });
+
+  test('links a page by typing @ in an event description', async ({ page }) => {
+    await visit(page, editorUrl);
+
+    // The second event has nothing linked yet.
+    const event = page.locator(`.timeline-event-container[data-event-id="${ids.timeline_events[1]}"]`);
+    const description = event.locator('textarea[name*="[description]"]');
+    await description.click();
+    await description.evaluate((el) => el.setSelectionRange(el.value.length, el.value.length));
+    await description.pressSequentially(' @Zeph');
+
+    const option = event.locator('.linkables-dropdown [x-text="item.name"]').filter({ hasText: 'Zephyr' }).first();
+    await expect(option).toBeVisible();
+
+    const linked = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/link'));
+    const saved = page.waitForResponse((r) => r.request().method() !== 'GET' && r.url().endsWith(`timeline_events/${ids.timeline_events[1]}`));
+    await option.click();
+    await expect(description).toHaveValue(new RegExp(`\\[\\[Character-${ids.character}\\]\\] $`));
+    const response = await linked;
+    expect(response.ok(), `linking the page responded with ${response.status()}`).toBeTruthy();
+    await expect(event.locator(`[data-linked-page="Character-${ids.character}"]`)).toHaveCount(1);
+
+    // The mention is saved with the description.
+    expect((await saved).ok()).toBeTruthy();
+    await visit(page, editorUrl);
+    await expect(description).toHaveValue(new RegExp(`\\[\\[Character-${ids.character}\\]\\]`));
   });
 
   test('adds an event', async ({ page }) => {
