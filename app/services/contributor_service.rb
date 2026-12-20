@@ -50,4 +50,32 @@ class ContributorService < Service
       universe
     ).deliver_now! if Rails.env.production?
   end
+
+  # Removes a contributor (the owner removing them, or the contributor leaving) and lets both
+  # sides know, as the universe's contributors page does.
+  def self.remove_contributor(contributor:)
+    universe = contributor.universe
+    user     = contributor.user
+    contributor.destroy
+
+    return if user.nil? || universe.nil?
+
+    user.notifications.create(
+      message_html:     "<div>You have been removed as a contributor from the <span class='#{Universe.text_color}'>#{ERB::Util.h(universe.name)}</span> universe.</div>",
+      icon:             Universe.icon,
+      icon_color:       Universe.color,
+      happened_at:      DateTime.current,
+      passthrough_link: Rails.application.routes.url_helpers.universe_path(universe),
+      reference_code:   'contributor-removed'
+    )
+
+    universe.user&.notifications&.create(
+      message_html:     "<div><span class='#{User.text_color}'>#{ERB::Util.h(user.display_name)}</span> has stopped collaborating on your <span class='#{Universe.text_color}'>#{ERB::Util.h(universe.name)}</span> universe.</div>",
+      icon:             Universe.icon,
+      icon_color:       Universe.color,
+      happened_at:      DateTime.current,
+      passthrough_link: Rails.application.routes.url_helpers.universe_path(universe),
+      reference_code:   'contributor-left'
+    )
+  end
 end

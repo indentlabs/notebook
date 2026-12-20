@@ -35,3 +35,11 @@ namespace :cleanup do
     end
   end
 end
+
+namespace :cleanup do
+  # Mobile sync remembers applied pushes so retries are idempotent; 30 days is plenty
+  desc "Forget mobile sync pushes older than 30 days"
+  task sync_mutations: :environment do
+    puts "Removed #{SyncMutation.prune!} old sync mutations"
+  end
+end

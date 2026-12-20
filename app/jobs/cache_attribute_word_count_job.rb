@@ -11,7 +11,10 @@ class CacheAttributeWordCountJob < ApplicationJob
   #   edit (see Attribute#enqueue_word_count_jobs). Missing for very long texts, and for jobs queued
   #   before they were sent, in which case the field's cache and current text stand in.
   # editor_id: who made the edit, who gets the words (the page's owner if unknown)
-  def perform(attribute_id, recount_page: false, previous_word_count: nil, edited_word_count: nil, editor_id: nil)
+  # edited_at: when the edit was made, if not when this job was queued (a change the mobile app
+  #   made offline; see WordCountUpdate.count_edit)
+  # count_words: false records the edit without crediting its words (the app already counted them)
+  def perform(attribute_id, recount_page: false, previous_word_count: nil, edited_word_count: nil, editor_id: nil, edited_at: nil, count_words: true)
     attribute = Attribute.includes(:attribute_field).find_by(id: attribute_id)
 
     # If the attribute has been deleted since this job was enqueued, just bail.
@@ -26,12 +29,14 @@ class CacheAttributeWordCountJob < ApplicationJob
     # The page total is only recounted after this field's own count is up to date. When the two
     # jobs were queued side by side, a page total summed before the field was recounted missed the
     # words just written, and they were credited to whichever day the page was saved next.
+    after  = edited_word_count || word_count
+    before = count_words ? (previous_word_count || cached_before || word_count) : after
     CacheSumAttributeWordCountJob.new.save_daily_word_count_changes(
       entity,
-      edited_at:   enqueued_at || Time.current,
+      edited_at:   edited_at || enqueued_at || Time.current,
       editor_id:   editor_id,
       field_count: word_count,
-      field_edit:  [previous_word_count || cached_before || word_count, edited_word_count || word_count]
+      field_edit:  [before, after]
     )
   end
 
