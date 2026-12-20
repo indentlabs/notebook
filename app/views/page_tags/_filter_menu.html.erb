@@ -7,10 +7,14 @@
     selected_tags - the tags currently chosen (@filtered_page_tags)
     icon_color    - text color class for the label icon when nothing is chosen
     pages_name    - plural name for the empty state, e.g. "timelines"
+
+  On phones the menu spans the width of the nearest `relative` ancestor instead
+  of hanging off the button, which sits mid-row and would push a 16rem menu
+  past the right edge of the screen. Callers mark their toolbar row `relative`.
 %>
 <% filtering = selected_tags.any? %>
 
-<div data-controller="dropdown" class="relative">
+<div data-controller="dropdown" class="sm:relative">
   <%= form_with url: "", method: :get, local: true, class: "contents" do %>
     <%= hidden_field_tag :sort, params[:sort] if params[:sort].present? %>
 
@@ -29,18 +33,18 @@
       <span class="hidden sm:inline"><%= chevron_down %></span>
     </button>
 
-    <div data-dropdown-target="menu" class="hidden origin-top-left absolute left-0 mt-2 w-64 rounded-lg shadow-lg bg-white dark:bg-gray-800 ring-1 ring-black ring-opacity-5 focus:outline-none z-10">
+    <div data-dropdown-target="menu" class="hidden origin-top absolute inset-x-0 mt-2 sm:origin-top-left sm:right-auto sm:w-64 rounded-lg shadow-lg bg-white dark:bg-gray-800 ring-1 ring-black ring-opacity-5 focus:outline-none z-10">
       <div class="p-4 space-y-3">
         <% if page_tags.any? %>
           <%# Keep the 4px checkbox focus ring inside the scrollport without moving the rows. %>
           <div class="flow-root">
             <div class="-m-1 p-1 space-y-3 max-h-80 overflow-y-auto">
               <% page_tags.each do |page_tag| %>
-                <label class="flex items-center cursor-pointer">
+                <label class="flex items-start cursor-pointer">
                   <%= check_box_tag 'tag[]', page_tag.slug, selected_tags.include?(page_tag),
                         id: "filter-tag-#{page_tag.slug}",
-                        class: "h-4 w-4 border-gray-300 dark:border-gray-600 rounded text-blue-600 focus:ring-blue-500 bg-white dark:bg-gray-700" %>
-                  <span class="ml-3 text-sm font-medium text-gray-900 dark:text-white"><%= page_tag.tag %></span>
+                        class: "mt-0.5 h-4 w-4 flex-shrink-0 border-gray-300 dark:border-gray-600 rounded text-blue-600 focus:ring-blue-500 bg-white dark:bg-gray-700" %>
+                  <span class="ml-3 min-w-0 break-words text-sm font-medium text-gray-900 dark:text-white"><%= page_tag.tag %></span>
                 </label>
               <% end %>
             </div>
