@@ -79,8 +79,9 @@ value is a universe id.
 Document revisions go up through push (collection `document_revisions`) but aren't pulled; see
 "History" below.
 
-Not synced yet: books (and their images), document analyses, document passwords, tags
-with colors, mentions ("mentioned in" backlinks). Use REST for those.
+Not synced yet: document analyses, tags with colors, mentions ("mentioned in" backlinks).
+Document passwords are set over REST (see "Document passwords"); a protected document syncs with
+`privacy: "password"`.
 
 ## Pull
 
@@ -141,7 +142,7 @@ change in the outbox until its result comes back.
 | `fields` | delete | Not allowed for name, universe and tags fields. Deleting a category's last field deletes the category, as on the website. |
 | `folders` | upsert | `title`, `parent_folder_uuid` (null for the top level) |
 | `folders` | delete | Deletes for good (folders have no trash). Documents and folders in it move up to its parent, as on the website. Gives a `deleted` tombstone. |
-| `documents` | upsert | `title`, `body` (HTML), `synopsis`, `notes_text`, `status` ("idea" ... "complete"), `folder_uuid`, `universe_uuid`, `favorite`, `archived`, `privacy` ("private"/"public"; a password can only be set on the website, and setting privacy removes one), `tags`, `linked_pages`. Owner only. |
+| `documents` | upsert | `title`, `body` (HTML), `synopsis`, `notes_text`, `status` ("idea" ... "complete"), `folder_uuid`, `universe_uuid`, `favorite`, `archived`, `privacy` ("private"/"public"; a password is set with `PATCH /api/v1/documents/:id/password`, and pushing privacy removes one), `tags`, `linked_pages`. Owner only. |
 | `documents` | delete | Moves the document to the trash. Owner only. |
 | `timelines` | upsert | `name`, `subtitle`, `description`, `notes`, `private_notes`, `universe_uuid`, `favorite`, `archived`, `privacy` (owner only), `tags`. Creating one needs Premium, as on the website. A timeline made here gets no automatic first event: send it. |
 | `timelines` | delete | Moves the timeline to the trash. Owner only. |
@@ -308,6 +309,29 @@ the website.
   chapter as `record`). `position` (1-based) moves it; the other chapters get new versions.
   Delete takes the chapter out of the book (the document stays); devices get a `deleted`
   tombstone, since chapter rows have no trash.
+
+## Document passwords
+
+A document can be password protected, as on the website's privacy menu. It syncs with
+`privacy: "password"`; the password and its digest never sync. Only the owner can protect a
+document, from the official app (first-party token), online:
+
+    PATCH  /api/v1/documents/:document_id/password   {"password": "..."}     protect, or change the password
+    DELETE /api/v1/documents/:document_id/password   {"privacy": "private"}  remove it ("private" or "public")
+
+`:document_id` is a uuid or an integer id. Both answer `{"privacy": ..., "document": {...}}`, the
+document as pull sends it. Passwords are 5 to 72 characters (`invalid_password` otherwise).
+Pushing a document's `privacy` ("private"/"public") also removes a password, like choosing
+another option in the website's menu; pushing `"password"` is rejected.
+
+Making anything public needs a confirmed email address, as on the website; `GET /api/v1/me`
+says so with `can_publish`. A push that makes something public without it is rejected
+(`invalid`), so the app offers Public only when `can_publish` is true.
+
+Who can read a protected document doesn't change for synced devices: the owner and the
+contributors to its universe read it without the password (DocumentAuthorizer), and those are
+the only people whose devices pull it. Everyone else opens its link on the website and enters the
+password there. Setting a new password locks out website readers who entered the old one.
 
 ## Collaboration
 

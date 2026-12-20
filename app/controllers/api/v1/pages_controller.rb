@@ -30,6 +30,8 @@ module Api
           name:          @current_api_user.display_name,
           username:      @current_api_user.username,
           premium:       @current_api_user.on_premium_plan?,
+          # Making anything public needs a confirmed email address (RequiresConfirmedEmailToPublish)
+          can_publish:   @current_api_user.can_publish?,
           content_types: content_type_summaries,
           token_scopes:  @credential.scopes,
           universes:     @credential.universe_scope.describe,
