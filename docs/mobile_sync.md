@@ -377,6 +377,17 @@ contributors to its universe read it without the password (DocumentAuthorizer), 
 the only people whose devices pull it. Everyone else opens its link on the website and enters the
 password there. Setting a new password locks out website readers who entered the old one.
 
+## Premium
+
+Premium is decided by the server: `/api/v1/me` sends `premium` and each content type's
+`can_create`. `GET /api/v1/premium` adds what the account has: `source` (`"subscription"`,
+paid on the website, or `"code"`), `plan` (`name`, `monthly_cents`), `codes` (active Premium
+codes: `content_types`, `expires_at`) and `premium_until` (when the last code ends; null for a
+subscription). `POST /api/v1/premium/redeem` with `{code}` redeems a Premium code, as the
+website's billing page does (first-party app only). It answers the same status plus `redeemed`
+(`content_types`, `days`), or 422 with `code` `invalid`, `used_up`, `already_redeemed` or
+`not_activated` and the website's message. Buying a subscription happens on the website.
+
 ## Collaboration
 
 Universes can have contributors, as on the website's contributors panel. Contributors see,
