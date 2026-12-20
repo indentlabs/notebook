@@ -130,11 +130,7 @@
               <div class="text-left">
                 <h3 class="text-sm font-medium text-gray-900 dark:text-white">
                   <%=
-                    t(
-                      "serendipitous_questions.attributes.#{@questioned_content.page_type.downcase}.#{@attribute_field_to_question.label.parameterize.underscore}",
-                      name: @questioned_content.name,
-                      default: "What is #{@questioned_content.name}'s #{@attribute_field_to_question.label.downcase}?"
-                    )
+                    SerendipitousService.question_text(@questioned_content, @attribute_field_to_question)
                   %>
                 </h3>
                 <p class="text-xs text-gray-600 dark:text-gray-400">Click to answer this question</p>

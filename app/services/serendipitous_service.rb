@@ -1,4 +1,29 @@
 class SerendipitousService < Service
+  # How many random pages to try for an unanswered question. Each try costs about five queries.
+  CANDIDATES = 12
+
+  # The first page (of up to CANDIDATES random ones) with an unanswered text field, and that field.
+  # Returns [nil, nil] when every page tried is filled in.
+  def self.question_from(pages)
+    pages.to_a.sample(CANDIDATES).each do |content|
+      field = question_for(content)
+      return [content, field] if field.present?
+    end
+
+    [nil, nil]
+  end
+
+  # The question to ask about a field ("What is Mira's eye color?"). Keys in
+  # serendipitous_questions.attributes are the label lowercased with spaces as underscores
+  # ("eye_color", "condition(s)", "long-term_risks"), as the page editor's placeholders look them up.
+  def self.question_text(content, field)
+    I18n.t(
+      "serendipitous_questions.attributes.#{content.page_type.downcase}.#{field.label.downcase.gsub(/\s/, '_')}",
+      name:    content.name,
+      default: "What is #{content.name}'s #{field.label.downcase}?"
+    )
+  end
+
   def self.question_for(content)
     return unless content.present?
 
