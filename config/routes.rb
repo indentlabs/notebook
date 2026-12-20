@@ -601,6 +601,8 @@ Rails.application.routes.draw do
       # Document passwords (mobile app)
       patch  '/documents/:document_id/password',      to: 'document_passwords#update'
       delete '/documents/:document_id/password',      to: 'document_passwords#destroy'
+      get    '/premium',                              to: 'premium#show'
+      post   '/premium/redeem',                       to: 'premium#redeem'
 
       # Universe collaboration (mobile app)
       get    '/collaboration',                         to: 'collaboration#index'
