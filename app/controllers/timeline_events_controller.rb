@@ -79,8 +79,9 @@ class TimelineEventsController < ApplicationController
         status: 'success', 
         message: 'Content linked successfully',
         html: render_to_string(
-          partial: 'shared/timeline_event_linked_content', 
-          locals: { timeline_event: @timeline_event }
+          partial: 'shared/timeline_event_linked_content',
+          locals: { timeline_event: @timeline_event },
+          formats: [:html]
         )
       }
     else

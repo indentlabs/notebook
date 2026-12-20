@@ -1,7 +1,6 @@
 # Controller for top-level pages of the site that do not have
 # an associated model
 class MainController < ApplicationController
-  QUESTION_CANDIDATES = 12
   #layout 'landing', only: [:about_notebook, :for_writers, :for_roleplayers, :for_friends]
 
   before_action :authenticate_user!, only: [:dashboard, :prompts, :notes, :recent_content]
@@ -459,20 +458,9 @@ class MainController < ApplicationController
     # Try a handful of random pages for an unanswered question. Each try costs about five
     # queries, so trying every page could mean tens of thousands for a big notebook
     # whose pages are filled in.
-    content_pool = @current_user_content.except(*%w(Timeline Document)).values.flatten.sample(QUESTION_CANDIDATES)
-
-    content_pool.each do |content|
-      question = SerendipitousService.question_for(content)
-      if question.present?
-        @content = content
-        @attribute_field_to_question = question
-        return
-      end
-    end
-
-    # No unanswered questions found - set flags for empty state
-    @content = nil
-    @attribute_field_to_question = nil
+    @content, @attribute_field_to_question = SerendipitousService.question_from(
+      @current_user_content.except(*%w(Timeline Document)).values.flatten
+    )
   end
 
   def set_page_meta_tags

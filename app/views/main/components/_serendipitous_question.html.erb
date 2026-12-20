@@ -36,11 +36,7 @@
       <div class="px-5 pt-4 pb-3">
         <h2 class="text-2xl font-bold text-gray-900 dark:text-white leading-tight">
           <%=
-            t(
-              "serendipitous_questions.attributes.#{@content.page_type.downcase}.#{@attribute_field_to_question.label.downcase}",
-              name: @content.name,
-              default: "What is #{@content.name}'s #{@attribute_field_to_question.label.downcase}?"
-            )
+            SerendipitousService.question_text(@content, @attribute_field_to_question)
           %>
         </h2>
 

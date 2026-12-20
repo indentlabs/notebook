@@ -73,8 +73,8 @@ class ContentController < ApplicationController
 
     # Only load expensive features if we have content to show
     if @content.any?
-      @questioned_content = @content.sample
-      @attribute_field_to_question = SerendipitousService.question_for(@questioned_content)
+      # Like the dashboard, try several pages: one random page is often already filled in.
+      @questioned_content, @attribute_field_to_question = SerendipitousService.question_from(@content)
 
       # One query per association for the page of cards (see content_image_tag)
       preload_cover_images(@content)
