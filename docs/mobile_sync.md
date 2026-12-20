@@ -11,7 +11,7 @@ image files (see [Images](#images)). Everything else (books, the Stream) uses th
 | `POST /api/v1/sync/push` | Apply the device's queued changes |
 | `POST /api/v1/images` | Upload a gallery image's file |
 | Code | `Api::V1::SyncController`, `Api::V1::ImagesController`, `SyncFeed`, `SyncPush`, `SyncSerializer`, `SyncWriting`, `SyncImages`, `Syncable`, `SyncableImage` |
-| Tests | `test/controllers/api/v1/sync_api_test.rb`, `test/controllers/api/v1/sync_writing_api_test.rb`, `test/controllers/api/v1/sync_images_api_test.rb`, `test/integration/mobile_app_oauth_test.rb` |
+| Tests | `test/controllers/api/v1/sync_api_test.rb`, `test/controllers/api/v1/sync_writing_api_test.rb`, `test/controllers/api/v1/sync_images_api_test.rb`, `test/controllers/api/v1/sync_goals_api_test.rb`, `test/integration/mobile_app_oauth_test.rb` |
 
 ## Signing in
 
@@ -37,8 +37,8 @@ needs `read`; pushing needs `write`.
 A device syncs the user's own pages, every page in universes they own or contribute to, the
 templates those pages use, and their field values. The same goes for documents, timelines
 (with their events) and books (with their chapter lists); document folders are the user's own.
-Gallery images come with the page, document, timeline or book they're on. Eleven collections
-are pulled:
+Gallery images come with the page, document, timeline or book they're on. Writing goals and
+the words-written ledger are the user's own. Thirteen collections are pulled:
 
 | Collection | Rows | Server tables |
 |---|---|---|
@@ -53,6 +53,8 @@ are pulled:
 | `books` | Books (`universe_uuid`, `status`, `blurb`, ...) | `books` |
 | `book_documents` | A book's chapters: a document (`document_uuid`) in a book (`book_uuid`), ordered by `position` | `book_documents` |
 | `images` | Gallery images on a page, document, timeline or book (`owner_type` + `owner_uuid`), ordered by `position` | `image_uploads`, `basil_commissions` (saved ones) |
+| `writing_goals` | The user's writing goals | `writing_goals` |
+| `word_counts` | The user's words-written ledger, the last 400 days (see [Writing goals and words written](#writing-goals-and-words-written)) | `word_count_updates` |
 
 Documents, timelines, events and books carry their tags as a list (`tags: ["draft"]`); documents and
 events carry their linked pages as a list of page codes (`linked_pages: ["Character-12"]`),
@@ -125,6 +127,10 @@ sync of a large account may be slower.
         "data": { "page_type": "Character", "page_uuid": "<uuid>", "field_uuid": "<uuid>", "value": "Smuggler" } }
     ] }
 
+Each mutation may also carry `edited_at` (when the change was made on the device; a time in the
+future counts as now) and `count_words: false`; see
+[Writing goals and words written](#writing-goals-and-words-written).
+
 At most 100 mutations per push, applied in order, each in its own transaction. Create a page
 before the values and links that refer to it. Every mutation needs a device-made `id` (up to
 64 characters): pushes are idempotent by id, so retry freely after a dropped connection. Keep a
@@ -150,6 +156,10 @@ change in the outbox until its result comes back.
 | `timeline_events` | delete | Moves the event to the trash. |
 | `images` | upsert | `position` (1-based, across the whole gallery; renumbers the rest), `pinned` (default cover), `cover_for` (list of shapes), `focal_x`, `focal_y`, `crops` (a patch, see [Images](#images)), `notes`, `privacy` (uploads only). Only for an image that exists: upload new ones first. |
 | `images` | delete | Uploads are deleted for good (tombstone) and give back their upload space; Basil images move to the trash. First-party app only. |
+| `writing_goals` | upsert | `title`, `target_word_count`, `start_date`, `end_date` (dates, after the start), `active`, `archived`, `completed_at` |
+| `writing_goals` | delete | Deletes for good (goals have no trash). Gives a `deleted` tombstone. |
+| `word_counts` | upsert | Without `entity_uuid`: a manual adjustment, `for_date` + `word_count` (negative removes words). With `entity_type` + `entity_uuid`: words counted on the device before the account was linked (`for_date`, `starting_count`, `word_count`). Changing an existing row takes `for_date` and `word_count`. |
+| `word_counts` | delete | Deletes the row for good (tombstone). |
 
 Results, in the same order:
 
@@ -293,6 +303,40 @@ The list also returns `document` (its current word count and `updated_at`), `rev
 (to compare the page's oldest revision with), `first_backup_at` and `total_entries`. Ids are
 uuids or integer ids. Only people who can edit the document see its revisions, even when the
 document is public.
+
+## Writing goals and words written
+
+The website's writing goals, words written today, streaks, Writing Activity and word count log
+all come from two tables, which sync as `writing_goals` and `word_counts`.
+
+A `word_counts` row is one tracked thing (`entity_type` + `entity_uuid`: a page, document, timeline
+event or book) on one day (`for_date`, in the account's time zone) that the person changed it:
+`word_count` is its words after their last change that day and `starting_count` what it had when
+the day began, so the day's words are `word_count - starting_count` (at least 0). Manual
+adjustments have `entity_type: "ManualAdjustment"`, no `entity_uuid`, `starting_count: 0`, and
+`word_count` is the words added (negative removes). Totals over a range add up each thing's days
+and never go below 0 for one thing. Words are counted with `WordCountService` (the app has a port
+tested on `test/fixtures/files/word_count_cases.json`). Counted: prose page fields (not link,
+universe or tags fields), a document's body, a timeline event's title and description, a book's
+description and blurb.
+
+The server writes the ledger: pushing a change to any of those credits its words to the person
+who pushed it, as editing on the website does. The device doesn't push its own counts, except:
+
+- **`edited_at`**: the day a change counts towards is the day of `edited_at` in the account's time
+  zone, so writing done offline counts on the day it was written, not the day it synced. A dated
+  change is counted during the push, so the pull right after it has the rows. Without it, the
+  change counts on the day it's pushed, in the background.
+- **Before the account was linked**: a device that counted writing on its own sends those days as
+  `word_counts` upserts with `entity_uuid`, and marks the rebuilt mutations `count_words: false`
+  so the same words aren't counted twice. A day the server already has for that thing keeps
+  whichever credits more (the result has `client_uuid`).
+- **Restoring a revision** with a dated push doesn't count the restored words.
+
+`GET /api/v1/me` gives `time_zone` (IANA, like "America/Denver") and `time_zone_chosen` (whether
+the person picked it on the website). While it isn't chosen, the app sends the phone's zone with
+`PATCH /api/v1/me {"time_zone": "America/Denver"}` (first-party app only), which, like the website's
+automatic time zone, only changes an account still on the UTC default.
 
 ## Books
 

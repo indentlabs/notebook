@@ -582,6 +582,7 @@ Rails.application.routes.draw do
 
       # Reading and writing pages with a personal access token (see Api::V1::PagesController)
       get    '/me',                         to: 'pages#me'
+      patch  '/me',                         to: 'pages#update_me'
       get    '/content_types',              to: 'pages#content_types'
       get    '/schema/:content_type',       to: 'pages#schema'
       get    '/pages/:content_type',        to: 'pages#index'

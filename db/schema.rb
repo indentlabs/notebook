@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema.define(version: 2026_12_19_200000) do
+ActiveRecord::Schema.define(version: 2026_12_20_090000) do
 
   create_table "active_storage_attachments", force: :cascade do |t|
     t.string "name", null: false
@@ -4191,11 +4191,15 @@ ActiveRecord::Schema.define(version: 2026_12_19_200000) do
     t.datetime "created_at", precision: 6, null: false
     t.datetime "updated_at", precision: 6, null: false
     t.integer "starting_word_count"
+    t.string "uuid", limit: 36
+    t.bigint "sync_version"
     t.index ["entity_type", "entity_id", "for_date", "user_id"], name: "index_word_count_updates_unique_entity_date_user", unique: true
     t.index ["entity_type", "entity_id"], name: "index_word_count_updates_on_entity_type_and_entity_id"
     t.index ["for_date", "user_id"], name: "index_word_count_updates_on_for_date_and_user_id"
     t.index ["user_id", "for_date"], name: "idx_word_count_user_date"
+    t.index ["user_id", "sync_version"], name: "index_word_count_updates_on_user_id_and_sync_version"
     t.index ["user_id"], name: "index_word_count_updates_on_user_id"
+    t.index ["uuid"], name: "index_word_count_updates_on_uuid", unique: true
   end
 
   create_table "wordsmith_entries", force: :cascade do |t|
@@ -4224,8 +4228,12 @@ ActiveRecord::Schema.define(version: 2026_12_19_200000) do
     t.datetime "created_at", precision: 6, null: false
     t.datetime "updated_at", precision: 6, null: false
     t.boolean "archived", default: false, null: false
+    t.string "uuid", limit: 36
+    t.bigint "sync_version"
     t.index ["user_id", "active"], name: "index_writing_goals_on_user_id_and_active"
+    t.index ["user_id", "sync_version"], name: "index_writing_goals_on_user_id_and_sync_version"
     t.index ["user_id"], name: "index_writing_goals_on_user_id"
+    t.index ["uuid"], name: "index_writing_goals_on_uuid", unique: true
   end
 
   add_foreign_key "active_storage_attachments", "active_storage_blobs", column: "blob_id"
