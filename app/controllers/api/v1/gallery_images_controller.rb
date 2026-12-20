@@ -81,6 +81,8 @@ class Api::V1::GalleryImagesController < ApplicationController
     if success
       # Reorders bump the page's "recently edited" time but aren't logged.
       GalleryActivity.touch!(content)
+      # acts_as_list renumbers with update_all, so give the images new sync versions
+      SyncImages.bump_gallery!(content)
       render json: { success: true }
     else
       render json: { error: 'Failed to update image positions' }, status: :unprocessable_entity

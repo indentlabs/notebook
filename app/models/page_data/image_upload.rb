@@ -2,6 +2,8 @@ class ImageUpload < ApplicationRecord
   include Authority::Abilities
   include HasImageFraming
   include HasCoverRoles
+  include Syncable
+  include SyncableImage
 
   belongs_to :user, optional: true
   belongs_to :content, polymorphic: true

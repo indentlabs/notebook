@@ -20,6 +20,11 @@ class WordCountUpdate < ApplicationRecord
 
   belongs_to :user
   belongs_to :entity, polymorphic: true, optional: true
+
+  # The person's own rows sync to the mobile app as `word_counts` (docs/mobile_sync.md). Rows are
+  # deleted for good (manual adjustments), so devices get a tombstone.
+  include Syncable
+  after_destroy :record_sync_tombstones_for_hard_delete
   validates :entity, presence: true, unless: :is_manual_adjustment?
   validates :for_date, presence: true
 
@@ -92,6 +97,21 @@ class WordCountUpdate < ApplicationRecord
     zone ? time.in_time_zone(zone).to_date : time.to_date
   rescue ArgumentError # an unrecognized time zone name
     time.to_date
+  end
+
+  # Runs a word count job for an edit. A change the mobile app pushed (Current.edited_at, set by
+  # SyncPush) is counted in the request and dated when it was made on the device, so the app's next
+  # pull already has it; Current.skip_word_counts leaves its words uncounted. Anything else is
+  # counted in the background, dated when it was queued.
+  def self.count_edit(job_class, *args, **kwargs)
+    return job_class.perform_later(*args, **kwargs) if Current.edited_at.nil?
+
+    begin
+      job_class.perform_now(*args, **kwargs, edited_at: Current.edited_at, count_words: !Current.skip_word_counts)
+    rescue StandardError => e
+      # The change is saved; word tracking must never fail it
+      Rails.logger.warn "Could not count words for a synced change (#{job_class.name} #{args.first}): #{e.class}: #{e.message}"
+    end
   end
 
   # Records a change by `user_id` that took `entity` from `before` words to `after` on `date`.

@@ -108,6 +108,27 @@ test.describe('page lists', () => {
     await expectShown(ids.character, true);
     await expectShown(ids.plain_character, true);
   });
+
+  // The Tags button sits mid-row on a phone, so a menu hung off it used to run
+  // past the right edge of the screen and cut long tag names off.
+  for (const [url, tag] of [['/plan/characters', 'Villain'], ['/plan/timelines', 'Epic']]) {
+    test(`keeps the tag menu on screen on a phone (${url})`, async ({ page }) => {
+      await page.setViewportSize({ width: 375, height: 740 });
+      await visit(page, url);
+
+      await page.locator('button:visible').filter({ has: page.locator('i', { hasText: /^label$/ }) }).click();
+      const menu = page.locator('[data-dropdown-target="menu"]').filter({ hasText: 'Apply filters' });
+      await expect(menu).toBeVisible();
+
+      const width = page.viewportSize().width;
+      const box = await menu.boundingBox();
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(width);
+
+      const label = await menu.getByText(tricky(tag)).boundingBox();
+      expect(label.x + label.width).toBeLessThanOrEqual(box.x + box.width);
+    });
+  }
 });
 
 test.describe('timeline editor', () => {

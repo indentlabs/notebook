@@ -1,0 +1,33 @@
+<%# Which universes a token or connected app may use. Fields: universe_mode, universe_ids[], include_unassigned %>
+<fieldset>
+  <legend class="text-sm font-medium text-gray-900 dark:text-white">Which universes?</legend>
+  <div class="mt-2 space-y-2">
+    <label class="flex items-center">
+      <%= radio_button_tag :universe_mode, 'all', scope.all_universes?, id: 'universe_mode_all', class: 'h-4 w-4 text-notebook-blue focus:ring-notebook-blue' %>
+      <span class="ml-2 text-sm text-gray-700 dark:text-gray-300">All my universes</span>
+    </label>
+    <label class="flex items-center">
+      <%= radio_button_tag :universe_mode, 'some', !scope.all_universes?, id: 'universe_mode_some', class: 'h-4 w-4 text-notebook-blue focus:ring-notebook-blue' %>
+      <span class="ml-2 text-sm text-gray-700 dark:text-gray-300">Only these:</span>
+    </label>
+    <% if universes.any? %>
+      <div class="ml-6 max-h-48 overflow-y-auto space-y-1 border border-gray-200 dark:border-gray-700 rounded-md p-2" id="universe-checklist">
+        <% universes.each do |universe| %>
+          <label class="flex items-center">
+            <%= check_box_tag 'universe_ids[]', universe.id, !scope.all_universes? && scope.universe_ids.include?(universe.id),
+                  id: "universe_ids_#{universe.id}", class: 'h-4 w-4 rounded border-gray-300 text-notebook-blue focus:ring-notebook-blue',
+                  onchange: "if (this.checked) document.getElementById('universe_mode_some').checked = true" %>
+            <span class="ml-2 text-sm text-gray-700 dark:text-gray-300"><%= universe.name %></span>
+          </label>
+        <% end %>
+      </div>
+    <% else %>
+      <p class="ml-6 text-sm text-gray-500 dark:text-gray-400">You don't have any universes yet.</p>
+    <% end %>
+    <label class="flex items-center pt-1">
+      <%= hidden_field_tag :include_unassigned, '0', id: nil %>
+      <%= check_box_tag :include_unassigned, '1', scope.include_unassigned?, class: 'h-4 w-4 rounded border-gray-300 text-notebook-blue focus:ring-notebook-blue' %>
+      <span class="ml-2 text-sm text-gray-700 dark:text-gray-300">Also pages and documents that aren't in a universe</span>
+    </label>
+  </div>
+</fieldset>

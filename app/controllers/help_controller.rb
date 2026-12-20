@@ -4,6 +4,11 @@ class HelpController < ApplicationController
 
   before_action :set_sidenav_expansion
 
+  def community_guidelines
+    @page_title = "Community Guidelines"
+    @meta_description = "The guidelines everyone agrees to when posting on the Notebook.ai forums: be kind, keep it suitable for everyone, no spam, and report problems."
+  end
+
   def index
     @page_title = "Help Center"
     @meta_description = "Get help with Notebook.ai - guides for worldbuilding, writing tools, page templates, and more. Find answers, tutorials, and contact support."
