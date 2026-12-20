@@ -315,6 +315,10 @@ class RouteSmokeTest < ActionDispatch::IntegrationTest
     when 'api/v1/forums/topics'          then d.topic.slug
     when 'api/v1/forums/posts'           then d.post.id
     when 'api/v1/forums/conversations'   then d.private_topic.slug
+    when 'api/v1/community/users'        then action == 'page' ? d.page('Character').id : d.owner.id
+    when 'api/v1/community/stream'       then action.include?('comment') ? d.share_comment.id : d.share.id
+    when 'api/v1/community/collections'
+      %w[approve pass destroy_submission].include?(action) ? d.submission.id : d.collection.id
     when 'api/v1/api'
       action == 'timeline' ? d.timeline.id : d.page(action.classify)&.id
     end

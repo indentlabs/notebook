@@ -619,6 +619,50 @@ Rails.application.routes.draw do
       get    '/universe_invite',                       to: 'collaboration#show_invite'
       post   '/universe_invite/accept',                to: 'collaboration#accept_invite'
 
+      # Public profiles, the Stream and page collections, for the mobile app (docs/community_api.md)
+      scope '/community', module: 'community', as: 'community' do
+        get    '/users/:id',                        to: 'users#show'
+        get    '/users/:id/pages',                  to: 'users#pages'
+        get    '/users/:id/activity',               to: 'users#activity'
+        get    '/users/:id/followers',              to: 'users#followers'
+        get    '/users/:id/following',              to: 'users#following'
+        get    '/users/:id/tags/:slug',             to: 'users#tag'
+        post   '/users/:id/follow',                 to: 'users#follow'
+        delete '/users/:id/follow',                 to: 'users#unfollow'
+        post   '/users/:id/block',                  to: 'users#block'
+        delete '/users/:id/block',                  to: 'users#unblock'
+        get    '/pages/:type/:id',                  to: 'users#page'
+
+        get    '/stream',                           to: 'stream#index'
+        get    '/shares/:id',                       to: 'stream#show'
+        post   '/shares',                           to: 'stream#create'
+        patch  '/shares/:id',                       to: 'stream#update'
+        delete '/shares/:id',                       to: 'stream#destroy'
+        post   '/shares/:id/follow',                to: 'stream#follow'
+        delete '/shares/:id/follow',                to: 'stream#unfollow'
+        post   '/shares/:id/report',                to: 'stream#report'
+        post   '/shares/:id/comments',              to: 'stream#comment'
+        patch  '/comments/:id',                     to: 'stream#update_comment'
+        delete '/comments/:id',                     to: 'stream#destroy_comment'
+
+        get    '/collections',                      to: 'collections#index'
+        post   '/collections',                      to: 'collections#create'
+        get    '/collections/:id',                  to: 'collections#show'
+        patch  '/collections/:id',                  to: 'collections#update'
+        delete '/collections/:id',                  to: 'collections#destroy'
+        post   '/collections/:id/follow',           to: 'collections#follow'
+        delete '/collections/:id/follow',           to: 'collections#unfollow'
+        post   '/collections/:id/report',           to: 'collections#report'
+        get    '/collections/:id/submissions',      to: 'collections#submissions'
+        post   '/collections/:id/submissions',      to: 'collections#create_submission'
+        post   '/submissions/:id/approve',          to: 'collections#approve'
+        post   '/submissions/:id/pass',             to: 'collections#pass'
+        delete '/submissions/:id',                  to: 'collections#destroy_submission'
+        post   '/collections/:id/editor_picks',     to: 'collections#add_pick'
+        patch  '/collections/:id/editor_picks/:submission_id', to: 'collections#move_pick'
+        delete '/collections/:id/editor_picks/:submission_id', to: 'collections#remove_pick'
+      end
+
       # The forums, for the mobile app (see Api::V1::Forums, docs/forum_api.md)
       scope '/forum', module: 'forums', as: 'forum' do
         get    '/me',                          to: 'me#show'
