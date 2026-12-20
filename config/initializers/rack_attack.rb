@@ -44,6 +44,13 @@ class Rack::Attack
 
   throttle('api/token', limit: API_TOKEN_LIMIT, period: API_TOKEN_PERIOD) { |req| api_token_key(req) }
 
+  # Reading the forum API signed out (the mobile app before sign-in), per visitor. Requests with a
+  # token are counted by the token limit above instead.
+  FORUM_ANONYMOUS_LIMIT = 300
+  throttle('api/forum_anonymous', limit: FORUM_ANONYMOUS_LIMIT, period: API_TOKEN_PERIOD) do |req|
+    visitor_ip(req) if req.path.start_with?('/api/v1/forum/') && req.get_header('HTTP_AUTHORIZATION').blank?
+  end
+
   # OAuth client registration and token requests, per visitor
   throttle('api/oauth_register', limit: 20, period: 1.hour) { |req| visitor_ip(req) if req.post? && req.path == '/oauth/register' }
   throttle('api/oauth_token', limit: 60, period: API_TOKEN_PERIOD) { |req| visitor_ip(req) if req.post? && req.path == '/oauth/token' }

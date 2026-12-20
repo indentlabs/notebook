@@ -336,6 +336,7 @@ Rails.application.routes.draw do
   get '/help/your-data', to: 'help#your_data', as: :help_your_data
   get '/help/email-confirmation', to: 'help#email_confirmation', as: :help_email_confirmation
   get '/help/troubleshooting', to: 'help#troubleshooting', as: :help_troubleshooting
+  get '/help/community-guidelines', to: 'help#community_guidelines', as: :help_community_guidelines
 
   # Main pages
   root to: 'main#index'
@@ -605,6 +606,46 @@ Rails.application.routes.draw do
       delete '/contributors/:id',                      to: 'collaboration#destroy'
       get    '/universe_invite',                       to: 'collaboration#show_invite'
       post   '/universe_invite/accept',                to: 'collaboration#accept_invite'
+
+      # The forums, for the mobile app (see Api::V1::Forums, docs/forum_api.md)
+      scope '/forum', module: 'forums', as: 'forum' do
+        get    '/me',                          to: 'me#show'
+        patch  '/settings',                    to: 'me#update_settings'
+        get    '/guidelines',                  to: 'me#guidelines'
+        post   '/guidelines/accept',           to: 'me#accept_guidelines'
+        get    '/boards',                      to: 'boards#index'
+        get    '/boards/:board_id/topics',     to: 'topics#index'
+        post   '/boards/:board_id/topics',     to: 'topics#create'
+        get    '/topics/unread',               to: 'topics#unread'
+        get    '/topics/followed',             to: 'topics#followed'
+        get    '/search',                      to: 'topics#search'
+        get    '/topics/:id',                  to: 'topics#show'
+        patch  '/topics/:id',                  to: 'topics#update'
+        delete '/topics/:id',                  to: 'topics#destroy'
+        post   '/topics/:id/follow',           to: 'topics#follow'
+        delete '/topics/:id/follow',           to: 'topics#unfollow'
+        post   '/topics/:id/read',             to: 'topics#mark_read'
+        post   '/topics/:id/save_to_document', to: 'topics#save_to_document'
+        post   '/topics/:topic_id/posts',      to: 'posts#create'
+        get    '/posts/:id',                   to: 'posts#show'
+        patch  '/posts/:id',                   to: 'posts#update'
+        delete '/posts/:id',                   to: 'posts#destroy'
+        post   '/posts/:id/report',            to: 'posts#report'
+        post   '/preview',                     to: 'posts#preview'
+        get    '/conversations',               to: 'conversations#index'
+        post   '/conversations',               to: 'conversations#create'
+        get    '/conversations/:id',           to: 'conversations#show'
+        post   '/conversations/:id/posts',     to: 'conversations#reply'
+        patch  '/messages/:id',                to: 'conversations#update_message'
+        delete '/messages/:id',                to: 'conversations#destroy_message'
+        post   '/messages/:id/report',         to: 'conversations#report_message'
+        get    '/users',                       to: 'users#index'
+        get    '/blocked',                     to: 'users#blocked'
+        post   '/users/:id/block',             to: 'users#block'
+        delete '/users/:id/block',             to: 'users#unblock'
+        post   '/devices',                     to: 'devices#create'
+        delete '/devices',                     to: 'devices#destroy'
+      end
 
       # Content index path
       Rails.application.config.content_types[:all].each do |content_type|

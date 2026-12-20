@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema.define(version: 2026_12_19_120000) do
+ActiveRecord::Schema.define(version: 2026_12_19_200000) do
 
   create_table "active_storage_attachments", force: :cascade do |t|
     t.string "name", null: false
@@ -1633,6 +1633,17 @@ ActiveRecord::Schema.define(version: 2026_12_19_120000) do
     t.index ["uuid"], name: "index_foods_on_uuid", unique: true
   end
 
+  create_table "forum_reports", force: :cascade do |t|
+    t.integer "user_id", null: false
+    t.string "reportable_type", null: false
+    t.bigint "reportable_id", null: false
+    t.text "reason"
+    t.datetime "created_at", precision: 6, null: false
+    t.datetime "updated_at", precision: 6, null: false
+    t.index ["reportable_type", "reportable_id"], name: "index_forum_reports_on_reportable_type_and_reportable_id"
+    t.index ["user_id"], name: "index_forum_reports_on_user_id"
+  end
+
   create_table "friendly_id_slugs", force: :cascade do |t|
     t.string "slug", null: false
     t.integer "sluggable_id", null: false
@@ -3066,6 +3077,17 @@ ActiveRecord::Schema.define(version: 2026_12_19_120000) do
     t.index ["user_id"], name: "index_promotions_on_user_id"
   end
 
+  create_table "push_devices", force: :cascade do |t|
+    t.integer "user_id", null: false
+    t.string "token", null: false
+    t.string "platform"
+    t.datetime "last_registered_at"
+    t.datetime "created_at", precision: 6, null: false
+    t.datetime "updated_at", precision: 6, null: false
+    t.index ["token"], name: "index_push_devices_on_token", unique: true
+    t.index ["user_id"], name: "index_push_devices_on_user_id"
+  end
+
   create_table "races", force: :cascade do |t|
     t.string "name"
     t.string "description"
@@ -4074,6 +4096,7 @@ ActiveRecord::Schema.define(version: 2026_12_19_120000) do
     t.datetime "deleted_at"
     t.boolean "site_administrator", default: false
     t.boolean "forum_moderator", default: false
+    t.datetime "forum_guidelines_accepted_at"
     t.string "bio"
     t.string "favorite_author"
     t.string "favorite_genre"
