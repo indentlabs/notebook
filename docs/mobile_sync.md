@@ -337,12 +337,30 @@ password there. Setting a new password locks out website readers who entered the
 
 Premium is decided by the server: `/api/v1/me` sends `premium` and each content type's
 `can_create`. `GET /api/v1/premium` adds what the account has: `source` (`"subscription"`,
-paid on the website, or `"code"`), `plan` (`name`, `monthly_cents`), `codes` (active Premium
-codes: `content_types`, `expires_at`) and `premium_until` (when the last code ends; null for a
-subscription). `POST /api/v1/premium/redeem` with `{code}` redeems a Premium code, as the
-website's billing page does (first-party app only). It answers the same status plus `redeemed`
-(`content_types`, `days`), or 422 with `code` `invalid`, `used_up`, `already_redeemed` or
-`not_activated` and the website's message. Buying a subscription happens on the website.
+paid on the website; `"store"`, bought in the app; or `"code"`), `plan` (`name`,
+`monthly_cents`), `store` (`store`, `product_id`, `expires_at`, `will_renew`, `billing_issue`,
+`management_url`), `codes` (active Premium codes: `content_types`, `expires_at`) and
+`premium_until` (when the last code ends; null otherwise).
+
+`POST /api/v1/premium/redeem` with `{code}` redeems a Premium code, as the website's billing
+page does (first-party app only). It answers the same status plus `redeemed` (`content_types`,
+`days`), or 422 with `code` `invalid`, `used_up`, `already_redeemed` or `not_activated` and the
+website's message.
+
+### Google Play subscriptions (RevenueCat)
+
+The app sells Premium through Google Play with RevenueCat's SDK, logged in as the Notebook.ai
+user id (`Purchases.logIn("<user id>")`). The server never trusts the app's word for a purchase:
+after a purchase or restore the app calls `POST /api/v1/premium/refresh` (first-party only), and
+RevenueCat calls `POST /webhooks/revenuecat` on every purchase event. Both fetch the customer from
+RevenueCat's API (`GET /v1/subscribers/:id`) and store the `premium` entitlement as a
+`StoreSubscription` (`RevenueCatService`), which counts toward `on_premium_plan?`, Premium page
+types, unlimited universes and Premium upload space until it expires (grace periods included).
+Refresh answers the status above, or 503 `store_not_configured` / 502 `store_unreachable`.
+
+Server settings: `REVENUECAT_SECRET_KEY` (secret API key), `REVENUECAT_WEBHOOK_AUTH` (the exact
+Authorization header set on the webhook), `REVENUECAT_ENTITLEMENT` (default `premium`) and
+`REVENUECAT_ALLOW_SANDBOX=1` to let test purchases grant Premium (test servers only).
 
 ## Collaboration
 

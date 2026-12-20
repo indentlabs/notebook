@@ -1,7 +1,15 @@
 # A helper for more human-readable logic clauses to be used in permissions
 class PermissionService < Service
   def self.user_has_fewer_owned_universes_than_plan_limit?(user:)
+    # Premium bought in the app has no universe limit, like the Premium plan
+    return true if store_premium?(user: user)
+
     user.universes.count < (user.active_billing_plans.map(&:universe_limit).max || 5)
+  end
+
+  # Premium bought in the mobile app through Google Play / the App Store (RevenueCatService)
+  def self.store_premium?(user:)
+    user.store_subscriptions.any?(&:active?)
   end
 
   def self.user_owns_content?(user:, content:)
@@ -62,7 +70,7 @@ class PermissionService < Service
   def self.billing_plan_allows_extended_content?(user:)
     # todo remove second clause will billing plans are fixed
     #user.active_billing_plans.any?(&:allows_extended_content) ||
-    BillingPlan::PREMIUM_IDS.include?(user.selected_billing_plan_id)
+    BillingPlan::PREMIUM_IDS.include?(user.selected_billing_plan_id) || store_premium?(user: user)
   end
 
   def self.user_can_collaborate_in_universe_that_allows_extended_content?(user:)
@@ -74,7 +82,7 @@ class PermissionService < Service
 
   def self.billing_plan_allows_collective_content?(user:)
     #user.active_billing_plans.any?(&:allows_collective_content) ||
-    BillingPlan::PREMIUM_IDS.include?(user.selected_billing_plan_id)
+    BillingPlan::PREMIUM_IDS.include?(user.selected_billing_plan_id) || store_premium?(user: user)
   end
 
   def self.user_can_collaborate_in_universe_that_allows_collective_content?(user:)
