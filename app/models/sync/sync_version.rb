@@ -55,6 +55,8 @@ module SyncVersion
     if connection.select_value("SELECT to_regclass('#{SEQUENCE}')::text").nil?
       connection.execute("CREATE SEQUENCE IF NOT EXISTS #{SEQUENCE}")
     end
-    @sequence_ensured = true
+    # A sequence made inside a transaction disappears if it rolls back, so only remember it
+    # once it's there for good
+    @sequence_ensured = true unless connection.transaction_open?
   end
 end

@@ -89,7 +89,7 @@ class SyncPush
     collection = mutation[:collection].to_s
     op         = mutation[:op].to_s
     uuid       = mutation[:uuid].to_s.downcase
-    data       = (mutation[:data] || {}).to_h.with_indifferent_access
+    data       = resolve_mention_tokens((mutation[:data] || {}).to_h.with_indifferent_access)
 
     raise Rejected.new('invalid_mutation', "Unknown collection \"#{collection}\". Use one of: #{COLLECTIONS.join(', ')}.") unless COLLECTIONS.include?(collection)
     raise Rejected.new('invalid_mutation', 'op must be "upsert" or "delete".') unless %w[upsert delete].include?(op)
@@ -97,6 +97,42 @@ class SyncPush
 
     base_version = mutation[:base_version].presence&.to_i
     send("#{op}_#{collection.singularize}", uuid, data, base_version)
+  end
+
+  # @-links in text are the website's [[Character-12]] tokens. A device that links a page it made
+  # offline writes the page's uuid instead ([[Character-<uuid>]]); swap those for ids here so the
+  # website (ContentFormatterService) shows them. Tokens for pages the server doesn't have yet are
+  # left as they are, and ContentFormatterService still resolves them by uuid later.
+  MENTION_UUID_TOKEN = /\[\[([A-Za-z]+)-([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\]\]/
+
+  def resolve_mention_tokens(data)
+    data.each do |key, value|
+      data[key] = resolve_mentions_in(value) if value.is_a?(String) && value.include?('[[')
+    end
+  end
+
+  def resolve_mentions_in(text)
+    text.gsub(MENTION_UUID_TOKEN) do |token|
+      klass = PageWriter.content_class(Regexp.last_match(1))
+      page  = klass && klass.column_names.include?('uuid') && klass.with_deleted.find_by(uuid: Regexp.last_match(2).downcase)
+      page ? "[[#{klass.name}-#{page.id}]]" : token
+    end
+  end
+
+  # A device restores something from the trash by pushing it with `deleted_at: null`, as the
+  # website's "Recently deleted" page does. Only the owner can, and only with a client that may
+  # delete. Rows the website deleted for good (deleted_at in 1970) stay deleted.
+  def restoring?(record, data)
+    record.deleted? && data.key?(:deleted_at) && data[:deleted_at].nil?
+  end
+
+  def restore!(record, owner:)
+    raise Rejected.new('forbidden', 'Things can only be restored on the website or in the Notebook.ai app.') unless credential.can_delete?
+    raise PageWriter::Forbidden, 'Only the owner can restore this.' unless owner
+    raise Rejected.new('deleted', 'This was deleted for good.', record: record) if record.deleted_at < Time.utc(1971)
+
+    record.deleted_at = nil
+    record.save!(validate: false)
   end
 
   # --- pages (every page type, including universes) ---
@@ -107,6 +143,7 @@ class SyncPush
     return applied(create_page!(klass, uuid, data)) if page.nil?
 
     check_page_readable!(page)
+    restore!(page, owner: user.can_delete?(page)) if restoring?(page, data)
     raise Rejected.new('deleted', 'This page was deleted.', record: page) if page.deleted?
     raise PageWriter::Forbidden, "You don't have permission to edit that." unless page.updatable_by?(user)
 
@@ -316,7 +353,7 @@ class SyncPush
 
       updates = data.slice(:label, :description).transform_values(&:to_s)
       updates[:hidden]                = ActiveModel::Type::Boolean.new.cast(data[:hidden]) || false if data.key?(:hidden)
-      updates[:field_options]         = field_options_param(data) if data.key?(:field_options)
+      updates[:field_options]         = field_options_param(data, field.field_options) if data.key?(:field_options)
       updates[:attribute_category_id] = category.id if category && category.entity_type == field.attribute_category&.entity_type
       updates[:migrated_from_legacy]  = true
       field.update!(updates)
@@ -342,13 +379,29 @@ class SyncPush
     applied(AttributeField.with_deleted.find(field.id))
   end
 
-  def field_options_param(data)
-    options = data[:field_options].respond_to?(:to_h) ? data[:field_options].to_h : {}
-    options = options.slice('linkable_types', :linkable_types).transform_keys(&:to_s)
-    if options['linkable_types']
-      options['linkable_types'] = Array(options['linkable_types']).map(&:to_s).select { |type| PageWriter.content_class(type)&.name == type }
+  # The options the website's template editor sets: linkable_types (link fields), input_size
+  # (text fields: small / medium / large) and display_style (link fields: tags / list / cards).
+  # A push changes only the options it names; the others are kept.
+  FIELD_OPTION_VALUES = {
+    'input_size'    => %w[small medium large],
+    'display_style' => %w[tags list cards]
+  }.freeze
+
+  def field_options_param(data, current = {})
+    options = data[:field_options].respond_to?(:to_h) ? data[:field_options].to_h.transform_keys(&:to_s) : {}
+    merged  = (current.is_a?(Hash) ? current : {}).transform_keys(&:to_s)
+    if options.key?('linkable_types')
+      merged['linkable_types'] = Array(options['linkable_types']).map(&:to_s).select { |type| PageWriter.content_class(type)&.name == type }
     end
-    options
+    FIELD_OPTION_VALUES.each do |key, allowed|
+      next unless options.key?(key)
+
+      value = options[key].to_s
+      raise Rejected.new('invalid', "#{key} must be one of: #{allowed.join(', ')}.") unless value.blank? || allowed.include?(value)
+
+      value.blank? ? merged.delete(key) : merged[key] = value
+    end
+    merged
   end
 
   # --- writing: folders, documents, timelines, timeline events ---
@@ -393,6 +446,7 @@ class SyncPush
       document = Document.new(user: user, uuid: uuid)
     else
       check_readable!(document)
+      restore!(document, owner: document.user_id == user.id) if restoring?(document, data)
       raise Rejected.new('deleted', 'This document was deleted.', record: document) if document.deleted?
       raise PageWriter::Forbidden, "You don't have permission to edit that." unless document.updatable_by?(user)
     end
@@ -500,6 +554,7 @@ class SyncPush
       timeline = Timeline.new(user: user, uuid: uuid, skip_first_event: true)
     else
       check_readable!(timeline)
+      restore!(timeline, owner: timeline.user_id == user.id) if restoring?(timeline, data)
       raise Rejected.new('deleted', 'This timeline was deleted.', record: timeline) if timeline.deleted?
       raise PageWriter::Forbidden, "You don't have permission to edit that." unless timeline.updatable_by?(user)
     end
@@ -540,6 +595,7 @@ class SyncPush
     else
       timeline = Timeline.with_deleted.find_by(id: event.timeline_id)
       check_readable!(timeline)
+      restore!(event, owner: timeline.updatable_by?(user)) if restoring?(event, data) && !timeline.deleted?
       raise Rejected.new('deleted', 'This event was deleted.', record: event) if event.deleted?
     end
     raise Rejected.new('deleted', 'The timeline was deleted.', record: timeline) if timeline.deleted?
@@ -583,6 +639,7 @@ class SyncPush
       book = Book.new(user: user, uuid: uuid)
     else
       check_readable!(book)
+      restore!(book, owner: book.user_id == user.id) if restoring?(book, data)
       raise Rejected.new('deleted', 'This book was deleted.', record: book) if book.deleted?
       raise PageWriter::Forbidden, "Only the book's owner can change it." unless book.user_id == user.id
     end

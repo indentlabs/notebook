@@ -81,7 +81,7 @@ value is a universe id.
 Document revisions go up through push (collection `document_revisions`) but aren't pulled; see
 "History" below.
 
-Not synced yet: document analyses, tags with colors, mentions ("mentioned in" backlinks).
+Not synced yet: document analyses, tag colors, mentions ("mentioned in" backlinks; devices work them out from the text).
 Document passwords are set over REST (see "Document passwords"); a protected document syncs with
 `privacy: "password"`.
 
@@ -138,13 +138,13 @@ change in the outbox until its result comes back.
 
 | collection | op | data |
 |---|---|---|
-| `pages` | upsert | `type` (required), `name`, `universe_uuid` (or `universe_id`, null for none), `favorite`, `archived`, `privacy` ("private"/"public", owner only) |
+| `pages` | upsert | `type` (required), `name`, `universe_uuid` (or `universe_id`, null for none), `favorite`, `archived`, `privacy` ("private"/"public", owner only), `deleted_at: null` (restores it from the trash, see below) |
 | `pages` | delete | `type`. Moves the page to the trash. |
 | `values` | upsert | `page_type`, `page_uuid`, `field_uuid`, `value`. Links: a list of codes, which may use uuids (`"Location-<uuid>"`) for pages created offline. Tags: a list or delimited string. |
 | `values` | delete | Same as upsert; clears the value. |
 | `categories` | upsert | `entity_type` (new only), `label`, `icon`, `description`, `hidden`, `position` |
 | `categories` | delete | Not allowed for a category holding the name, universe or tags field. |
-| `fields` | upsert | `category_uuid` (required when new; moves the field otherwise), `label`, `field_type` ("text_area" or "link", new only), `field_options` (`linkable_types`), `description`, `hidden`, `position` |
+| `fields` | upsert | `category_uuid` (required when new; moves the field otherwise), `label`, `field_type` ("text_area" or "link", new only), `field_options` (`linkable_types` for link fields, `display_style` for link fields: "tags" / "list" / "cards", `input_size` for text fields: "small" / "medium" / "large"; only the options sent change, an empty string removes one), `description`, `hidden`, `position` |
 | `fields` | delete | Not allowed for name, universe and tags fields. Deleting a category's last field deletes the category, as on the website. |
 | `folders` | upsert | `title`, `parent_folder_uuid` (null for the top level) |
 | `folders` | delete | Deletes for good (folders have no trash). Documents and folders in it move up to its parent, as on the website. Gives a `deleted` tombstone. |
@@ -182,6 +182,42 @@ Results, in the same order:
 - `duplicate: true` marks a result replayed for a mutation id that was already applied.
 
 Pull again after pushing to pick up side effects (page names from the name field, links).
+
+### Restoring from the trash
+
+Pages, documents, timelines, timeline events and books in the trash come back when a device
+pushes an upsert with `deleted_at: null` (other fields in the same upsert are saved too), as the
+website's "Recently deleted" page does. Only the official app can, and only someone who may
+delete the row (pages: the owner or the universe's owner; documents, timelines and books: the
+owner; events: anyone who can edit the timeline). Without `deleted_at: null`, an edit to a row in
+the trash is still rejected as `deleted`. The website lists the trash for 48 hours (7 days with
+Premium); rows it deleted for good come back as rejected `deleted`.
+
+### @-links in text
+
+Text (page text fields, document bodies, event descriptions, ...) links pages with the website's
+`[[Character-12]]` tokens. A device linking a page it made offline may write the page's uuid
+(`[[Character-<uuid>]]`): push swaps it for the id when the server has that page, so create the
+page first. A uuid token for a page the server doesn't have yet is kept, and the website resolves
+it by uuid once the page arrives.
+
+## Account settings, templates and notifications
+
+`GET /api/v1/me` lists every page type in `content_types` with `can_create` and `enabled`: whether
+it's switched on in the person's notebook (the website's "Customize your notebook pages").
+`PATCH /api/v1/me` with `enabled_page_types: ["Character", ...]` (the official app only) switches
+on exactly those types; Universe is always on.
+
+Resetting a template to the defaults (the template editor's reset button) is REST, since it
+recreates the built-in fields: `GET /api/v1/templates/:content_type/reset` returns what would
+change (custom categories and fields, values that would be lost); `POST` does it (official app
+only). The deleted and recreated categories and fields reach devices in the next pull.
+
+The website's notifications (new followers, shares, finished analyses, ...) are REST, official
+app only: `GET /api/v1/notifications?page=` (newest first, 50 a page, with `unread_count` and
+`has_more`; each has `message` as plain text, the site's `message_html`, `icon`, `icon_color`,
+an absolute `url`, `happened_at` and `viewed_at`), `POST /api/v1/notifications/:id/read` and
+`POST /api/v1/notifications/read_all`.
 
 ## Images
 

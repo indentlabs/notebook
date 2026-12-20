@@ -3,7 +3,7 @@ module Api
     # Read and write worldbuilding pages (characters, locations, universes, ...).
     #
     #   GET    /api/v1/me
-    #   PATCH  /api/v1/me                   { time_zone: "America/Denver" }  (the official app only)
+    #   PATCH  /api/v1/me                   { time_zone: "America/Denver", enabled_page_types: [...] }  (the official app only)
     #   GET    /api/v1/content_types
     #   GET    /api/v1/schema/:content_type
     #   GET    /api/v1/pages/:content_type          ?universe_id=&q=&page=&per_page=
@@ -49,6 +49,11 @@ module Api
       def update_me
         unless @credential.session? || @credential.first_party?
           return render_api_error(:forbidden, 'first_party_only', 'Only the Notebook.ai app can change account settings.')
+        end
+
+        if params.key?(:enabled_page_types)
+          error = update_enabled_page_types(params[:enabled_page_types])
+          return render_api_error(:unprocessable_entity, 'invalid', error) if error
         end
 
         if params.key?(:time_zone)
@@ -184,10 +189,37 @@ module Api
         ApiPagePresenter.full(content, @credential, include_blank_fields: params[:include_blank_fields].to_s == 'true')
       end
 
+      # `enabled`: the page types switched on in the person's notebook (the website's "Customize
+      # your notebook pages"), which decides what shows in their navigation
       def content_type_summaries
+        always_on = Rails.application.config.content_types[:always_on].map(&:name)
+        activated = @current_api_user.user_content_type_activators.pluck(:content_type)
         Rails.application.config.content_types[:all].map do |klass|
-          { type: klass.name, can_create: @current_api_user.can_create?(klass) }
+          {
+            type:       klass.name,
+            can_create: @current_api_user.can_create?(klass),
+            enabled:    always_on.include?(klass.name) || activated.include?(klass.name)
+          }
         end
+      end
+
+      # PATCH /me { enabled_page_types: ["Character", "Location", ...] } sets which page types are
+      # switched on, as toggling them on the website's customization page does. Types not listed
+      # are switched off; Universe is always on.
+      def update_enabled_page_types(types)
+        always_on  = Rails.application.config.content_types[:always_on].map(&:name)
+        toggleable = Rails.application.config.content_types[:all].map(&:name) - always_on
+        wanted     = Array(types).map(&:to_s).uniq - always_on
+        unknown    = wanted - toggleable
+        return "Unknown page types: #{unknown.join(', ')}." if unknown.any?
+
+        activators = @current_api_user.user_content_type_activators
+        current    = activators.pluck(:content_type)
+        UserContentTypeActivator.transaction do
+          activators.where(content_type: current - wanted).destroy_all
+          (wanted - current).each { |type| activators.create!(content_type: type) }
+        end
+        nil
       end
     end
   end
