@@ -1,4 +1,17 @@
-// Template Editor JavaScript
+// Open editors retain the old field IDs after template changes. Only
+// broadcast IDs after the server has confirmed the change.
+function invalidateFields(ids) {
+  if (!window.BroadcastChannel || !ids.length) return;
+  const channel = new BroadcastChannel('notebook-template-fields');
+  channel.postMessage(ids.map(String));
+  channel.close();
+}
+
+function invalidateFieldsIn(container) {
+  if (container) {
+    invalidateFields(Array.from(container.querySelectorAll('.field-item[data-field-id]'), item => item.dataset.fieldId));
+  }
+}
 
 // Field Deletion Component function for Alpine.js (define before DOM ready)
 window.fieldDeletionComponent = function() {
@@ -49,6 +62,7 @@ window.fieldDeletionComponent = function() {
       .then(data => {
         console.log('Field deleted successfully:', data);
         
+        invalidateFields([fieldId]);
         // Remove the field from the UI
         const fieldItem = document.querySelector(`[data-field-id="${fieldId}"]`);
         if (fieldItem) {
@@ -151,6 +165,7 @@ window.templateResetComponent = function() {
       .then(response => response.json())
       .then(data => {
         if (data.success) {
+          invalidateFieldsIn(document.querySelector('.attributes-editor'));
           if (typeof showNotification === 'function') {
             showNotification(data.message, 'success');
           } else {
@@ -517,6 +532,7 @@ window.toggleCategoryVisibility = function(categoryId, isHidden) {
     if (data.success || data.message) {
       // Update the UI manually instead of reloading
       const newHiddenState = !isHidden;
+      if (newHiddenState) invalidateFieldsIn(categoryCard);
       
       // Update button data attribute and title
       button.setAttribute('data-hidden', newHiddenState);
@@ -592,6 +608,7 @@ window.toggleFieldVisibility = function(fieldId, isHidden) {
     if (data.success || data.message) {
       // Update the UI manually instead of reloading
       const newHiddenState = !isHidden;
+      if (newHiddenState) invalidateFields([fieldId]);
       
       // Update button data attribute and title
       button.setAttribute('data-hidden', newHiddenState);
@@ -1349,6 +1366,7 @@ function handleFieldFormSuccess(form, response) {
   // Handle visibility changes
   if (response.field && typeof response.field.hidden !== 'undefined') {
     const isHidden = response.field.hidden;
+    if (isHidden) invalidateFields([fieldId]);
     updateFieldVisibilityUI(fieldId, isHidden);
   }
 }
@@ -1861,6 +1879,7 @@ window.toggleArchivedItems = function(show) {
 
 // Update field archive UI elements
 function updateFieldArchiveUI(fieldId, isArchived) {
+  if (isArchived) invalidateFields([fieldId]);
   const fieldItem = document.querySelector(`[data-field-id="${fieldId}"]`);
   if (!fieldItem) return;
   
@@ -1939,6 +1958,7 @@ function updateFieldArchiveUI(fieldId, isArchived) {
 // Update category archive UI elements
 function updateCategoryArchiveUI(categoryId, isArchived) {
   const categoryCard = document.querySelector(`[data-category-id="${categoryId}"]`);
+  if (isArchived) invalidateFieldsIn(categoryCard);
   if (!categoryCard) return;
   
   // Update data attribute
