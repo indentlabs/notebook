@@ -14,7 +14,8 @@ class DataController < ApplicationController
 
   def review_year
     @year = params[:year].to_i
-    comparable_year = "Jan 1, #{@year}".to_date
+    # A time, not a date, so the end of the year is the end of Dec 31 rather than its start
+    comparable_year = "Jan 1, #{@year}".to_date.in_time_zone
 
     @created_content = {}
     @total_created_non_universe_content = 0
