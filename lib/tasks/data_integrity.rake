@@ -100,6 +100,16 @@ namespace :data_integrity do
     end
   end
 
+  desc "Report links and mentions without a live source value (APPLY=1 to remove them)"
+  task missing_reference_sources: :environment do
+    orphans = PageReference.missing_source
+    if ENV['APPLY'] == '1'
+      puts "Removed #{orphans.in_batches.delete_all} orphan page references"
+    else
+      puts "Found #{orphans.count} orphan page references (dry run)"
+    end
+  end
+
   desc "Remove orphan page references"
   task remove_orphan_page_references: :environment do
     PageReference.find_each do |reference|

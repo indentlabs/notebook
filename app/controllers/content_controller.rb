@@ -222,10 +222,6 @@ class ContentController < ApplicationController
     document_ids = DocumentAnalysis.where(id: analysis_ids).pluck(:document_id)
     @documents = Document.where(id: document_ids).public_or_owned_by(current_user)
     @references = @content.incoming_page_references.visible_to(current_user)
-    @mentioning_attributes = Attribute.where(
-      attribute_field_id: @references.map(&:attribute_field_id),
-      entity_id: @references.map(&:referencing_page_id)
-    )
   end
 
   def new
