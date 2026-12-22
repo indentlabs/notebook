@@ -489,13 +489,14 @@ function showNotification(message, type = 'info') {
   const notification = $(`
     <div class="fixed top-4 right-4 ${bgColor} text-white px-6 py-3 rounded-lg shadow-lg z-50 flex items-center animate-notification-in">
       <i class="material-icons text-sm mr-2">${icon}</i>
-      <span class="text-sm font-medium">${message}</span>
+      <span class="text-sm font-medium"></span>
       <button class="ml-4 text-white hover:text-gray-200" onclick="$(this).parent().remove()">
         <i class="material-icons text-sm">close</i>
       </button>
     </div>
   `);
   
+  notification.find('span').text(message);
   $('body').append(notification);
   
   // Auto-remove after 5 seconds
@@ -1143,12 +1144,19 @@ window.submitFieldForm = function(event) {
     body: JSON.stringify(jsonData)
   })
   .then(response => {
+    if (response.status === 422) {
+      return response.json().then(data => {
+        showNotification(data.error || 'Failed to create field', 'error');
+        return null;
+      });
+    }
     if (!response.ok) {
       throw new Error(`HTTP ${response.status}: ${response.statusText}`);
     }
     return response.json();
   })
   .then(data => {
+    if (!data) return;
     console.log('Field created successfully:', data);
     
     // Handle success
