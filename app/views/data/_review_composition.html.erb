@@ -1,0 +1,38 @@
+<% total = review.pages.values.sum %>
+<% types = review.pages.sort_by { |_, count| -count } %>
+<div class="composition" x-data="{ selected: 0 }">
+  <div class="page-ring">
+    <svg viewBox="0 0 120 120" aria-hidden="true">
+      <% offset = 0.0 %>
+      <% types.each_with_index do |(type, count), i| %>
+        <% share = 100.0 * count / total %>
+        <circle cx="60" cy="60" r="49" fill="none" stroke="<%= type.hex_color %>" pathLength="100"
+                stroke-width="14" :stroke-width="selected === <%= i %> ? 19 : 14"
+                stroke-dasharray="<%= share - [0.55, share / 5].min %> 100" stroke-dashoffset="<%= -offset %>"
+                transform="rotate(-90 60 60)" @click="selected = <%= i %>"/>
+        <% offset += share %>
+      <% end %>
+    </svg>
+    <div><strong><%= number_with_delimiter(total) %></strong><%= 'page'.pluralize(total) %></div>
+  </div>
+  <div>
+    <h3>What filled your worlds?</h3>
+    <div class="chips">
+      <% types.each_with_index do |(type, count), i| %>
+        <button class="pill" style="<%= review_tone(type) %>" :aria-pressed="selected === <%= i %>" @click="selected = <%= i %>">
+          <%= review_icon(type) %><%= pluralize(count, type.model_name.human.downcase) %>
+        </button>
+      <% end %>
+    </div>
+  </div>
+  <% types.each_with_index do |(type, count), i| %>
+    <div class="page-samples" style="<%= review_tone(type) %>" x-show="selected === <%= i %>" x-cloak>
+      <b><%= number_to_percentage(count * 100.0 / total, precision: 1, strip_insignificant_zeros: true) %> of your pages</b>
+      <div class="chips">
+        <% review.charts.examples[type].each do |page| %>
+          <%= link_to page.name.presence || 'Untitled', page %>
+        <% end %>
+      </div>
+    </div>
+  <% end %>
+</div>

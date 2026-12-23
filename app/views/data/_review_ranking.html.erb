@@ -1,0 +1,14 @@
+<% if ranking.any? %>
+  <section class="review-chart">
+    <div class="cap">Familiar pages</div>
+    <h2>You kept coming back to…</h2>
+    <p>Days with recorded edits or writing activity. Multiple changes on the same day count once.</p>
+    <% ranking.each do |page, days| %>
+      <%= link_to page, class: 'review-bar', style: review_tone(page.class) do %>
+        <span><%= review_icon(page.class) %><%= page.try(:title).presence || page.try(:name).presence || 'Untitled' %></span>
+        <b><%= pluralize(days, 'day') %></b>
+        <span class="bar-track"><i style="width:<%= 100.0 * days / ranking.first.last %>%"></i></span>
+      <% end %>
+    <% end %>
+  </section>
+<% end %>

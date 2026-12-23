@@ -202,11 +202,13 @@ class WordCountUpdate < ApplicationRecord
   # What this person's changes to each entity added up to over a date range:
   # { [entity_type, entity_id] => words }. Days that removed words offset days that added them.
   def self.net_words_by_entity(user, date_range)
-    rows = where(user: user, for_date: date_range).with_previous_word_count.to_a
-
-    one_row_per_entity_and_date(rows)
+    daily_rows(user, date_range)
       .group_by { |row| [row.entity_type, row.entity_id] }
       .transform_values { |entity_rows| entity_rows.sum(&:words_added) }
+  end
+
+  def self.daily_rows(user, date_range)
+    one_row_per_entity_and_date(where(user: user, for_date: date_range).with_previous_word_count.to_a)
   end
 
   # The unique index allows one row per entity per date, but rows from before it existed can be

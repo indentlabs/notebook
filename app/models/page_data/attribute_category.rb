@@ -3,7 +3,8 @@ class AttributeCategory < ApplicationRecord
   include Syncable
 
   validates :name, presence: true
-  # validates :entity_type, presence: true # todo turn this on, but check prod data for exceptions first
+  # Leave legacy rows editable without allowing new or changed types to be invalid.
+  validate :valid_template_type, if: -> { new_record? || will_save_change_to_entity_type? }
 
   belongs_to :user
   has_many   :attribute_fields, dependent: :destroy
@@ -47,7 +48,7 @@ class AttributeCategory < ApplicationRecord
   end
 
   def entity_class
-    entity_type.titleize.constantize
+    Rails.application.config.content_types[:all].find { |type| type.content_name.casecmp?(entity_type.to_s) }
   end
 
   def backfill_categories_ordering!
@@ -96,6 +97,10 @@ class AttributeCategory < ApplicationRecord
   end
 
   private
+
+  def valid_template_type
+    errors.add(:entity_type, 'must be a supported page type') unless entity_class
+  end
 
   def ensure_name
     self.name ||= "#{label}-#{Time.now.to_i}".underscore.gsub(' ', '_')

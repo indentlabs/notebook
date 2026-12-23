@@ -1,0 +1,14 @@
+<% if history.size > 1 && history.values.max.positive? %>
+  <section class="review-chart" style="<%= review_tone(Document) %>">
+    <div class="cap">Looking back</div>
+    <h2>Words across the years</h2>
+    <p>Revisit a year to see what you were writing then.</p>
+    <% history.each do |year, words| %>
+      <%= link_to review_year_path(year), class: 'review-bar annual-bar', aria: { current: year == @year ? 'page' : nil } do %>
+        <b><%= year %><%= ' so far' if year == Date.current.year %></b>
+        <span class="bar-track"><i style="width:<%= 100.0 * [words, 0].max / history.values.max %>%"></i></span>
+        <b><%= number_with_delimiter(words) %></b>
+      <% end %>
+    <% end %>
+  </section>
+<% end %>

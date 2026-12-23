@@ -1,0 +1,45 @@
+<div class="universe-masthead">
+  <% if content_cover_image?(@universe, include_private: ContentImageAuthorization.can_manage?(current_user, @universe)) %>
+    <%= content_image_tag @universe, :banner, include_private: ContentImageAuthorization.can_manage?(current_user, @universe),
+          class: 'universe-backdrop', alt: '' %>
+  <% end %>
+  <div class="universe-atlas">
+    <div class="atlas-intro">
+      <div class="atlas-kicker"><i class="material-icons" aria-hidden="true">language</i> Universe atlas
+        <% if @can_view_private %>
+          <span class="atlas-visibility">
+            <i class="material-icons" aria-hidden="true"><%= @universe.privacy == 'private' ? 'lock' : 'public' %></i>
+            <%= @universe.privacy == 'private' ? 'Private universe' : 'Public universe' %>
+          </span>
+        <% end %>
+      </div>
+      <h1><%= @universe.name %></h1>
+      <div>Created by <%= link_to @toc_user.display_name, @toc_user %></div>
+      <% if @universe.description.present? %>
+        <p class="line-clamp-3"><%= @universe.description %></p>
+      <% end %>
+      <div class="atlas-stats">
+        <% [[@total_pages, 'page'], [@total_words, 'word'], [@constellation.edges.size, 'connection']].each do |count, label| %>
+          <span><b><%= number_with_delimiter(count) %></b><%= label.pluralize(count) %></span>
+        <% end %>
+      </div>
+      <div class="atlas-actions">
+        <% if @total_pages.positive? || @books.any? %>
+          <a href="#universe-pages">Browse contents <i class="material-icons" aria-hidden="true">arrow_downward</i></a>
+        <% end %>
+        <%= link_to 'About this universe', @universe %>
+      </div>
+    </div>
+    <% if @constellation.nodes.any? %>
+      <%= render 'shared/constellation', graph: @constellation, photos: @star_photos, hub: true do %>
+        <h2>Explore the constellation</h2>
+      <% end %>
+    <% else %>
+      <div class="atlas-empty">
+        <i class="material-icons" aria-hidden="true">auto_awesome</i>
+        <h2>A sky waiting for its first star</h2>
+        <p>Pages appear here as stars. Links and mentions connect them.</p>
+      </div>
+    <% end %>
+  </div>
+</div>

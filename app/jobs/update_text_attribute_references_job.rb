@@ -1,36 +1,28 @@
 class UpdateTextAttributeReferencesJob < ApplicationJob
   queue_as :mentions
 
-  def perform(*args)
-    attribute_id = args.shift
+  def perform(attribute_id)
+    # Serialize competing jobs and edits on the live value.
+    Attribute.transaction do
+      attribute = Attribute.lock.find_by(id: attribute_id)
+      field = attribute&.attribute_field
+      next unless field && field.field_type != 'link' && attribute.entity
 
-    attribute = Attribute.find_by(id: attribute_id)
-    return unless attribute.present?
+      references = attribute.entity.outgoing_page_references
+        .where(attribute_field_id: field.id, reference_type: 'mentioned')
 
-    # Create PageReferences for mentioned pages
-    tokens = ContentFormatterService.tokens_to_replace(attribute.value)
-    if tokens.any?
-      entity = attribute.entity
-
-      valid_reference_ids = []
-      tokens.each do |token|
-        reference = entity.outgoing_page_references.find_or_initialize_by(
-          referenced_page_type:  token[:content_type],
-          referenced_page_id:    token[:content_id],
-          attribute_field_id:    attribute.attribute_field_id,
-          reference_type:        'mentioned'
+      valid_ids = ContentFormatterService.tokens_to_replace(attribute.value.to_s).uniq.map do |token|
+        reference = references.find_or_initialize_by(
+          referenced_page_type: token[:content_type],
+          referenced_page_id: token[:content_id]
         )
-        reference.cached_relation_title = AttributeField.find_by(id: attribute.attribute_field_id).try(:label)
+        reference.cached_relation_title = field.label
         reference.save!
-
-        valid_reference_ids << reference.reload.id
+        reference.id
       end
 
-      # Delete all other references still attached to this field, but not present in this request
-      entity.outgoing_page_references
-        .where(attribute_field_id: attribute.attribute_field_id)
-        .where.not(id: valid_reference_ids)
-        .destroy_all
+      # An empty set means the last mention was removed.
+      references.where.not(id: valid_ids).delete_all
     end
   end
 end

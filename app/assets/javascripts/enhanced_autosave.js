@@ -109,6 +109,45 @@ $(document).ready(function() {
     }
   }
 
+  // A removed field cannot be retried. Keep its draft selectable, and
+  // never let a later completion or pagehide beacon resubmit this form.
+  function retireForm(form, field, state) {
+    if (state.stale) return;
+    state.stale = true;
+    state.pendingField = null;
+    clearTimeout(field.data('autosaveIdleTimer'));
+    setFieldState(field, 'default');
+    var dirty = form.serialize() !== state.saved;
+    field.filter('textarea, input').prop('readOnly', true);
+    field.filter('select').prop('disabled', true);
+    form.on('submit', function(event) { event.preventDefault(); });
+    $('<p role="alert" class="text-sm text-red-600 mt-2">')
+      .text(dirty ? 'This field changed in the template. Your changes were not saved. Copy your work before reloading.'
+                  : 'This field changed in the template. Reload to see the current fields.')
+      .appendTo(form);
+    dispatchAutosaveEvent(field, 'autosave:error', { code: 'stale_field' });
+    if (dirty) {
+      window.addEventListener('beforeunload', function(event) {
+        event.preventDefault();
+        event.returnValue = true;
+      });
+    }
+  }
+
+  if (window.BroadcastChannel && document.querySelector('form[action*="_field_update/"]')) {
+    var changes = new BroadcastChannel('notebook-template-fields');
+    changes.onmessage = function(event) {
+      var ids = new Set(event.data);
+      $('form[action*="_field_update/"]').each(function() {
+        var match = this.action.match(/_field_update\/(\d+)$/);
+        if (!match || !ids.has(match[1])) return;
+        var form = $(this);
+        var field = form.find('.js-autosave').first();
+        if (field.length) retireForm(form, field, stateFor(this, form.serialize()));
+      });
+    };
+  }
+
   function save(field) {
     var form = field.closest('form');
     if (!form.length) {
@@ -118,7 +157,7 @@ $(document).ready(function() {
     }
 
     var state = stateFor(form[0]);
-    if (!hasUnsentChanges(form, state)) {
+    if (state.stale || !form[0].isConnected || !hasUnsentChanges(form, state)) {
       return;
     }
 
@@ -143,11 +182,17 @@ $(document).ready(function() {
       type: (form.attr('method') || 'post').toUpperCase(),
       data: withCsrfToken(formData)
     }).done(function(response) {
+      if (state.stale) return;
       state.saved = formData;
       setFieldState(field, 'saved');
       window.showToast('Saved!', 'success');
       dispatchAutosaveEvent(field, 'autosave:success', { response: response });
     }).fail(function(xhr, status, error) {
+      if (state.stale) return;
+      if (xhr.status === 422 && xhr.responseJSON && xhr.responseJSON.code === 'stale_field') {
+        retireForm(form, field, state);
+        return;
+      }
       // state.saved is left alone, so the form still counts as unsaved and the next trigger retries
       console.log('Autosave error:', error);
       setFieldState(field, 'error');
@@ -207,7 +252,7 @@ $(document).ready(function() {
       var isPostForm = (form.attr('method') || 'post').toLowerCase() === 'post';
 
       // Compared against confirmed data rather than in-flight data, since an in-flight request may be cancelled
-      if (formElement.isConnected && isPostForm && form.serialize() !== state.saved) {
+      if (!state.stale && formElement.isConnected && isPostForm && form.serialize() !== state.saved) {
         navigator.sendBeacon(form.attr('action') + '.json', new URLSearchParams(withCsrfToken(form.serialize())));
       }
     });
