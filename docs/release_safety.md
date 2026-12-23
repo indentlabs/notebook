@@ -221,3 +221,4 @@ broken the billing pages before. When an upgrade changes the version,
 `stripe_api_version_test.rb` fails. Read Stripe's changelog for the versions in
 between, update the pin, and click through the billing pages on staging.
 Dependabot no longer opens PRs for major stripe releases.
+
