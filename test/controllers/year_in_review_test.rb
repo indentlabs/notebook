@@ -49,4 +49,15 @@ class YearInReviewTest < ActionDispatch::IntegrationTest
     get review_year_path(@year - 1)
     assert_redirected_to year_in_review_path
   end
+
+  test 'counts everything made on December 31, and nothing from the next year' do
+    @writer.universes.create!(name: 'New Years Eve world', created_at: @start.next_year - 4.hours)
+    @writer.universes.create!(name: 'New Years Day world', created_at: @start.next_year + 5.minutes)
+
+    get review_year_path(@year)
+
+    assert_response :success
+    assert_includes response.body, 'New Years Eve world'
+    assert_not_includes response.body, 'New Years Day world'
+  end
 end
