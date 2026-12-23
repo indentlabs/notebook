@@ -44,7 +44,7 @@ class YearInReview
   end
 
   def highlights
-    charts.examples.values.map(&:first)
+    @highlights ||= charts.highlights
   end
 
   def cover_photos
@@ -57,7 +57,7 @@ class YearInReview
   end
 
   def first_creation
-    [universes.first, documents.first, *highlights].compact.min_by(&:created_at)
+    [universes.first, documents.first, *charts.examples.values.map(&:first)].compact.min_by(&:created_at)
   end
 
   # One short sample per month. Never load the body of a locked document.

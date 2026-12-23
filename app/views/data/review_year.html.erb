@@ -47,13 +47,15 @@
 
     <%= render "review_calendar", charts: review.charts %>
 
-    <% if review.pages.any? || review.universes.any? %>
+    <% if review.highlights.any? || review.universes.any? %>
       <section>
         <div class="cap" style="<%= review_tone(Universe) %>">Worldbuilding</div>
         <h2>A few names from your notebook</h2>
         <div class="tiles">
-          <% review.highlights.first(3).each do |page| %>
-            <%= review_note(page, page.created_at.strftime('Created %B %-d')) %>
+          <% review.highlights.each do |page| %>
+            <% created = page.created_at.strftime(page.created_at.year == @year ? 'Created %B %-d' : 'Created %B %-d, %Y') %>
+            <% days = review.charts.active_days(page) %>
+            <%= review_note(page, days.positive? ? "#{created} · #{pluralize(days, 'active day')} in #{@year}" : created) %>
           <% end %>
         </div>
         <%= render 'review_composition', review: review if review.pages.any? %>
@@ -141,11 +143,15 @@
       <% review.pages.each_key do |type| %><span style="background: <%= type.hex_color %>"></span><% end %>
       <h2>Which page would you open again?</h2>
       <p>Thanks for sharing your imagination with us.</p>
-      <% if @year > @years.first %>
-        <%= link_to "Revisit #{@year - 1} →", review_year_path(@year - 1), class: 'revisit' %>
-      <% else %>
-        <%= link_to 'All years →', year_in_review_path, class: 'revisit' %>
-      <% end %>
+      <div class="flex flex-wrap justify-center gap-3">
+        <% if @year > @years.first %>
+          <%= link_to "← Revisit #{@year - 1}", review_year_path(@year - 1), class: 'revisit' %>
+        <% end %>
+        <%= link_to 'All years', year_in_review_path, class: 'revisit' %>
+        <% if @year < @years.last %>
+          <%= link_to "Revisit #{@year + 1} →", review_year_path(@year + 1), class: 'revisit' %>
+        <% end %>
+      </div>
     </footer>
   </div>
 </div>

@@ -9,6 +9,7 @@ class ReviewCharts
     @months = @last_date.month
     @daily = Hash.new { |hash, date| hash[date] = [0, 0, 0, 0] }
     @visits = Hash.new { |hash, key| hash[key] = Set.new }
+    @edit_windows = Hash.new { |hash, key| hash[key] = Set.new }
     @by_world = Hash.new { |hash, id| hash[id] = Array.new(12, 0) }
     @examples = {}
     @progress = {}
@@ -46,6 +47,7 @@ class ReviewCharts
 
       @daily[at.to_date][3] += 1
       @visits[[type, id]] << at.to_date
+      @edit_windows[[type, id]] << at.to_i / 15.minutes.to_i
     end
   end
 
@@ -75,22 +77,42 @@ class ReviewCharts
     end
   end
 
-  def revisited
-    candidates = @visits.select { |_, dates| dates.size > 1 }.sort_by { |_, dates| -dates.size }
-    records = {}
-    candidates.group_by { |(type, _), _| type }.each do |type, entries|
-      model = page_types[type]
-      next unless model
+  def highlights
+    types = Rails.application.config.content_types[:all_non_universe]
+    candidates = active_pages.select { |page| types.include?(page.class) }
+    # Fall back to new pages when change history is sparse.
+    ranked = candidates | examples.values.flatten
+    leaders = ranked.uniq(&:class).first(3)
+    leaders + (ranked - leaders).first(3 - leaders.size)
+  end
 
-      field = model == Document ? :title : :name
-      model.where(user_id: @user.id, id: entries.map { |key, _| key.last }).select(:id, field).each do |page|
-        records[[type, page.id]] = page
-      end
+  def revisited
+    active_pages.first(5).filter_map do |page|
+      days = active_days(page)
+      [page, days] if days > 1
     end
-    candidates.filter_map { |key, days| [records[key], days.size] if records[key] }.take(5)
+  end
+
+  def active_days(page)
+    @visits[[page.class.name, page.id]].size
   end
 
   private
+
+  # Distinct days reward repeat visits. Group bursts of field changes into
+  # quarter-hour windows for ties, without treating them as elapsed time.
+  def active_pages
+    @active_pages ||= @visits.keys.group_by(&:first).flat_map do |type, keys|
+      model = page_types[type]
+      next [] unless model
+
+      field = model == Document ? :title : :name
+      model.where(user_id: @user.id, id: keys.map(&:last)).select(:id, field, :created_at).to_a
+    end.sort_by do |page|
+      windows = @edit_windows[[page.class.name, page.id]]
+      [-active_days(page), -windows.size, page.created_at, page.class.name, page.id]
+    end
+  end
 
   def page_types
     @page_types ||= Rails.application.config.content_types_by_name.merge('Document' => Document)
