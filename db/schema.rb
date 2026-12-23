@@ -1428,7 +1428,7 @@ ActiveRecord::Schema.define(version: 2026_12_23_090000) do
     t.integer "folder_id"
     t.integer "cached_word_count"
     t.datetime "archived_at"
-    t.integer "status", default: 0
+    t.integer "status", default: 2
     t.string "document_password_digest"
     t.string "uuid", limit: 36
     t.bigint "sync_version"

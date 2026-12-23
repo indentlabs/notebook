@@ -50,7 +50,10 @@ class AlpineExpressionTest < ActiveSupport::TestCase
     "i", "index", "index < 20", "@total_content_count || 0", "entity_list.count <= 4 ? 'true' : 'false'",
     "@document_books.count == 1 ? @document_books.first.id : 'null'",
     "content.data[:categories].first&.dig(:id).to_json",
-    "@book.universe.present? && @book.universe.privacy == 'public'", "@navbar_color.presence || '#2196F3'"
+    "@book.universe.present? && @book.universe.privacy == 'public'", "@navbar_color.presence || '#2196F3'",
+    # Year in Review charts (data/_review_trend): month counts and ReviewCharts'
+    # arrays of integers, plus Ruby's month names
+    "charts.months - 1", "length", "values.to_json", "Date::MONTHNAMES.compact.to_json"
   ].freeze
 
   test "Alpine attributes and inline handlers only contain values from our own code" do
