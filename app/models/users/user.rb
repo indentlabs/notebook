@@ -60,6 +60,7 @@ class User < ApplicationRecord
   # Premium bought in the mobile app through Google Play / the App Store (RevenueCatService)
   has_many :store_subscriptions, dependent: :destroy
   has_many :promotions, dependent: :destroy
+  has_many :wordsmith_watch_words, dependent: :delete_all
   has_many :paypal_invoices
   has_many :page_unlock_promo_codes, through: :paypal_invoices
 

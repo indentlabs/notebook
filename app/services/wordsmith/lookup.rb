@@ -38,8 +38,17 @@ module Wordsmith
       'woke' => 'wake', 'woken' => 'wake', 'wept' => 'weep', 'crept' => 'creep', 'knelt' => 'kneel', 'dealt' => 'deal',
       'dreamt' => 'dream', 'leapt' => 'leap', 'clung' => 'cling', 'flung' => 'fling', 'stung' => 'sting', 'swung' => 'swing',
       'children' => 'child', 'feet' => 'foot', 'teeth' => 'tooth', 'mice' => 'mouse', 'geese' => 'goose', 'people' => 'person',
-      'better' => 'good', 'best' => 'good', 'worse' => 'bad', 'worst' => 'bad'
+      'better' => 'good', 'best' => 'good', 'worse' => 'bad', 'worst' => 'bad',
+      'rode' => 'ride', 'ridden' => 'ride', 'drank' => 'drink', 'drunk' => 'drink', 'blew' => 'blow', 'blown' => 'blow',
+      'shot' => 'shoot', 'sold' => 'sell', 'won' => 'win', 'laid' => 'lay', 'shone' => 'shine', 'stuck' => 'stick',
+      'sank' => 'sink', 'sunk' => 'sink', 'hung' => 'hang', 'dug' => 'dig', 'fed' => 'feed', 'bled' => 'bleed',
+      'bent' => 'bend', 'lent' => 'lend', 'swept' => 'sweep', 'left' => 'leave', 'lit' => 'light', 'bound' => 'bind',
+      'spun' => 'spin', 'sprang' => 'spring', 'sprung' => 'spring', 'shrank' => 'shrink', 'shrunk' => 'shrink',
+      'women' => 'woman', 'knives' => 'knife', 'wives' => 'wife', 'wolves' => 'wolf'
     }.freeze
+
+    # Forms of "be" don't follow any rule, and the rules would offer "bed" and "bing".
+    FORMS_OF_BE = %w(be am is are was were been being).freeze
 
     ARPABET_IPA = {
       'AA' => 'ɑ', 'AE' => 'æ', 'AH' => 'ʌ', 'AO' => 'ɔ', 'AW' => 'aʊ', 'AY' => 'aɪ', 'B' => 'b', 'CH' => 'tʃ', 'D' => 'd',
@@ -71,8 +80,30 @@ module Wordsmith
       WordsmithEntry.exists?
     end
 
-    def initialize(text)
+    MAX_SOUNDS = 1500
+
+    # How each of a list of words sounds, for the editor's Verse check:
+    #
+    #   Wordsmith::Lookup.sounds(%w(lantern again))
+    #   # => { "lantern" => { syllables: 2, stress: "10", rhyme: "AE N T ER N", near: "..." }, ... }
+    #
+    # stress has a digit per syllable: 1 stressed, 2 lightly stressed, 0 unstressed.
+    # Words the pronouncing dictionary doesn't know are left out.
+    def self.sounds(words)
+      words = words.first(MAX_SOUNDS).map { |word| normalize(word) }.reject(&:blank?).uniq
+
+      WordsmithEntry.where(word: words).where.not(pronunciation: nil)
+                    .pluck(:word, :pronunciation, :syllables, :rhyme_key, :near_rhyme_key)
+                    .to_h do |word, pronunciation, syllables, rhyme_key, near_rhyme_key|
+                      [word, { syllables: syllables, stress: pronunciation.scan(/\d/).join, rhyme: rhyme_key, near: near_rhyme_key }]
+                    end
+    end
+
+    # names: also suggest names that sound like the word when it has meanings of its
+    # own (the editor asks for this when the word is the name of one of the writer's pages).
+    def initialize(text, names: false)
       @query = self.class.normalize(text)
+      @names = names
     end
 
     def call
@@ -82,7 +113,7 @@ module Wordsmith
       base    = base_form_entry
       lemma   = surface&.senses.present? ? surface : base
       sounds  = surface || WordsmithEntry.find_by(word: @query.split.last)
-      return { found: false, query: @query } unless lemma || surface
+      return { found: false, query: @query, names: names_like(nil) }.compact unless lemma || surface
 
       related_entry = [surface, lemma, base].compact.find { |entry| entry.related.present? }
 
@@ -98,18 +129,152 @@ module Wordsmith
         related:       related_entry&.parsed_related || [],
         related_to:    related_entry && related_entry != (lemma || surface) ? related_entry.word : nil,
         rhymes:        rhymes_for(sounds),
-        near_rhymes:   near_rhymes_for(sounds)
+        near_rhymes:   near_rhymes_for(sounds),
+        forms:         forms_for(lemma || surface),
+        # A word with no meanings here is most likely a name
+        names:         lemma.nil? || @names ? names_like(surface) : nil
       }
+    end
+
+    # The spellings a word may take in a sentence, the word itself first: "run", "ran",
+    # "runs", "running". It's SUFFIX_RULES and IRREGULAR_FORMS run in reverse, so some
+    # of what it returns aren't words ("bigs"); that's harmless, since nobody writes
+    # them. What isn't harmless is a real but different word, which forms_for removes.
+    def self.possible_forms(word, adjective: false, syllables: nil)
+      return [word] if word.include?(' ') || word.length < 2 || word !~ /\A[a-z]+\z/
+      return FORMS_OF_BE if word == 'be'
+
+      irregular      = IRREGULAR_FORMS.select { |_, base| base == word }.keys
+      stem_without_e = word.end_with?('e') && !word.end_with?('ee', 'ye', 'oe') ? word.chomp('e') : nil
+      consonant_y    = word =~ /[^aeiou]y\z/
+      doubled        = word =~ /[^aeiou][aeiou][^aeiouwxy]\z/ ? word + word[-1] : nil
+
+      forms = [word] + irregular
+
+      # Plurals and "she runs"
+      forms << (consonant_y ? "#{word.chomp('y')}ies" : (word =~ /(s|x|z|ch|sh)\z/ ? "#{word}es" : "#{word}s"))
+
+      # A word with irregular forms doesn't also take the regular ones ("runned", "gooder")
+      endings = ['ing']
+      endings << 'ed' if irregular.empty?
+      endings += %w(er est) if adjective && irregular.empty?
+
+      endings.each do |ending|
+        if word.end_with?('ie') && ending == 'ing'
+          forms << "#{word.chomp('ie')}ying"
+        elsif consonant_y && ending != 'ing'
+          forms << "#{word.chomp('y')}i#{ending}"
+        elsif stem_without_e
+          forms << "#{stem_without_e}#{ending}"
+        else
+          # "running" doubles its consonant; longer words do or don't by dialect
+          # ("traveled", "travelled"), and one-syllable words always do
+          forms << "#{word}#{ending}" unless doubled && syllables == 1
+          forms << "#{doubled}#{ending}" if doubled
+        end
+      end
+
+      forms.uniq
     end
 
     private
 
-    def base_form_entry
-      candidates = [IRREGULAR_FORMS[@query]].compact
-      SUFFIX_RULES.each do |suffix, replacement|
-        next unless @query.end_with?(suffix)
+    # The forms of a word the editor should find along with it ("runs", "running" and
+    # "ran" for "run"): possible_forms, less any that the dictionary knows as a
+    # different word ("hoping" is not a form of "hop").
+    def forms_for(entry)
+      adjective = entry.parsed_senses.any? { |sense| sense['pos'].to_s.start_with?('adj') }
+      candidates = self.class.possible_forms(entry.word, adjective: adjective, syllables: entry.syllables)
+      return candidates if entry.word == 'be'
 
-        stem = @query.delete_suffix(suffix) + replacement
+      words_of_their_own = WordsmithEntry.where(word: candidates).where.not(senses: nil).pluck(:word).to_set
+
+      candidates.select do |candidate|
+        candidate == entry.word ||
+          !words_of_their_own.include?(candidate) ||
+          IRREGULAR_FORMS[candidate] == entry.word ||
+          candidate.end_with?('ying') && entry.word.end_with?('ie') ||
+          candidate.start_with?(entry.word + entry.word[-1]) || # a doubled consonant can only be this word's
+          base_form_entry(candidate)&.word == entry.word
+      end
+    end
+
+    MAX_NAMES_ENDING   = 18
+    MAX_NAMES_STARTING = 12
+    NAME_LENGTHS       = (3..10).freeze
+
+    # Names that sound like the query, for a writer who is naming someone: those that
+    # end like it ("Mara": Cara, Lara, Amara) and those that start like it (Maran,
+    # Marek). The query is usually a name itself, often an invented one the dictionary
+    # has never heard of, so this goes by spelling as well as by rhyme. Names come
+    # from the pronouncing dictionary, which is mostly names: its words that have no
+    # meaning in WordNet and aren't everyday words.
+    #
+    #   => { ends: ["Cara", "Lara", ...], starts: ["Maran", ...] }, or nil if there are none
+    def names_like(entry)
+      return nil unless @query.match?(/\A[a-z]{3,}\z/)
+
+      ending   = @query.length <= 5 ? @query.last(3) : @query.last(4)
+      beginning = @query.first(3)
+
+      ends = []
+      ends += name_candidates(WordsmithEntry.where(rhyme_key: entry.rhyme_key), entry) if entry&.rhyme_key
+      ends += name_candidates(WordsmithEntry.where('word LIKE ?', "%#{ending}"), entry)
+      ends = closest_names(ends)
+
+      starts = closest_names(name_candidates(WordsmithEntry.where('word LIKE ?', "#{beginning}%"), entry) - ends)
+
+      ends   = ends.first(MAX_NAMES_ENDING)
+      starts = starts.first(MAX_NAMES_STARTING)
+      return nil if ends.empty? && starts.empty?
+
+      { ends: ends.map(&:capitalize), starts: starts.map(&:capitalize) }
+    end
+
+    def name_candidates(scope, entry)
+      rows = scope.where(common: false, senses: nil)
+                  .where.not(pronunciation: nil)
+                  .where.not(word: @query)
+                  .where('length(word) BETWEEN ? AND ?', NAME_LENGTHS.min, NAME_LENGTHS.max)
+                  .order(:word).limit(400)
+                  .pluck(:word, :pronunciation, :syllables)
+
+      names = rows.select do |word, pronunciation, syllables|
+        word.match?(/\A[a-z]+\z/) &&
+          pronunciation.count('1') == 1 && # acronyms are read letter by letter, with several stresses
+          (entry.nil? || entry.syllables.nil? || (syllables - entry.syllables).abs <= 1)
+      end.map(&:first)
+
+      names - inflected_words(names)
+    end
+
+    # The pronouncing dictionary also holds "talked" and "walks", which have no entry
+    # of their own in WordNet but aren't names: their base form is a word.
+    def inflected_words(words)
+      stems = {}
+      words.each do |word|
+        [['ing', ''], ['ing', 'e'], ['ed', ''], ['ed', 'e'], ['es', ''], ['s', '']].each do |suffix, replacement|
+          next unless word.end_with?(suffix) && word.length - suffix.length >= 3
+
+          (stems[word.delete_suffix(suffix) + replacement] ||= []) << word
+        end
+      end
+      return [] if stems.empty?
+
+      WordsmithEntry.where(word: stems.keys).where.not(senses: nil).pluck(:word).flat_map { |stem| stems[stem] }.uniq
+    end
+
+    # Nearest in length to the query first, then alphabetical.
+    def closest_names(names)
+      names.uniq.sort_by { |name| [(name.length - @query.length).abs, name] }
+    end
+
+    def base_form_entry(word = @query)
+      candidates = [IRREGULAR_FORMS[word]].compact
+      SUFFIX_RULES.each do |suffix, replacement|
+        next unless word.end_with?(suffix)
+
+        stem = word.delete_suffix(suffix) + replacement
         next if stem.length < 3
 
         candidates << stem

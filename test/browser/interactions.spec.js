@@ -201,3 +201,122 @@ test.describe('timeline editor', () => {
     await expect(titleInputs(page)).toHaveCount(before + 1);
   });
 });
+
+test.describe('document editor: Wordsmith', () => {
+  const editorUrl = `/documents/${ids.wordsmith_document}/edit`;
+  const editor = (page) => page.locator('#editor');
+  // The panel is on the page twice (desktop sidebar and phone sheet).
+  const panel = (page) => page.locator('.js-wordsmith-panel:visible');
+  const search = (page) => panel(page).locator('.js-wordsmith-search');
+  const savedDocument = (page) =>
+    page.waitForResponse((r) => r.request().method() !== 'GET' && new RegExp(`/documents/${ids.wordsmith_document}(\\.json)?$`).test(r.url()));
+
+  // Opens the editor and the panel, the way Ctrl+F does while writing.
+  async function openWordsmith(page) {
+    await visit(page, editorUrl);
+    await editor(page).locator('p').first().click();
+    await page.keyboard.press('Control+f');
+    await expect(search(page)).toBeFocused();
+  }
+
+  async function openCheck(page, name) {
+    await openWordsmith(page);
+    await panel(page).locator('.js-wordsmith-check').filter({ hasText: name }).click();
+  }
+
+  const checkItem = (page, word) => panel(page).locator('.js-wordsmith-check-item').filter({ hasText: word }).first();
+
+  test('finds a word, replaces every use of it, and saves', async ({ page }) => {
+    await openWordsmith(page);
+    await search(page).fill('old');
+    await expect(panel(page)).toContainText('Used 2 times');
+
+    await page.keyboard.press('Control+h');
+    await expect(panel(page).locator('.js-wordsmith-replace')).toBeFocused();
+    await page.keyboard.type('ancient');
+    const saved = savedDocument(page);
+    await panel(page).getByRole('button', { name: 'Replace all' }).click();
+    await expect(editor(page)).toContainText('the ancient door');
+    await expect(editor(page)).not.toContainText('old');
+    const response = await saved;
+    expect(response.ok(), `saving the document responded with ${response.status()}`).toBeTruthy();
+
+    await visit(page, editorUrl);
+    await expect(editor(page)).toContainText('lifted the ancient candle');
+  });
+
+  test('swaps a synonym into the sentence', async ({ page }) => {
+    await openWordsmith(page);
+    await search(page).fill('door');
+    await page.keyboard.press('Enter');
+    await panel(page).getByRole('button', { name: 'Swap “doorway” into your sentence' }).click();
+    await expect(editor(page)).toContainText('doorway. Mara');
+  });
+
+  test('lists repeated words and steps through one', async ({ page }) => {
+    await openCheck(page, 'Repeated words');
+    await checkItem(page, 'candle').click();
+    // It starts from the use nearest the cursor.
+    const position = panel(page).getByText(/^\d of 5$/).filter({ visible: true });
+    await expect(position).toBeVisible();
+    const before = await position.innerText();
+    await panel(page).getByRole('button', { name: 'Next', exact: true }).click();
+    await expect(position).not.toHaveText(before);
+  });
+
+  test('keeps a personal list of words to watch for', async ({ page }) => {
+    await openCheck(page, 'Words to watch');
+    await expect(checkItem(page, 'really')).toBeVisible();
+
+    const added = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('/wordsmith/watch_words'));
+    await panel(page).locator('.js-wordsmith-watch-input').filter({ visible: true }).fill('swung');
+    await page.keyboard.press('Enter');
+    expect((await added).ok()).toBeTruthy();
+    await expect(checkItem(page, 'swung')).toBeVisible();
+
+    await openCheck(page, 'Words to watch');
+    const removed = page.waitForResponse((r) => r.request().method() === 'DELETE' && r.url().includes('/wordsmith/watch_words'));
+    await panel(page).getByRole('button', { name: 'Stop watching for “swung”' }).click();
+    expect((await removed).ok()).toBeTruthy();
+    await expect(panel(page).locator('.js-wordsmith-check-item').filter({ hasText: 'swung' })).toHaveCount(0);
+  });
+
+  test('finds a page mentioned in the text and links it', async ({ page }) => {
+    await openCheck(page, 'Mentions');
+    await expect(checkItem(page, 'Plain Bob')).toBeVisible();
+
+    const linked = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('link_entity'));
+    const link = panel(page).getByRole('button', { name: 'Link “Plain Bob” to this document' });
+    await link.click();
+    expect((await linked).ok()).toBeTruthy();
+    await expect(link).toHaveCount(0);
+  });
+
+  test('finds the other forms of a word', async ({ page }) => {
+    await openWordsmith(page);
+    await search(page).fill('lift');
+    await expect(panel(page)).toContainText('Not in this document');
+    await page.keyboard.press('Enter');
+    await panel(page).locator('.js-wordsmith-forms').click();
+    await expect(panel(page)).toContainText('Used once');
+    await panel(page).getByRole('button', { name: 'Next match' }).click();
+    await expect(panel(page)).toContainText('1 of 1');
+  });
+
+  test('shows which lines of a poem rhyme', async ({ page }) => {
+    await openCheck(page, 'Verse');
+    const lines = panel(page).locator('.js-wordsmith-verse-line');
+    await expect(lines).toHaveCount(4);
+    const letter = (n) => lines.nth(n).locator('.wordsmith-rhyme-letter');
+    await expect(letter(2)).toHaveText(/^[A-Z]$/);
+    await expect(letter(3)).toHaveText(await letter(2).innerText());
+    await expect(letter(0)).not.toHaveText(await letter(2).innerText());
+  });
+
+  test('suggests names that sound like one of the writer\'s names', async ({ page }) => {
+    await openWordsmith(page);
+    await search(page).fill('Mara');
+    await page.keyboard.press('Enter');
+    await expect(panel(page).locator('.js-wordsmith-names')).toContainText('Tamara');
+  });
+});
