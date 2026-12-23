@@ -92,8 +92,9 @@ class DataController < ApplicationController
   end
 
   def referrals
-    @referrals      = current_user.referrals.includes(:referree)
-    @referral_count = @referrals.count
+    @referrals      = current_user.referrals.includes(:referree).order(created_at: :desc)
+    @referral_count = @referrals.size
+    @credited_count = @referrals.count { |referral| referral.credited_at.present? }
     @share_link     = "https://www.notebook.ai/?referral=#{current_user.referral_code.code}"
   end
 

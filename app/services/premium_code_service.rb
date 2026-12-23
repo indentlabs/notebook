@@ -50,8 +50,8 @@ class PremiumCodeService < Service
     premium_bandwidth = 10_000_000 # skipping a lookup to BillingPlan.find(4).bonus_bandwidth_kb
     bandwidth_remaining = premium_bandwidth - user.image_uploads.sum(:src_file_size) / 1000
 
-    # Also add referral bandwidth bonus to total (100MB per referral)
-    bandwidth_remaining += user.referrals.count * 100_000
+    # Also add referral bandwidth bonus to total
+    bandwidth_remaining += user.referral_bonus_kb
 
     user.update(upload_bandwidth_kb: bandwidth_remaining)
 

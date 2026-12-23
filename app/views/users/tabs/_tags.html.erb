@@ -172,6 +172,10 @@ document.addEventListener('DOMContentLoaded', function() {
   const tagCloud = document.getElementById('tag-cloud');
   const tagList = document.getElementById('tag-list');
   const noResults = document.getElementById('no-tag-results');
+
+  // Profiles without any tags show a message instead of the lists
+  if (!tagCloud || !tagList) return;
+
   const sortButtons = document.querySelectorAll('.tag-sort-btn');
   
   // Get all tag items

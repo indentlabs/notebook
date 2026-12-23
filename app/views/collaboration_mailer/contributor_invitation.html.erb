@@ -7,14 +7,14 @@
   	<h1>Hello!</h1>
 
     <p>
-      <%= @inviter.name %> is creating their own universes on Notebook.ai and has invited you to collaborate on their <%= link_to @universe.name, universe_url(@universe, referral_code: @universe.user.referral_code&.code) %> universe.
+      <%= @inviter.name %> is creating their own universes on Notebook.ai and has invited you to collaborate on their <%= link_to @universe.name, universe_url(@universe, referral: @universe.user.referral_code&.code) %> universe.
     </p>
     <% if @invite_token %>
       <p>
         To get started, open your invitation below. If you don't have a Notebook.ai account yet, you'll be able to sign up first.
       </p>
       <p>
-        <%= link_to 'Open your invitation', contributor_invite_url(token: @invite_token) %>
+        <%= link_to 'Open your invitation', contributor_invite_url(token: @invite_token, referral: @universe.user.referral_code&.code) %>
       </p>
       <p style="font-size: 80%">
         This link works once and expires in 30 days. If it stops working, ask <%= @inviter.name %> to send a new invitation.

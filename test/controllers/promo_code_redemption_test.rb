@@ -24,7 +24,7 @@ class PromoCodeRedemptionTest < ActionDispatch::IntegrationTest
     assert_equal 'Promo code successfully activated!', flash[:notice]
     assert_equal 0, @code.reload.uses_remaining
     assert_equal %w[Creature Flora], @user.promotions.where(page_unlock_promo_code: @code).pluck(:content_type).sort
-    expected_kb = 10_000_000 - @user.image_uploads.sum(:src_file_size) / 1000 + @user.referrals.count * 100_000
+    expected_kb = 10_000_000 - @user.image_uploads.sum(:src_file_size) / 1000 + @user.referral_bonus_kb
     assert_equal expected_kb, @user.reload.upload_bandwidth_kb
   end
 
@@ -90,7 +90,7 @@ class PromoCodeRedemptionTest < ActionDispatch::IntegrationTest
     completed = { order_id: 'ORDER-PP', status: 'COMPLETED', captured_cents: 2400 }
 
     PaypalService.stub(:order_info, completed) do
-      SubscriptionService.stub(:add_any_referral_bonuses, nil) do
+      SubscriptionService.stub(:add_first_premium_bonuses, nil) do
         PayPalPrepayProcessingJob.perform_now('ORDER-PP')
       end
     end

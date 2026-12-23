@@ -15,7 +15,8 @@
           <h2 class="text-xl font-medium text-gray-800 dark:text-white mb-2">Share Notebook.ai with fellow creators</h2>
           <p class="text-gray-600 dark:text-gray-300">
             Invite other writers, worldbuilders, and creatives to join our community.
-            As a thank you, you'll receive additional storage space for your creative work.
+            As a thank you, you'll get <%= Referral::BONUS_KB / 1000 %>MB of extra storage for each person who joins with your link
+            and confirms their email address, up to <%= Referral::MAX_REWARDED * Referral::BONUS_KB / 1_000_000 %>GB.
           </p>
         </div>
         <div class="flex-shrink-0 bg-gray-50 dark:bg-gray-700 rounded-lg p-4 text-center border border-gray-100 dark:border-gray-600">
@@ -42,11 +43,8 @@
           <div class="mb-6">
             <div class="text-sm text-gray-500 dark:text-gray-400 mb-1">You've earned</div>
             <div class="text-2xl font-medium text-gray-800 dark:text-white">
-              <% if @referral_count < 10 %>
-                <%= @referral_count * 100 %>MB
-              <% else %>
-                <%= (@referral_count / 10.0).round(1) %>GB
-              <% end %>
+              <% earned_mb = Referral.bonus_kb_for(@credited_count) / 1000 %>
+              <%= earned_mb < 1000 ? "#{earned_mb}MB" : "#{(earned_mb / 1000.0).round(1)}GB" %>
             </div>
             <div class="text-sm text-gray-500">of additional storage</div>
           </div>
@@ -69,16 +67,16 @@
               <div class="mb-8 pl-10 relative">
                 <!-- Milestone marker centered on the track -->
                 <div class="absolute left-0 top-0 ml-0.5 w-5 h-5 rounded-full border-2 border-white dark:border-gray-800
-                            <%= @referral_count >= milestone[:count] ? 'bg-orange-500' : 'bg-gray-200 dark:bg-gray-600' %> z-10"></div>
+                            <%= @credited_count >= milestone[:count] ? 'bg-orange-500' : 'bg-gray-200 dark:bg-gray-600' %> z-10"></div>
                 
                 <!-- Milestone content - well separated from the track -->
-                <div class="<%= @referral_count >= milestone[:count] ? '' : 'opacity-70' %>">
-                  <div class="text-sm font-medium <%= @referral_count >= milestone[:count] ? 'text-orange-600 dark:text-orange-400' : 'text-gray-600 dark:text-gray-400' %>">
+                <div class="<%= @credited_count >= milestone[:count] ? '' : 'opacity-70' %>">
+                  <div class="text-sm font-medium <%= @credited_count >= milestone[:count] ? 'text-orange-600 dark:text-orange-400' : 'text-gray-600 dark:text-gray-400' %>">
                     <%= milestone[:count] %> <%= 'referral'.pluralize(milestone[:count]) %>
                   </div>
                   <div class="text-sm text-gray-600 dark:text-gray-400"><%= milestone[:reward] %></div>
                   
-                  <% if @referral_count >= milestone[:count] %>
+                  <% if @credited_count >= milestone[:count] %>
                     <div class="mt-1 inline-flex items-center text-xs text-orange-600">
                       <i class="material-icons text-xs mr-1">check_circle</i> Achieved
                     </div>
@@ -186,38 +184,40 @@
                 </thead>
                 <tbody class="divide-y divide-gray-200 dark:divide-gray-700">
                   <% @referrals.each do |referral| %>
+                    <% referree = referral.referree # nil once they delete their account %>
                     <tr class="hover:bg-gray-50 dark:hover:bg-gray-700">
                       <td class="px-6 py-4 whitespace-nowrap">
-                        <%= link_to referral.referree, class: "flex items-center #{User.text_color} hover:underline" do %>
-                          <div class="flex-shrink-0 h-8 w-8 rounded-full bg-gray-200 dark:bg-gray-700 flex items-center justify-center text-gray-600 dark:text-gray-400">
-                            <i class="material-icons text-sm"><%= User.icon %></i>
-                          </div>
-                          <div class="ml-3">
-                            <div class="text-sm font-medium text-gray-900 dark:text-white"><%= referral.referree.name %></div>
-                            <% if referral.referree.username.present? %>
-                              <div class="text-xs text-gray-500 dark:text-gray-400">@<%= referral.referree.username %></div>
-                            <% end %>
-                          </div>
+                        <% if referree %>
+                          <%= link_to referree, class: "flex items-center #{User.text_color} hover:underline" do %>
+                            <div class="flex-shrink-0 h-8 w-8 rounded-full bg-gray-200 dark:bg-gray-700 flex items-center justify-center text-gray-600 dark:text-gray-400">
+                              <i class="material-icons text-sm"><%= User.icon %></i>
+                            </div>
+                            <div class="ml-3">
+                              <div class="text-sm font-medium text-gray-900 dark:text-white"><%= referree.name %></div>
+                              <% if referree.username.present? %>
+                                <div class="text-xs text-gray-500 dark:text-gray-400">@<%= referree.username %></div>
+                              <% end %>
+                            </div>
+                          <% end %>
+                        <% else %>
+                          <span class="text-sm text-gray-500 dark:text-gray-400">Deleted account</span>
                         <% end %>
                       </td>
                       <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
                         <%= time_ago_in_words referral.created_at %> ago
+                        <% if referree && referral.credited_at.nil? %>
+                          <div class="text-xs text-gray-500 dark:text-gray-400">Hasn't confirmed their email yet</div>
+                        <% end %>
                       </td>
                       <td class="px-6 py-4 whitespace-nowrap text-right text-sm">
-                        <% if user_signed_in? && !referral.referree.blocked_by?(current_user) %>
-                          <% if referral.referree.followed_by?(current_user) %>
-                            <%= form_for(current_user.user_followings.find_by(followed_user_id: referral.referree.id), method: :delete) do |f| %>
-                              <%= f.hidden_field :followed_user_id, value: referral.referree.id %>
-                              <%= link_to '#', onclick: "$('.edit_user_following').first().submit()", class: 'text-gray-600 hover:text-gray-900' do %>
-                                <i class="material-icons text-sm">person_remove</i>
-                              <% end %>
+                        <% if referree && !referree.blocked_by?(current_user) %>
+                          <% if (following = current_user.user_followings.find_by(followed_user_id: referree.id)) %>
+                            <%= button_to user_following_path(following), method: :delete, class: 'text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-200', title: "Unfollow #{referree.name}", 'aria-label': "Unfollow #{referree.name}" do %>
+                              <i class="material-icons text-sm">person_remove</i>
                             <% end %>
                           <% else %>
-                            <%= form_for UserFollowing.new, method: :post do |f| %>
-                              <%= f.hidden_field :followed_user_id, value: referral.referree.id %>
-                              <%= link_to '#', onclick: "$('#new_user_following').submit()", class: 'text-blue-600 hover:text-blue-800' do %>
-                                <i class="material-icons text-sm">person_add</i>
-                              <% end %>
+                            <%= button_to user_followings_path, params: { user_following: { followed_user_id: referree.id } }, class: 'text-blue-600 hover:text-blue-800', title: "Follow #{referree.name}", 'aria-label': "Follow #{referree.name}" do %>
+                              <i class="material-icons text-sm">person_add</i>
                             <% end %>
                           <% end %>
                         <% end %>

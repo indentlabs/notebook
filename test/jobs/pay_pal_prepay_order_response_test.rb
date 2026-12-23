@@ -26,7 +26,7 @@ class PayPalPrepayOrderResponseTest < ActiveJob::TestCase
   end
 
   def perform
-    SubscriptionService.stub(:add_any_referral_bonuses, nil) do
+    SubscriptionService.stub(:add_first_premium_bonuses, nil) do
       PayPalPrepayProcessingJob.perform_now('ORDER-1')
     end
   end

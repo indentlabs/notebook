@@ -28,8 +28,8 @@ class SubscriptionService < Service
       upload_bandwidth_kb: user.upload_bandwidth_kb + related_plan.bonus_bandwidth_kb
     )
 
-    # Add any one-time referral bonuses
-    add_any_referral_bonuses(user, plan_id)
+    # Add any one-time bonuses
+    add_first_premium_bonuses(user, plan_id)
 
     # We intentionally skip callbacks on this to ensure the billing plan changes even on invalid users
     user.update_column(:selected_billing_plan_id, related_plan.id)
@@ -230,27 +230,23 @@ class SubscriptionService < Service
     end
   end
 
-  def self.add_any_referral_bonuses(user, plan_id)
+  # One-time bonuses for someone's first Premium purchase. For Premium prepaid through PayPal, pass
+  # the invoice that was just paid, so that only earlier ones count as a previous purchase.
+  def self.add_first_premium_bonuses(user, plan_id, paid_invoice: nil)
     # This only applies if we're upgrading to premium, obviously
     related_billing_plan = BillingPlan.find_by(stripe_plan_id: plan_id)
     return unless BillingPlan::PREMIUM_IDS.include?(related_billing_plan.id)
 
-    # If this is the first time this user is subscribing to Premium, gift them (and their referrer, if applicable) extra space
-    existing_premium_subscriptions = user.subscriptions.where(billing_plan_id: BillingPlan::PREMIUM_IDS)
-    return if existing_premium_subscriptions.any?
+    # Paying for Premium credits their referrer too, if confirming their email hasn't already
+    user.received_referral&.credit!
 
-    # 100MB bonus to you
+    # If this is the first time this user is buying Premium, gift them 100MB of extra space
+    return if user.subscriptions.where(billing_plan_id: BillingPlan::PREMIUM_IDS).any?
+    return if user.paypal_invoices.where(status: 'COMPLETED').where.not(id: paid_invoice&.id).any?
+
     user.update(
       upload_bandwidth_kb: user.upload_bandwidth_kb + 100_000
     )
-
-    # 100MB bonus to your referrer
-    referring_user = user.referrer
-    if referring_user
-      referring_user.update(
-        upload_bandwidth_kb: referring_user.upload_bandwidth_kb + 100_000
-      )
-    end
   end
 
   def self.available_plans
@@ -287,7 +283,6 @@ class SubscriptionService < Service
     base_bandwidth = User.new.upload_bandwidth_kb           #     50_000
     premium_bonus  = BillingPlan.find(4).bonus_bandwidth_kb #  9_950_000
     premium_total  = base_bandwidth + premium_bonus         # 10_000_000
-    referral_bonus = 100_000 # per referral
 
     max_bandwidth = case user.selected_billing_plan_id
       when nil, 1
@@ -300,7 +295,7 @@ class SubscriptionService < Service
         raise "User with funky billing plan id: U=#{user.id} BP=#{user.selected_billing_plan_id}"
     end
 
-    referral_bonus = user.referrals.count * referral_bonus
+    referral_bonus = user.referral_bonus_kb
     used_bandwidth = user.image_uploads.sum(:src_file_size) / 1000
 
     remaining_bandwidth = max_bandwidth + referral_bonus - used_bandwidth

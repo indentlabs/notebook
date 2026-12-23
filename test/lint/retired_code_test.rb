@@ -67,6 +67,15 @@ class RetiredCodeTest < ActiveSupport::TestCase
 
     # The dashboard's question picking moved into SerendipitousService, shared with index pages.
     'Pick questions with SerendipitousService.question_from (SerendipitousService::CANDIDATES)' => %w[QUESTION_CANDIDATES],
+
+    # The 2017 community drive's scoreboard, feature votes and raffle, which had no pages left.
+    'The referral scoreboard, feature voting and raffle were removed; the Referrals page is referrals_path' => %w[
+      ReferralsController ReferralsService VotingController Votable RaffleEntry raffle_entries
+      feature_voting scoreboard_path friends_landing_path community_voting_path
+    ],
+
+    # The first-Premium bonus stopped paying referrers; Referral#credit! does.
+    'Use SubscriptionService.add_first_premium_bonuses, and user.received_referral for the referrer' => %w[add_any_referral_bonuses],
   }.freeze
 
   SEARCHED_FILES = 'app/**/*.{rb,erb,builder,js,scss,jbuilder}'.freeze

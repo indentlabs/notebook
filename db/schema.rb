@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema.define(version: 2026_12_23_090000) do
+ActiveRecord::Schema.define(version: 2026_12_23_100100) do
 
   create_table "active_storage_attachments", force: :cascade do |t|
     t.string "name", null: false
@@ -3154,6 +3154,7 @@ ActiveRecord::Schema.define(version: 2026_12_23_090000) do
     t.string "code"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.index ["code"], name: "index_referral_codes_on_code"
     t.index ["user_id"], name: "index_referral_codes_on_user_id"
   end
 
@@ -3163,6 +3164,9 @@ ActiveRecord::Schema.define(version: 2026_12_23_090000) do
     t.integer "associated_code_id"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.datetime "credited_at"
+    t.index ["referred_id"], name: "index_referrals_on_referred_id", unique: true
+    t.index ["referrer_id"], name: "index_referrals_on_referrer_id"
   end
 
   create_table "religion_deities", force: :cascade do |t|

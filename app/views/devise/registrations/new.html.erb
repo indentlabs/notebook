@@ -67,17 +67,12 @@
               </label>
             </div>
 
-            <%
-              if params.key?('referral') ||  session.key?('referral')
-                referral_code = params['referral'] || session['referral']
-                referrer = ReferralCode.where(code: referral_code).first
-                if referrer.present?
-            %>
+            <% if (referrer = ReferralCode.for_signup(session[:referral])) %>
                 <div class="flex flex-wrap -mx-2 mt-4">
                   <div class="w-full md:w-1/2 px-2 mb-4 md:mb-0">
                     <div class="field">
                       <%= f.label :referral_code, class: 'block uppercase text-blueGray-600 text-xs font-bold mb-2' %>
-                      <%= f.text_field :referral_code, value: referral_code, readonly: true, class: 'w-full px-4 py-2 text-sm border rounded-md bg-gray-100 text-gray-600 focus:outline-none cursor-not-allowed' %>
+                      <%= f.text_field :referral_code, value: referrer.code, readonly: true, class: 'w-full px-4 py-2 text-sm border rounded-md bg-gray-100 text-gray-600 focus:outline-none cursor-not-allowed' %>
                     </div>
                   </div>
                   <div class="w-full md:w-1/2 px-2">
@@ -85,10 +80,7 @@
                     <%= f.text_field :referral_user, value: referrer.user.name.split('@').first, disabled: "disabled", class: 'w-full px-4 py-2 text-sm border rounded-md bg-gray-100 text-gray-600 focus:outline-none cursor-not-allowed' %>
                   </div>
                 </div>
-            <%
-                end
-              end
-            %>
+            <% end %>
 
             <%= f.submit "Sign up", class: 'block w-full px-4 py-4 mt-4 text-sm font-medium leading-5 text-center text-white transition-colors duration-150 bg-notebook-blue border border-transparent rounded-lg active:bg-notebook-blue hover:bg-notebook-blue hover:bg-blue-700 focus:outline-none focus:shadow-outline-blue cursor-pointer' %>
           <% end %>

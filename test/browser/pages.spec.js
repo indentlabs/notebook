@@ -49,6 +49,7 @@ const SIGNED_IN_PAGES = [
   `/books/${ids.book}/edit`,
   '/my/writing-goals',
   '/my/data/tags',
+  '/my/referrals',
   `/@${username}`,
 ];
 

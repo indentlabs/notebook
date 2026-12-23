@@ -200,6 +200,9 @@ document.addEventListener('DOMContentLoaded', function() {
   const gridViewBtn = document.getElementById('grid-view-btn');
   const listViewBtn = document.getElementById('list-view-btn');
   const typeFilters = document.querySelectorAll('.content-type-filter');
+
+  // Profiles without any public pages show a message instead of the lists
+  if (!contentGrid || !contentList) return;
   
   let currentView = 'grid';
   let currentFilter = 'all';

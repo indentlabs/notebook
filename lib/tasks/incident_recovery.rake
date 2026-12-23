@@ -154,7 +154,7 @@ namespace :incident do
           User.transaction do
             user.lock!
             # Mirrors the local half of SubscriptionService.add_subscription, WITHOUT its
-            # Stripe sync (the Stripe subscription is already correct) or referral bonuses.
+            # Stripe sync (the Stripe subscription is already correct) or first-Premium bonuses.
             # update_column skips validations, as add_subscription does.
             user.update_column(:selected_billing_plan_id, plan.id)
             user.update_column(:upload_bandwidth_kb, user.upload_bandwidth_kb + plan.bonus_bandwidth_kb)
