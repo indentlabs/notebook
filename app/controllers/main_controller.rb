@@ -74,11 +74,11 @@ class MainController < ApplicationController
     @toc_user  = @universe.user
     @page_title = "#{@universe.name} — Table of Contents"
 
-    can_view_private = user_signed_in? && (current_user == @universe.user || Contributor.exists?(user_id: current_user.id, universe_id: @universe.id))
+    @can_view_private = user_signed_in? && (current_user == @universe.user || Contributor.exists?(user_id: current_user.id, universe_id: @universe.id))
 
     # Fetch books that belong to this universe for the Book shelf
     @books = @universe.books.where(deleted_at: nil, archived_at: nil).order(:name)
-    @books = @books.is_public unless can_view_private
+    @books = @books.is_public unless @can_view_private
 
     # Gather all non-deleted content in this universe
     all_pages = []
@@ -87,7 +87,7 @@ class MainController < ApplicationController
     Rails.application.config.content_types[:all_non_universe].each do |content_type|
       relation = content_type.name.downcase.pluralize.to_sym
       pages = @universe.send(relation).where(deleted_at: nil, archived_at: nil)
-      pages = pages.is_public unless can_view_private
+      pages = pages.is_public unless @can_view_private
       
       pages.each do |page|
         all_pages << page
@@ -95,7 +95,18 @@ class MainController < ApplicationController
       end
     end
 
-    all_pages.sort_by!(&:name)
+    @constellation = ReviewConstellation.for_universe(@universe, all_pages, current_user)
+    @star_photos = {}
+    all_pages.group_by(&:class).each do |type, pages|
+      photos = ImageUpload.where(content_type: type.name, content_id: pages.map(&:id))
+                          .where.not(src_file_name: [nil, ''])
+      photos = photos.where(privacy: 'public') unless @can_view_private
+      photos.order(:position, :id).each do |photo|
+        @star_photos[[type.name, photo.content_id]] ||= photo
+      end
+    end
+
+    all_pages.sort_by! { |page| page.name.to_s }
     @starred_pages = all_pages.select { |p| p.try(:favorite) }
     @other_pages   = all_pages.reject { |p| p.try(:favorite) }
     @pages_by_type = @other_pages.group_by(&:page_type)
@@ -236,6 +247,22 @@ class MainController < ApplicationController
     # View mode
     @view_mode = params[:view] || 'grid'
     @view_mode = 'grid' unless %w[grid list timeline].include?(@view_mode)
+  end
+
+  def for_ai_assistants
+    @page_title = "Use your notebook with Claude, ChatGPT and other AI assistants"
+    set_meta_tags(title: 'Connect Notebook.ai to Claude and ChatGPT',
+                  description: 'Let Claude, ChatGPT and other AI assistants look up and edit your characters, ' \
+                               'locations and documents, with you in control of what they can see.')
+  end
+
+  def developers
+    @page_title = "Notebook.ai for developers"
+    set_meta_tags(title: 'Notebook.ai API and MCP server',
+                  description: 'Reference for the Notebook.ai REST API, personal access tokens, OAuth and MCP server.')
+    @read_tools  = NotebookMcp::READ_TOOLS.map { |name| NotebookMcp.const_get(name) }
+    @write_tools = NotebookMcp::WRITE_TOOLS.map { |name| NotebookMcp.const_get(name) }
+    @prompts     = NotebookMcp.prompts
   end
 
   private

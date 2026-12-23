@@ -24,6 +24,7 @@ module Extensions
         acts_as_paranoid
 
         before_create :hold_new_user_first_link_post_for_moderation
+        before_create :hold_filtered_words_for_moderation
         after_create  :cascade_pending_moderation_to_topic
         after_commit  :notify_moderators_of_new_pending_post,  on: :create
         after_commit  :notify_moderators_of_newly_pended_post, on: :update
@@ -58,6 +59,19 @@ module Extensions
         detail = ::Thredded::UserDetail.find_or_create_by!(user_id: user_id)
         detail.update!(moderation_state: :pending_moderation)
         self.user_detail = detail
+        self.moderation_state = :pending_moderation
+        @held_by_automoderation = true
+      end
+
+      # Posts (or new topics whose title) using a word from config/forum_word_filter.yml wait for a
+      # moderator instead of going up straight away. Only this post is held, not its author.
+      def hold_filtered_words_for_moderation
+        return if user.nil? || pending_moderation? || blocked?
+        return if user.forum_moderator? || user.forum_administrator? || user.site_administrator?
+
+        title = postable.title if postable.is_a?(::Thredded::Topic) && !postable.posts.exists?
+        return unless ForumWordFilter.match?(content, title)
+
         self.moderation_state = :pending_moderation
         @held_by_automoderation = true
       end

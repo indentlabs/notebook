@@ -12,6 +12,8 @@ class Document < ApplicationRecord
   has_many :document_revisions, dependent: :destroy
   # After commit, so a slow or failing enqueue can't hold the row lock or roll back the save itself
   after_update_commit :save_document_revision!
+  # A document the mobile app made offline can arrive with its text already written
+  after_create_commit :record_synced_edit!, if: -> { Current.edited_at.present? && body.present? }
 
   # Bodies are HTML from the document editor; keep only the markup it produces.
   before_save :sanitize_body, if: :will_save_change_to_body?
@@ -25,6 +27,7 @@ class Document < ApplicationRecord
   include HasPageTags
   include BelongsToUniverse
   include HasPrivacy
+  include Syncable
   include RequiresConfirmedEmailToPublish
 
   PRIVACY_LABELS = {
@@ -273,14 +276,34 @@ class Document < ApplicationRecord
   LARGE_REMOVAL_SHARE = 0.25
 
   def save_document_revision!
-    record_starting_word_count! if saved_change_to_body?
+    # A change the mobile app pushed is counted now, on the day it was made on the device
+    synced_edit = Current.edited_at.present?
+    if saved_change_to_body?
+      synced_edit ? record_synced_edit! : record_starting_word_count!
+    end
     # Any save, not only text: a status or folder change after a break keeps the end of the previous
     # session, dated when it was written, before the next text save would replace it.
     keep_replaced_version!
 
-    if (saved_changes.keys & KEYS_TO_TRIGGER_REVISION_ON_CHANGE).any?
+    if !synced_edit && (saved_changes.keys & KEYS_TO_TRIGGER_REVISION_ON_CHANGE).any?
       enqueue_debounced(SaveDocumentRevisionJob)
     end
+  end
+
+  # Records a body change the mobile app made (see WordCountUpdate.count_edit): the words it added
+  # count towards the day it was made, in the owner's time zone. With Current.skip_word_counts (the
+  # app counted them before the account was linked, or a revision was restored) the day's start
+  # moves instead, so they aren't counted again.
+  def record_synced_edit!
+    after = WordCountService.count(body)
+    update_column(:cached_word_count, after) unless cached_word_count == after
+    return if user_id.nil?
+
+    before = Current.skip_word_counts ? after : WordCountService.count(body_before_last_save)
+    WordCountUpdate.record_change!(self, user_id: user_id, date: WordCountUpdate.date_for(user, Current.edited_at), before: before, after: after)
+  rescue StandardError => e
+    # Word tracking must never fail a save
+    Rails.logger.warn "Could not record a synced edit's words for Document #{id}: #{e.class}: #{e.message}"
   end
 
   def keep_replaced_version!

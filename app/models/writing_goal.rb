@@ -1,6 +1,11 @@
 class WritingGoal < ApplicationRecord
   belongs_to :user
 
+  # Goals sync to the mobile app (docs/mobile_sync.md). They have no trash: deleting one is
+  # permanent, so devices get a tombstone.
+  include Syncable
+  after_destroy :record_sync_tombstones_for_hard_delete
+
   # Returns the current date in the user's configured timezone
   def user_current_date
     user&.time_zone.present? ? Time.current.in_time_zone(user.time_zone).to_date : Date.current

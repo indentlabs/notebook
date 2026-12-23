@@ -1,0 +1,7 @@
+<% graph = review.constellation %>
+<% photos = review.photos.index_by { |photo| [photo.content_type, photo.content_id] } %>
+<%= render 'shared/constellation', graph: graph, photos: photos, hub: false do %>
+  <div class="cap">Universe constellation</div>
+  <h2>How your pages connect</h2>
+  <p>Each star is a page you created in <%= @year %>. Lines show links that still exist today. The more connections a page has, the larger its star.</p>
+<% end %>

@@ -1,0 +1,83 @@
+<%
+  client       = @pre_auth.client.application
+  redirect_uri = URI.parse(@pre_auth.redirect_uri) rescue nil
+  loopback     = redirect_uri && OauthClientRegistration::LOOPBACK_HOSTS.include?(redirect_uri.host)
+  hidden_fields = lambda do
+    safe_join([
+      hidden_field_tag(:client_id, @pre_auth.client.uid, id: nil),
+      hidden_field_tag(:redirect_uri, @pre_auth.redirect_uri, id: nil),
+      hidden_field_tag(:state, @pre_auth.state, id: nil),
+      hidden_field_tag(:response_type, @pre_auth.response_type, id: nil),
+      hidden_field_tag(:response_mode, @pre_auth.response_mode, id: nil),
+      hidden_field_tag(:scope, @pre_auth.scope, id: nil),
+      hidden_field_tag(:requested_scope, @pre_auth.scope, id: nil),
+      hidden_field_tag(:code_challenge, @pre_auth.code_challenge, id: nil),
+      hidden_field_tag(:code_challenge_method, @pre_auth.code_challenge_method, id: nil)
+    ])
+  end
+%>
+<div class="max-w-lg mx-auto px-4 py-12">
+  <div class="bg-white dark:bg-gray-800 shadow-sm rounded-lg overflow-hidden">
+    <div class="px-6 py-5 border-b border-gray-200 dark:border-gray-700">
+      <h1 class="text-xl font-semibold text-gray-900 dark:text-white">
+        Connect <span id="oauth-client-name"><%= client.name %></span> to your notebook?
+      </h1>
+      <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">
+        Signed in as <strong><%= current_user.display_name %></strong>.
+        <% if client.client_uri.present? %>
+          App website: <%= URI.parse(client.client_uri).host rescue client.client_uri %>.
+        <% end %>
+      </p>
+    </div>
+
+    <div class="px-6 py-5 space-y-4">
+      <%= form_tag oauth_authorization_path, method: :post, id: 'oauth-consent-form', class: 'space-y-5' do %>
+        <%= hidden_fields.call %>
+
+        <fieldset>
+          <legend class="text-sm font-medium text-gray-900 dark:text-white">What can it do?</legend>
+          <div class="mt-2 space-y-2" id="oauth-permissions">
+            <label class="flex items-start">
+              <%= radio_button_tag :access, 'view', true, class: 'mt-1 h-4 w-4 text-notebook-blue focus:ring-notebook-blue' %>
+              <span class="ml-2 text-sm text-gray-700 dark:text-gray-300">
+                <span class="font-medium">View only</span>
+                <span class="block text-gray-500 dark:text-gray-400"><%= t 'read', scope: [:doorkeeper, :scopes] %></span>
+              </span>
+            </label>
+            <% if @pre_auth.scopes.include?('write') %>
+              <label class="flex items-start">
+                <%= radio_button_tag :access, 'edit', false, class: 'mt-1 h-4 w-4 text-notebook-blue focus:ring-notebook-blue' %>
+                <span class="ml-2 text-sm text-gray-700 dark:text-gray-300">
+                  <span class="font-medium">View and edit</span>
+                  <span class="block text-gray-500 dark:text-gray-400"><%= t 'write', scope: [:doorkeeper, :scopes] %>. It can't delete anything.</span>
+                </span>
+              </label>
+            <% end %>
+          </div>
+        </fieldset>
+
+        <%= render 'api_tokens/universe_choices', universes: @consent_universes, scope: UniverseScope.everything %>
+      <% end %>
+
+      <p class="text-sm text-gray-600 dark:text-gray-400">
+        After you approve, you'll be sent to <strong class="font-mono" id="oauth-redirect-host"><%= redirect_uri&.host || @pre_auth.redirect_uri %></strong>.
+        You can disconnect it any time from Settings &gt; API tokens.
+      </p>
+
+      <% if loopback %>
+        <div class="rounded-md bg-yellow-50 dark:bg-yellow-900 border border-yellow-200 dark:border-yellow-700 p-3 text-sm text-yellow-800 dark:text-yellow-100" id="oauth-loopback-warning">
+          This sends you back to a program on your own computer. Only approve if you just started connecting
+          from an app you trust there, like Claude Code.
+        </div>
+      <% end %>
+    </div>
+
+    <div class="px-6 py-4 bg-gray-50 dark:bg-gray-900 flex justify-end space-x-3">
+      <%= form_tag oauth_authorization_path, method: :delete do %>
+        <%= hidden_fields.call %>
+        <%= submit_tag 'Cancel', class: 'px-4 py-2 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-md shadow-sm text-sm font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-600' %>
+      <% end %>
+      <%= submit_tag "Connect #{client.name}", form: 'oauth-consent-form', class: 'px-4 py-2 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-notebook-blue hover:bg-blue-700' %>
+    </div>
+  </div>
+</div>

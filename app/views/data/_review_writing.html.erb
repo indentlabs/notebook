@@ -1,0 +1,31 @@
+<% samples = review.excerpts.transform_values { |body| truncate(strip_tags(body.to_s).squish, length: 190, separator: ' ') }.compact_blank %>
+<% letters = review.documents.select { |doc| samples.key?(doc.id) } %>
+<section class="spread" style="<%= review_tone(Document) %>" x-data="{ sample: 0 }">
+  <div>
+    <div class="cap">In your words</div>
+    <h2><%= pluralize(number_with_delimiter(review.words), 'word') %> in <%= @year %>.</h2>
+    <% if review.previous_words %>
+      <p>You wrote <%= number_with_delimiter(review.previous_words) %> words in <%= @year - 1 %>.</p>
+    <% end %>
+    <% if letters.size > 1 %>
+      <select aria-label="Revisit a passage" x-model.number="sample">
+        <%= options_for_select(letters.each_with_index.map { |doc, i| [doc.created_at.strftime('%B'), i] }) %>
+      </select>
+    <% end %>
+    <% if review.documents.any? %>
+      <details>
+        <summary>Documents you started</summary>
+        <% review.documents.each do |doc| %>
+          <%= link_to doc.title.presence || 'Untitled document', document_path(doc), class: 'block py-1' %>
+        <% end %>
+      </details>
+    <% end %>
+  </div>
+  <% letters.each_with_index do |doc, i| %>
+    <div class="paper" x-show="sample === <%= i %>" <%= 'x-cloak' unless i.zero? %>>
+      <div class="label"><%= review_icon(Document) %> From your notebook</div>
+      <blockquote><span>“<%= samples.fetch(doc.id) %>”</span></blockquote>
+      <%= link_to doc.title.presence || 'Untitled document', document_path(doc), class: 'font-bold' %>
+    </div>
+  <% end %>
+</section>

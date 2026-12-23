@@ -1,5 +1,14 @@
 # rubocop:disable LineLength
 Rails.application.routes.draw do
+  # OAuth sign-in for MCP clients (Claude, ChatGPT, ...): see config/initializers/doorkeeper.rb
+  use_doorkeeper do
+    controllers authorizations: 'oauth/authorizations', tokens: 'oauth/tokens'
+    skip_controllers :applications, :authorized_applications
+  end
+  post '/oauth/register', to: 'oauth/registrations#create', as: :oauth_registration
+  get  '/.well-known/oauth-protected-resource(/*resource_path)', to: 'oauth_metadata#protected_resource', as: :oauth_protected_resource_metadata, format: false
+  get  '/.well-known/oauth-authorization-server(/*issuer_path)',  to: 'oauth_metadata#authorization_server', as: :oauth_authorization_server_metadata, format: false
+  get  '/.well-known/assetlinks.json', to: 'app_links#android', as: :android_asset_links, format: false
   # Add password route for devise registrations
   devise_scope :user do
     get 'users/password', to: 'registrations#password', as: 'user_password_edit'
@@ -96,6 +105,9 @@ Rails.application.routes.draw do
   resources :share_comments
 
   get 'customization/content_types'
+  resources :api_tokens, only: [:index, :create, :destroy], path: 'settings/api-tokens' do
+    delete 'apps/:id', on: :collection, action: :disconnect_app, as: :disconnect_app
+  end
   post 'customization/toggle_content_type'
 
   # User-centric stuff
@@ -327,6 +339,7 @@ Rails.application.routes.draw do
   get '/help/your-data', to: 'help#your_data', as: :help_your_data
   get '/help/email-confirmation', to: 'help#email_confirmation', as: :help_email_confirmation
   get '/help/troubleshooting', to: 'help#troubleshooting', as: :help_troubleshooting
+  get '/help/community-guidelines', to: 'help#community_guidelines', as: :help_community_guidelines
 
   # Main pages
   root to: 'main#index'
@@ -342,7 +355,11 @@ Rails.application.routes.draw do
   scope '/for' do
     get '/writers',     to: 'main#for_writers',     as: :writers_landing
     get '/roleplayers', to: 'main#for_roleplayers', as: :roleplayers_landing
+    get '/ai',          to: 'main#for_ai_assistants', as: :ai_assistants_landing
   end
+
+  # Public reference for the API, OAuth and MCP server (see docs/mcp.md)
+  get '/developers', to: 'main#developers', as: :developers
 
   # Public, anonymous community-wide writing stats
   get '/community', to: 'community#index', as: :community
@@ -512,8 +529,12 @@ Rails.application.routes.draw do
     get 'editor', to: 'write#editor'
   end
 
+  # MCP server for AI assistants (Claude, ChatGPT, ...); see McpController
+  match '/mcp', to: 'mcp#handle', via: [:get, :post, :delete], as: :mcp
+
   # API Endpoints
-  get '/platform', to: 'api_docs#index'
+  # The 2020 API docs described the retired application-integration flow; /developers replaces them
+  get '/platform', to: redirect('/developers')
   namespace :api do
     resources :application_integrations, path: :applications, as: :applications do
       get '/authorize',    action: :authorize,    on: :member
@@ -523,16 +544,16 @@ Rails.application.routes.draw do
       post '/create', to: 'integration_authorizations#create', as: :integration_authorizations
     end
       
-    get '/',             to: 'api_docs#index'
-    get '/docs',         to: 'api_docs#docs', as: :documentation
+    get '/',             to: redirect('/developers')
+    get '/docs',         to: redirect('/developers'), as: :documentation
     # get '/applications', to: 'api_docs#applications'
     get '/approvals',    to: 'api_docs#approvals'
     get '/integrations', to: 'api_docs#integrations'
     get '/pricing',      to: 'api_docs#pricing'
     
     scope 'docs' do
-      get '/',           to: 'api_docs#index'
-      get '/references', to: 'api_docs#references'
+      get '/',           to: redirect('/developers')
+      get '/references', to: redirect('/developers#rest')
     end
 
     # API requests we don't want to officially make public -- free to break!
@@ -561,6 +582,129 @@ Rails.application.routes.draw do
       
       # Page name lookup
       get '/page_name', to: 'page_names#show'
+
+      # Reading and writing pages with a personal access token (see Api::V1::PagesController)
+      get    '/me',                         to: 'pages#me'
+      patch  '/me',                         to: 'pages#update_me'
+      get    '/content_types',              to: 'pages#content_types'
+      get    '/schema/:content_type',       to: 'pages#schema'
+      get    '/pages/:content_type',        to: 'pages#index'
+      post   '/pages/:content_type',        to: 'pages#create'
+      get    '/pages/:content_type/:id',    to: 'pages#show'
+      patch  '/pages/:content_type/:id',    to: 'pages#update'
+      delete '/pages/:content_type/:id',    to: 'pages#destroy'
+      get    '/pages/:content_type/:id/changes', to: 'page_changes#index'
+      get    '/templates/:content_type/reset',   to: 'templates#reset_impact'
+      get    '/notifications',                   to: 'notifications#index'
+      post   '/notifications/read_all',          to: 'notifications#read_all'
+      post   '/notifications/:id/read',          to: 'notifications#read'
+      post   '/templates/:content_type/reset',   to: 'templates#reset'
+
+      # Offline sync for the mobile app (see Api::V1::SyncController, docs/mobile_sync.md)
+      get    '/sync/pull',                  to: 'sync#pull'
+      post   '/sync/push',                  to: 'sync#push'
+      post   '/images',                     to: 'images#create'
+      get    '/documents/:document_id/revisions',     to: 'document_revisions#index'
+      get    '/documents/:document_id/revisions/:id', to: 'document_revisions#show'
+      delete '/documents/:document_id/revisions/:id', to: 'document_revisions#destroy'
+      # Document passwords (mobile app)
+      patch  '/documents/:document_id/password',      to: 'document_passwords#update'
+      delete '/documents/:document_id/password',      to: 'document_passwords#destroy'
+      get    '/premium',                              to: 'premium#show'
+      post   '/premium/redeem',                       to: 'premium#redeem'
+      post   '/premium/refresh',                      to: 'premium#refresh'
+
+      # Universe collaboration (mobile app)
+      get    '/collaboration',                         to: 'collaboration#index'
+      post   '/universes/:universe_id/contributors',   to: 'collaboration#create'
+      post   '/contributors/:id/resend',               to: 'collaboration#resend'
+      delete '/contributors/:id',                      to: 'collaboration#destroy'
+      get    '/universe_invite',                       to: 'collaboration#show_invite'
+      post   '/universe_invite/accept',                to: 'collaboration#accept_invite'
+
+      # Public profiles, the Stream and page collections, for the mobile app (docs/community_api.md)
+      scope '/community', module: 'community', as: 'community' do
+        get    '/users/:id',                        to: 'users#show'
+        get    '/users/:id/pages',                  to: 'users#pages'
+        get    '/users/:id/activity',               to: 'users#activity'
+        get    '/users/:id/followers',              to: 'users#followers'
+        get    '/users/:id/following',              to: 'users#following'
+        get    '/users/:id/tags/:slug',             to: 'users#tag'
+        post   '/users/:id/follow',                 to: 'users#follow'
+        delete '/users/:id/follow',                 to: 'users#unfollow'
+        post   '/users/:id/block',                  to: 'users#block'
+        delete '/users/:id/block',                  to: 'users#unblock'
+        get    '/pages/:type/:id',                  to: 'users#page'
+
+        get    '/stream',                           to: 'stream#index'
+        get    '/shares/:id',                       to: 'stream#show'
+        post   '/shares',                           to: 'stream#create'
+        patch  '/shares/:id',                       to: 'stream#update'
+        delete '/shares/:id',                       to: 'stream#destroy'
+        post   '/shares/:id/follow',                to: 'stream#follow'
+        delete '/shares/:id/follow',                to: 'stream#unfollow'
+        post   '/shares/:id/report',                to: 'stream#report'
+        post   '/shares/:id/comments',              to: 'stream#comment'
+        patch  '/comments/:id',                     to: 'stream#update_comment'
+        delete '/comments/:id',                     to: 'stream#destroy_comment'
+
+        get    '/collections',                      to: 'collections#index'
+        post   '/collections',                      to: 'collections#create'
+        get    '/collections/:id',                  to: 'collections#show'
+        patch  '/collections/:id',                  to: 'collections#update'
+        delete '/collections/:id',                  to: 'collections#destroy'
+        post   '/collections/:id/follow',           to: 'collections#follow'
+        delete '/collections/:id/follow',           to: 'collections#unfollow'
+        post   '/collections/:id/report',           to: 'collections#report'
+        get    '/collections/:id/submissions',      to: 'collections#submissions'
+        post   '/collections/:id/submissions',      to: 'collections#create_submission'
+        post   '/submissions/:id/approve',          to: 'collections#approve'
+        post   '/submissions/:id/pass',             to: 'collections#pass'
+        delete '/submissions/:id',                  to: 'collections#destroy_submission'
+        post   '/collections/:id/editor_picks',     to: 'collections#add_pick'
+        patch  '/collections/:id/editor_picks/:submission_id', to: 'collections#move_pick'
+        delete '/collections/:id/editor_picks/:submission_id', to: 'collections#remove_pick'
+      end
+
+      # The forums, for the mobile app (see Api::V1::Forums, docs/forum_api.md)
+      scope '/forum', module: 'forums', as: 'forum' do
+        get    '/me',                          to: 'me#show'
+        patch  '/settings',                    to: 'me#update_settings'
+        get    '/guidelines',                  to: 'me#guidelines'
+        post   '/guidelines/accept',           to: 'me#accept_guidelines'
+        get    '/boards',                      to: 'boards#index'
+        get    '/boards/:board_id/topics',     to: 'topics#index'
+        post   '/boards/:board_id/topics',     to: 'topics#create'
+        get    '/topics/unread',               to: 'topics#unread'
+        get    '/topics/followed',             to: 'topics#followed'
+        get    '/search',                      to: 'topics#search'
+        get    '/topics/:id',                  to: 'topics#show'
+        patch  '/topics/:id',                  to: 'topics#update'
+        delete '/topics/:id',                  to: 'topics#destroy'
+        post   '/topics/:id/follow',           to: 'topics#follow'
+        delete '/topics/:id/follow',           to: 'topics#unfollow'
+        post   '/topics/:id/read',             to: 'topics#mark_read'
+        post   '/topics/:id/save_to_document', to: 'topics#save_to_document'
+        post   '/topics/:topic_id/posts',      to: 'posts#create'
+        get    '/posts/:id',                   to: 'posts#show'
+        patch  '/posts/:id',                   to: 'posts#update'
+        delete '/posts/:id',                   to: 'posts#destroy'
+        post   '/posts/:id/report',            to: 'posts#report'
+        post   '/preview',                     to: 'posts#preview'
+        get    '/conversations',               to: 'conversations#index'
+        post   '/conversations',               to: 'conversations#create'
+        get    '/conversations/:id',           to: 'conversations#show'
+        post   '/conversations/:id/posts',     to: 'conversations#reply'
+        patch  '/messages/:id',                to: 'conversations#update_message'
+        delete '/messages/:id',                to: 'conversations#destroy_message'
+        post   '/messages/:id/report',         to: 'conversations#report_message'
+        get    '/users',                       to: 'users#index'
+        get    '/blocked',                     to: 'users#blocked'
+        post   '/users/:id/block',             to: 'users#block'
+        delete '/users/:id/block',             to: 'users#unblock'
+        post   '/devices',                     to: 'devices#create'
+        delete '/devices',                     to: 'devices#destroy'
+      end
 
       # Content index path
       Rails.application.config.content_types[:all].each do |content_type|
@@ -635,6 +779,7 @@ Rails.application.routes.draw do
   get '/save/:slug',         to: 'thredded_proxy#save_to_document',  as: :documentize_topic
 
   mount StripeEvent::Engine, at: '/webhooks/stripe'
+  post '/webhooks/revenuecat', to: 'webhooks/revenue_cat#create'
 
   # Sidekiq Web UI with authentication for v7+
   require 'sidekiq/web'

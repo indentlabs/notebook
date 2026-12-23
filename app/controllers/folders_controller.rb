@@ -26,10 +26,16 @@ class FoldersController < ApplicationController
                           end
     
     # Relocate all documents to parent folder (or root if no parent)
+    moved_documents = Document.with_deleted.where(folder_id: @folder.id).pluck(:id)
     Document.with_deleted.where(folder_id: @folder.id).update_all(folder_id: parent_folder_id)
 
     # Relocate all child folders to parent folder (or root if no parent)
+    moved_folders = Folder.where(parent_folder_id: @folder.id).pluck(:id)
     Folder.where(parent_folder_id: @folder.id).update_all(parent_folder_id: parent_folder_id)
+
+    # update_all skips callbacks, so the mobile app wouldn't see the moves otherwise
+    SyncVersion.bump_all!(Document.with_deleted.where(id: moved_documents))
+    SyncVersion.bump_all!(Folder.where(id: moved_folders))
 
     folder_name = @folder.title
     @folder.destroy!

@@ -1,4 +1,17 @@
-// Template Editor JavaScript
+// Open editors retain the old field IDs after template changes. Only
+// broadcast IDs after the server has confirmed the change.
+function invalidateFields(ids) {
+  if (!window.BroadcastChannel || !ids.length) return;
+  const channel = new BroadcastChannel('notebook-template-fields');
+  channel.postMessage(ids.map(String));
+  channel.close();
+}
+
+function invalidateFieldsIn(container) {
+  if (container) {
+    invalidateFields(Array.from(container.querySelectorAll('.field-item[data-field-id]'), item => item.dataset.fieldId));
+  }
+}
 
 // Field Deletion Component function for Alpine.js (define before DOM ready)
 window.fieldDeletionComponent = function() {
@@ -49,6 +62,7 @@ window.fieldDeletionComponent = function() {
       .then(data => {
         console.log('Field deleted successfully:', data);
         
+        invalidateFields([fieldId]);
         // Remove the field from the UI
         const fieldItem = document.querySelector(`[data-field-id="${fieldId}"]`);
         if (fieldItem) {
@@ -151,6 +165,7 @@ window.templateResetComponent = function() {
       .then(response => response.json())
       .then(data => {
         if (data.success) {
+          invalidateFieldsIn(document.querySelector('.attributes-editor'));
           if (typeof showNotification === 'function') {
             showNotification(data.message, 'success');
           } else {
@@ -474,13 +489,14 @@ function showNotification(message, type = 'info') {
   const notification = $(`
     <div class="fixed top-4 right-4 ${bgColor} text-white px-6 py-3 rounded-lg shadow-lg z-50 flex items-center animate-notification-in">
       <i class="material-icons text-sm mr-2">${icon}</i>
-      <span class="text-sm font-medium">${message}</span>
+      <span class="text-sm font-medium"></span>
       <button class="ml-4 text-white hover:text-gray-200" onclick="$(this).parent().remove()">
         <i class="material-icons text-sm">close</i>
       </button>
     </div>
   `);
   
+  notification.find('span').text(message);
   $('body').append(notification);
   
   // Auto-remove after 5 seconds
@@ -517,6 +533,7 @@ window.toggleCategoryVisibility = function(categoryId, isHidden) {
     if (data.success || data.message) {
       // Update the UI manually instead of reloading
       const newHiddenState = !isHidden;
+      if (newHiddenState) invalidateFieldsIn(categoryCard);
       
       // Update button data attribute and title
       button.setAttribute('data-hidden', newHiddenState);
@@ -592,6 +609,7 @@ window.toggleFieldVisibility = function(fieldId, isHidden) {
     if (data.success || data.message) {
       // Update the UI manually instead of reloading
       const newHiddenState = !isHidden;
+      if (newHiddenState) invalidateFields([fieldId]);
       
       // Update button data attribute and title
       button.setAttribute('data-hidden', newHiddenState);
@@ -1126,12 +1144,19 @@ window.submitFieldForm = function(event) {
     body: JSON.stringify(jsonData)
   })
   .then(response => {
+    if (response.status === 422) {
+      return response.json().then(data => {
+        showNotification(data.error || 'Failed to create field', 'error');
+        return null;
+      });
+    }
     if (!response.ok) {
       throw new Error(`HTTP ${response.status}: ${response.statusText}`);
     }
     return response.json();
   })
   .then(data => {
+    if (!data) return;
     console.log('Field created successfully:', data);
     
     // Handle success
@@ -1349,6 +1374,7 @@ function handleFieldFormSuccess(form, response) {
   // Handle visibility changes
   if (response.field && typeof response.field.hidden !== 'undefined') {
     const isHidden = response.field.hidden;
+    if (isHidden) invalidateFields([fieldId]);
     updateFieldVisibilityUI(fieldId, isHidden);
   }
 }
@@ -1861,6 +1887,7 @@ window.toggleArchivedItems = function(show) {
 
 // Update field archive UI elements
 function updateFieldArchiveUI(fieldId, isArchived) {
+  if (isArchived) invalidateFields([fieldId]);
   const fieldItem = document.querySelector(`[data-field-id="${fieldId}"]`);
   if (!fieldItem) return;
   
@@ -1939,6 +1966,7 @@ function updateFieldArchiveUI(fieldId, isArchived) {
 // Update category archive UI elements
 function updateCategoryArchiveUI(categoryId, isArchived) {
   const categoryCard = document.querySelector(`[data-category-id="${categoryId}"]`);
+  if (isArchived) invalidateFieldsIn(categoryCard);
   if (!categoryCard) return;
   
   // Update data attribute

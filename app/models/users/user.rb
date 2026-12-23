@@ -53,8 +53,12 @@ class User < ApplicationRecord
   has_many :billing_plans, through: :subscriptions
   def on_premium_plan?
     # Use Ruby filtering on eager-loaded promotions to avoid N+1 queries
-    BillingPlan::PREMIUM_IDS.include?(self.selected_billing_plan_id) || promotions.any?(&:active?)
+    BillingPlan::PREMIUM_IDS.include?(self.selected_billing_plan_id) ||
+      promotions.any?(&:active?) ||
+      store_subscriptions.any?(&:active?)
   end
+  # Premium bought in the mobile app through Google Play / the App Store (RevenueCatService)
+  has_many :store_subscriptions, dependent: :destroy
   has_many :promotions, dependent: :destroy
   has_many :wordsmith_watch_words, dependent: :delete_all
   has_many :paypal_invoices
@@ -81,6 +85,8 @@ class User < ApplicationRecord
   end
 
   has_many :user_blockings,               dependent: :destroy
+  has_many :push_devices,                 dependent: :destroy
+  has_many :forum_reports,                dependent: :destroy
   has_many :blocked_users,                through: :user_blockings, source: :blocked_user
   def blocked_by_users
     @cached_blocked_by_users ||= User.joins(:user_blockings).where(user_blockings: { blocked_user_id: self.id })
@@ -118,7 +124,11 @@ class User < ApplicationRecord
 
   has_many :user_content_type_activators,  dependent: :destroy
 
+  has_many :api_activities,                dependent: :delete_all
+  has_many :api_usage_days,                dependent: :delete_all
   has_many :api_keys,                      dependent: :destroy
+  has_many :oauth_access_grants, class_name: 'Doorkeeper::AccessGrant', foreign_key: :resource_owner_id, dependent: :delete_all
+  has_many :oauth_access_tokens, class_name: 'Doorkeeper::AccessToken', foreign_key: :resource_owner_id, dependent: :delete_all
 
   has_many :notifications,                 dependent: :destroy
   has_many :notice_dismissals,             dependent: :destroy
@@ -407,10 +417,7 @@ class User < ApplicationRecord
   end
 
   def self.from_api_key(key)
-    found_key = ApiKey.includes(:user).find_by(key: key)
-    return nil unless found_key.present?
-
-    found_key.user
+    ApiKey.authenticate(key)&.user
   end
 
   def profile_url

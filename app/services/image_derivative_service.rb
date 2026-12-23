@@ -88,6 +88,7 @@ class ImageDerivativeService
     end
 
     @record.update_columns(crops_generated_at: Time.current)
+    @record.bump_sync_version_without_callbacks if @record.respond_to?(:bump_sync_version_without_callbacks)
     true
   end
 
@@ -99,6 +100,7 @@ class ImageDerivativeService
       variant.processed if variant
     end
     @record.update_columns(crops_generated_at: Time.current)
+    @record.bump_sync_version_without_callbacks if @record.respond_to?(:bump_sync_version_without_callbacks)
     true
   end
 
