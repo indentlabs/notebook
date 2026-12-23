@@ -43,11 +43,12 @@ module Notebook
     
     config.i18n.load_path += Dir[Rails.root.join('config', 'locales', '**', '*.{rb,yml}')]
 
-    # Initialize configuration defaults for originally generated Rails version.
-    config.load_defaults 5.0
-
-    # load_defaults 5.0 would keep the classic autoloader, which Rails 7 removes.
-    config.autoloader = :zeitwerk
+    # Framework defaults are Rails 6.1's (which includes the Zeitwerk
+    # autoloader), except for the settings in config/new_framework_defaults_6_1.rb
+    # that are held at their old values until each one can be switched and
+    # checked on its own.
+    config.load_defaults 6.1
+    require_relative 'new_framework_defaults_6_1'
 
     # Settings in config/environments/* take precedence over those specified here.
     # Application configuration can go into files in config/initializers
