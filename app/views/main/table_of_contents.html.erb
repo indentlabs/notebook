@@ -1,70 +1,10 @@
 <div class="min-h-screen bg-gray-50 dark:bg-gray-900 pb-20">
-  <% if user_signed_in? && (current_user == @universe.user || Contributor.exists?(user_id: current_user.id, universe_id: @universe.id)) %>
-    <div class="bg-blue-600 dark:bg-blue-800 text-white px-4 py-3 text-center text-sm sm:text-base font-medium shadow flex items-center justify-center space-x-2 relative z-50">
-      <i class="material-icons text-xl">security</i>
-      <span>
-        <% if @universe.privacy == 'private' %>
-          <strong>This universe is private.</strong> Only you and your contributors can see this encyclopedia and its contents.
-        <% else %>
-          <strong>You're viewing this as a contributor.</strong> You can see all pages here, but public visitors will only see content explicitly marked as public.
-        <% end %>
-      </span>
-    </div>
-  <% end %>
+  <%= render 'universe_header' %>
 
-  <!-- Hero Section -->
-  <div class="relative w-full bg-gray-900 overflow-hidden" style="height: 32rem; min-height: 450px;">
-    <%= content_image_tag @universe, :banner,
-          include_private: user_signed_in? && ContentImageAuthorization.can_manage?(current_user, @universe),
-          class: "absolute inset-0 w-full h-full object-cover", alt: "#{@universe.name} banner" %>
-
-    <main class="absolute inset-0 pb-12 flex flex-col items-center justify-center mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 text-center drop-shadow-lg w-full">
-      <div class="max-w-4xl w-full p-8 md:p-12 rounded-3xl bg-gray-900 bg-opacity-40 backdrop-filter backdrop-blur-xl border border-white border-opacity-10 shadow-2xl">
-        <h1 class="text-4xl sm:text-5xl md:text-7xl tracking-tight font-black text-white drop-shadow-xl" style="text-shadow: 0 4px 16px rgba(0,0,0,0.8);">
-          <%= @universe.name %>
-        </h1>
-        
-        <div class="mt-6 inline-flex items-center space-x-2">
-          <span class="text-gray-200 font-medium tracking-wide text-lg drop-shadow-md">Universe crafted by</span>
-          <%= link_to @toc_user.display_name, @toc_user, class: "font-black #{User.text_color} text-lg hover:opacity-80 transition-opacity", style: "text-shadow: 0 2px 8px rgba(0,0,0,0.6);" %>
-        </div>
-
-        <% if @universe.description.present? %>
-          <div class="w-16 h-1 bg-white bg-opacity-20 mx-auto mt-8 rounded-full"></div>
-          <p class="mt-6 text-lg md:text-xl text-gray-100 leading-relaxed line-clamp-3 drop-shadow-md font-medium px-4">
-            <%= @universe.description %>
-          </p>
-        <% end %>
-      </div>
-    </main>
-  </div>
-
-  <!-- Stats Bar (overlapping the gradient edge) -->
-  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 -mt-16 relative z-20">
-    <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-xl border border-gray-100 dark:border-gray-700 p-6 flex flex-wrap justify-between items-center backdrop-blur-md">
-      <div class="flex items-center space-x-8">
-        <div class="text-center px-4">
-          <div class="text-3xl font-black text-gray-900 dark:text-white"><%= number_with_delimiter @total_pages %></div>
-          <div class="text-sm font-bold text-gray-400 uppercase tracking-widest mt-1">Pages</div>
-        </div>
-        <div class="text-center px-4 border-l border-gray-200 dark:border-gray-700">
-          <div class="text-3xl font-black text-gray-900 dark:text-white"><%= number_with_delimiter @total_words %></div>
-          <div class="text-sm font-bold text-gray-400 uppercase tracking-widest mt-1">Words</div>
-        </div>
-      </div>
-
-      <div class="mt-4 sm:mt-0 px-4 flex-shrink-0 w-full sm:w-auto">
-        <%= link_to @universe, class: "flex items-center justify-center px-6 py-3 #{Universe.color} hover:opacity-90 text-white font-semibold rounded-xl shadow-lg hover:shadow-xl transition-all transform hover:-translate-y-0.5" do %>
-          <i class="material-icons mr-2 text-sm"><%= Universe.icon %></i>
-          About <%= @universe.name %>
-        <% end %>
-      </div>
-    </div>
-  </div>
-
+  <div id="universe-pages" class="scroll-mt-24"></div>
   <!-- Featured / Starred Pages Section -->
   <% if @starred_pages.any? %>
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-24">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-12">
       <div class="flex items-center mb-8 border-b-2 border-yellow-400 pb-2 inline-flex">
         <i class="material-icons text-3xl text-yellow-400 mr-3">star</i>
         <h2 class="text-3xl font-black text-gray-900 dark:text-white tracking-tight">Featured Articles</h2>
@@ -79,7 +19,7 @@
 
   <!-- Books Shelf Section -->
   <% if @books.any? %>
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-24">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-12">
       <div class="flex items-center mb-8 pb-4">
         <div class="w-14 h-14 rounded-2xl flex items-center justify-center <%= Book.color %> mr-5 shadow-lg text-white">
           <i class="material-icons text-3xl"><%= Book.icon %></i>
@@ -149,7 +89,7 @@
   <% end %>
 
   <!-- Content Categories Grid -->
-  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-24 space-y-32">
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-12 space-y-32">
     <% @pages_by_type.keys.sort.each do |page_type| %>
       <% pages = @pages_by_type[page_type] %>
       <div id="category-<%= page_type.parameterize %>" class="scroll-mt-24">

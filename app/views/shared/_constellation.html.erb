@@ -1,0 +1,64 @@
+<% stars = graph.nodes.map do |node|
+     type = Rails.application.config.content_types_by_name.fetch(node[:type])
+     photo = photos[[node[:type], node[:id]]]
+     node.merge(color: type.hex_color, url: public_send("#{type.model_name.singular_route_key}_path", node[:id]),
+                image: photo&.src&.url(:thumb))
+   end %>
+<section id="constellation" class="star-map <%= hub ? 'hub-map' : 'review-chart' %>" style="--c: <%= Universe.hex_color %>"
+         data-constellation="<%= { nodes: stars, edges: graph.edges }.to_json %>">
+  <%= yield %>
+  <div class="star-controls">
+    <% unless hub %>
+      <select aria-label="Choose a universe" data-world>
+        <option value="all">All worlds</option>
+        <% stars.uniq { |node| node[:world_id] }.each do |node| %>
+          <option value="<%= node[:world_id] %>"><%= node[:world] %></option>
+        <% end %>
+      </select>
+    <% end %>
+    <select aria-label="Find a page in the constellation" data-star></select>
+  </div>
+  <div class="star-sky">
+    <div class="star-count"></div>
+    <svg role="img" aria-label="Connected pages. Use the page selector to explore individual connections."></svg>
+    <div class="star-tools">
+      <% { 'minus' => ['remove', 'Zoom out'], 'plus' => ['add', 'Zoom in'], 'reset' => ['center_focus_strong', 'Fit all pages'] }.each do |action, (icon, label)| %>
+        <button type="button" data-camera="<%= action %>" aria-label="<%= label %>" title="<%= label %>"><i class="material-icons" aria-hidden="true"><%= icon %></i></button>
+      <% end %>
+      <button type="button" data-expand aria-label="Open full-screen constellation" title="Open full-screen constellation" aria-haspopup="dialog">
+        <i class="material-icons" aria-hidden="true">fullscreen</i>
+      </button>
+    </div>
+  </div>
+  <div class="star-key"></div>
+  <div class="star-detail" aria-live="polite"></div>
+  <dialog class="star-explorer" aria-label="Full-screen constellation">
+    <div class="explorer-heading">
+      <i class="material-icons" aria-hidden="true">auto_awesome</i>
+      <b><%= hub ? @universe.name : @year %> · Constellation</b>
+      <button type="button" data-close aria-label="Exit full screen" title="Exit full screen (Esc)">
+        <i class="material-icons" aria-hidden="true">fullscreen_exit</i> <span>Exit full screen</span>
+      </button>
+    </div>
+    <div class="explorer-stage"></div>
+    <div class="explorer-panel">
+      <div class="explorer-options">
+        <label class="star-search">
+          <i class="material-icons" aria-hidden="true">search</i>
+          <input type="search" aria-label="Search pages" placeholder="Search pages…" autocomplete="off">
+        </label>
+        <div class="star-results" hidden></div>
+        <div class="type-heading"><b>Page types</b><button type="button" data-clear>Reset filters</button></div>
+        <div class="star-types" role="group" aria-label="Filter by page type">
+          <% stars.map { |node| node[:type] }.uniq.sort.each do |name| %>
+            <% type = Rails.application.config.content_types_by_name.fetch(name) %>
+            <button type="button" data-type="<%= name %>" aria-pressed="false" style="--c: <%= type.hex_color %>">
+              <i class="material-icons" aria-hidden="true"><%= type.icon %></i><%= type.model_name.human %>
+            </button>
+          <% end %>
+        </div>
+      </div>
+      <div class="explorer-selection"></div>
+    </div>
+  </dialog>
+</section>

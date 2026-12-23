@@ -106,7 +106,7 @@ class PageWriter
     when 'universe' then write_universe!(field, value)
     when 'tags'     then write_tags!(field, value)
     when 'link'     then write_links!(field, value)
-    else                 write_text!(field, value)
+    else                 save_value!(field, value.to_s)
     end
   ensure
     @value_uuid = nil
@@ -146,18 +146,6 @@ class PageWriter
     attribute_value
   end
 
-  def write_text!(field, value)
-    attribute_value = save_value!(field, value.to_s)
-
-    begin
-      UpdateTextAttributeReferencesJob.perform_later(attribute_value.id)
-    rescue RedisClient::CannotConnectError, Redis::CannotConnectError => e
-      Rails.logger.error "[Mentions] Redis unavailable - mention jobs not enqueued for Attribute##{attribute_value.id}: #{e.message}"
-    end
-
-    attribute_value
-  end
-
   def write_tags!(field, value)
     tags = value.is_a?(Array) ? value.map(&:to_s).join(PageTag::SUBMISSION_DELIMITER) : value.to_s
     attribute_value = save_value!(field, tags)
@@ -190,9 +178,11 @@ class PageWriter
       raise InvalidField, "Can't link to #{code}: no such page you can see." unless linked_page&.readable_by?(user) && scope.covers_record?(linked_page)
     end
 
-    attribute_value = save_value!(field, codes.to_json)
-    update_link_references!(field, codes)
-    attribute_value
+    page.transaction do
+      attribute_value = save_value!(field, codes.to_json)
+      update_link_references!(field, codes)
+      attribute_value
+    end
   end
 
   def update_link_references!(field, codes)

@@ -1,0 +1,31 @@
+<% if charts.daily.any? %>
+  <% dates = Date.new(@year)..charts.last_date %>
+  <% days = charts.writing_days %>
+  <% streak = charts.streak %>
+  <section class="review-chart" style="<%= review_tone(Document) %>" data-calendar>
+    <div class="cap">Your creative calendar</div>
+    <h2><%= days.any? ? "#{pluralize(days.size, 'day')} of writing" : 'Days in your notebook' %></h2>
+    <% if streak.size > 1 %>
+      <p>Your longest writing streak lasted <b><%= streak.size %> days</b>, from
+        <%= streak.first.strftime('%B %-d') %> to <%= streak.last.strftime('%B %-d') %>.</p>
+    <% end %>
+    <div class="chart-key">
+      <select aria-label="Calendar activity">
+        <% ['Words added', 'Pages and documents created', 'Images uploaded', 'Worldbuilding changes'].each_with_index do |label, i| %>
+          <% if charts.daily.values.any? { |counts| counts[i].positive? } %>
+            <option value="<%= i %>"><%= label %></option>
+          <% end %>
+        <% end %>
+      </select>
+      <small>Less <span class="heat-key"><% 5.times do |i| %><i data-level="<%= i %>"></i><% end %></span> More</small>
+    </div>
+    <div class="year-grid" role="group" aria-label="Daily activity">
+      <% dates.each do |date| %>
+        <% if date.day == 1 %><small style="grid-column:<%= (date.yday - 1 + dates.first.wday) / 7 + 1 %>;grid-row:1"><%= date.strftime('%b') %></small><% end %>
+        <button type="button" style="grid-row:<%= date.wday + 2 %>;grid-column:<%= (date.yday - 1 + dates.first.wday) / 7 + 1 %>"
+                data-day="<%= date.strftime('%a, %B %-d') %>" data-values="<%= charts.daily.fetch(date, [0,0,0,0]).join(',') %>"></button>
+      <% end %>
+    </div>
+    <output aria-live="polite"></output>
+  </section>
+<% end %>

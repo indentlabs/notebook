@@ -222,10 +222,6 @@ class ContentController < ApplicationController
     document_ids = DocumentAnalysis.where(id: analysis_ids).pluck(:document_id)
     @documents = Document.where(id: document_ids).public_or_owned_by(current_user)
     @references = @content.incoming_page_references.visible_to(current_user)
-    @mentioning_attributes = Attribute.where(
-      attribute_field_id: @references.map(&:attribute_field_id),
-      entity_id: @references.map(&:referencing_page_id)
-    )
   end
 
   def new
@@ -813,7 +809,17 @@ class ContentController < ApplicationController
   # Saves the field named in the URL on the page named in the params, through the same
   # PageWriter the API uses. Renders an error and returns nil if the field isn't on the page.
   def write_field_from_params!(value)
-    PageWriter.new(@entity, user: current_user).write_field!(params[:field_id], value)
+    writer = PageWriter.new(@entity, user: current_user)
+    # Editor URLs identify one specific field. PageWriter also accepts labels for
+    # API clients, but a stale ID must never match another field's numeric label.
+    field = writer.fields.find { |candidate| candidate.id.to_s == params[:field_id] }
+    unless field
+      render json: { code: 'stale_field', error: 'This field is no longer available on this page.' },
+             status: :unprocessable_entity
+      return
+    end
+
+    writer.write_field!(field, value)
   rescue PageWriter::InvalidField => e
     render json: { error: e.message }, status: :unprocessable_entity
     nil

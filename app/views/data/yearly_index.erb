@@ -1,32 +1,49 @@
-<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-  <div class="mb-8">
-    <%= link_to data_vault_path, class: 'inline-flex items-center text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 mb-4', title: "Back to your Data Vault" do %>
-      <i class="material-icons mr-2">arrow_back</i>
-      <span>Back to Data Vault</span>
-    <% end %>
-    
-    <div class="bg-gradient-to-r from-blue-600 to-indigo-700 rounded-xl shadow-lg p-8 text-white">
-      <h1 class="text-4xl font-bold mb-2">Your Year in Review</h1>
-      <p class="text-blue-100 text-lg max-w-2xl">
-        Take a look back at your worldbuilding journey. Explore your activity, achievements, and the worlds you've built over the years.
-      </p>
-    </div>
-  </div>
-
-  <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-    <% @years.each do |year| %>
-      <%= link_to review_year_path(year), class: "block group" do %>
-        <div class="bg-white dark:bg-gray-800 rounded-lg shadow-md hover:shadow-lg transition-all duration-200 border-t-4 border-blue-500 p-6 text-center transform group-hover:-translate-y-1">
-          <h2 class="text-5xl font-bold text-blue-600 dark:text-blue-400 group-hover:text-blue-700 dark:group-hover:text-blue-300 transition-colors mb-2"><%= year %></h2>
-          <p class="text-gray-500 dark:text-gray-400">
-            View your activity report
-          </p>
-          <div class="mt-4 inline-flex items-center text-blue-600 dark:text-blue-400 font-medium group-hover:underline">
-            <span>Explore <%= year %></span>
-            <i class="material-icons text-sm ml-1">arrow_forward</i>
+<div id="year-review">
+  <header>
+    <%= link_to 'My data', data_vault_path %> › Year in review
+  </header>
+  <div class="folio">
+    <h1>Your years in <span style="color: <%= Universe.hex_color %>">worlds.</span></h1>
+    <p>Pick a year to revisit the people, places, and stories you created.</p>
+    <div class="editions">
+      <% @editions.each do |edition| %>
+        <% lead, title = edition.examples.first %>
+        <%= link_to review_year_path(edition.year), class: 'edition', style: review_tone(lead || Universe) do %>
+          <div class="edition-intro">
+            <% if edition.year == Date.current.year %><div class="cap">This year so far</div><% end %>
+            <h2><%= edition.year %></h2>
+            <% if lead %>
+              <div class="edition-title"><%= review_icon(lead) %><%= title %></div>
+            <% end %>
+            <p>
+              <%= [
+                (pluralize(edition.counts[Universe], 'universe') if edition.counts[Universe]),
+                (pluralize(edition.page_count, 'page') if edition.page_count.positive?),
+                (pluralize(edition.counts[Document], 'document') if edition.counts[Document])
+              ].compact.join(' · ').presence || 'Your year on Notebook.ai' %>
+            </p>
           </div>
-        </div>
+          <% if edition.photos.any? %>
+            <div class="album">
+              <% edition.photos.each do |photo| %>
+                <span class="snapshot" style="<%= review_tone(photo.content.class) %>">
+                  <%= image_tag photo.src.url(:medium), alt: '', loading: 'lazy', style: "object-position: #{photo.object_position_css}" %>
+                  <span class="label"><%= review_icon(photo.content.class) %> <%= photo.content.name %></span>
+                </span>
+              <% end %>
+            </div>
+          <% elsif edition.examples.size > 1 %>
+            <div class="edition-lines">
+              <% edition.examples.drop(1).first(3).each do |type, name| %>
+                <div style="<%= review_tone(type) %>">
+                  <%= review_icon(type) %><span><%= name %></span>
+                </div>
+              <% end %>
+            </div>
+          <% end %>
+          <div class="edition-action">Open <%= edition.year %> review <i class="material-icons" aria-hidden="true">arrow_forward</i></div>
+        <% end %>
       <% end %>
-    <% end %>
+    </div>
   </div>
 </div>

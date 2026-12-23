@@ -271,8 +271,8 @@ ActiveRecord::Schema.define(version: 2026_12_20_090000) do
     t.index ["entity_type", "entity_id", "position"], name: "index_basil_commissions_on_entity_position"
     t.index ["entity_type", "entity_id", "saved_at"], name: "basil_commissions_ees"
     t.index ["entity_type", "entity_id", "style"], name: "basil_commissions_ees2"
-    t.index ["entity_type", "entity_id"], name: "basil_commissions_ee"
     t.index ["entity_type", "entity_id", "sync_version"], name: "index_basil_commissions_on_entity_and_sync_version"
+    t.index ["entity_type", "entity_id"], name: "basil_commissions_ee"
     t.index ["entity_type", "entity_id"], name: "index_basil_commissions_on_entity"
     t.index ["job_id"], name: "index_basil_commissions_on_job_id"
     t.index ["user_id", "entity_type", "entity_id", "saved_at"], name: "basil_commissions_uees"
@@ -280,6 +280,7 @@ ActiveRecord::Schema.define(version: 2026_12_20_090000) do
     t.index ["user_id", "entity_type", "entity_id"], name: "basil_commissions_uee"
     t.index ["user_id", "saved_at"], name: "index_basil_commissions_on_user_and_saved"
     t.index ["user_id"], name: "index_basil_commissions_on_user_id"
+    t.index ["uuid"], name: "index_basil_commissions_on_uuid", unique: true
   end
 
   create_table "basil_feedbacks", force: :cascade do |t|
@@ -1427,7 +1428,7 @@ ActiveRecord::Schema.define(version: 2026_12_20_090000) do
     t.integer "folder_id"
     t.integer "cached_word_count"
     t.datetime "archived_at"
-    t.integer "status", default: 2
+    t.integer "status", default: 0
     t.string "document_password_digest"
     t.string "uuid", limit: 36
     t.bigint "sync_version"
@@ -1907,12 +1908,12 @@ ActiveRecord::Schema.define(version: 2026_12_20_090000) do
     t.string "uuid", limit: 36
     t.bigint "sync_version"
     t.index ["content_type", "content_id", "pinned"], name: "index_image_uploads_on_content_pinned"
-    t.index ["content_type", "content_id", "sync_version"], name: "index_image_uploads_on_content_and_sync_version"
     t.index ["content_type", "content_id", "position"], name: "index_image_uploads_on_content_type_and_content_id_and_position"
+    t.index ["content_type", "content_id", "sync_version"], name: "index_image_uploads_on_content_and_sync_version"
     t.index ["content_type", "content_id"], name: "index_image_uploads_on_content_type_and_content_id"
     t.index ["user_id", "content_type", "content_id"], name: "index_image_uploads_on_user_content_type_id"
-    t.index ["uuid"], name: "index_image_uploads_on_uuid", unique: true
     t.index ["user_id"], name: "index_image_uploads_on_user_id"
+    t.index ["uuid"], name: "index_image_uploads_on_uuid", unique: true
   end
 
   create_table "integration_authorizations", force: :cascade do |t|
@@ -2683,9 +2684,9 @@ ActiveRecord::Schema.define(version: 2026_12_20_090000) do
     t.string "scopes", default: "", null: false
     t.string "code_challenge"
     t.string "code_challenge_method"
-    t.string "universe_scope"
     t.datetime "created_at", null: false
     t.datetime "revoked_at"
+    t.string "universe_scope"
     t.index ["application_id"], name: "index_oauth_access_grants_on_application_id"
     t.index ["resource_owner_id"], name: "index_oauth_access_grants_on_resource_owner_id"
     t.index ["token"], name: "index_oauth_access_grants_on_token", unique: true
@@ -3367,19 +3368,6 @@ ActiveRecord::Schema.define(version: 2026_12_20_090000) do
     t.index ["uuid"], name: "index_sports_on_uuid", unique: true
   end
 
-  create_table "stripe_event_logs", force: :cascade do |t|
-    t.string "event_id"
-    t.string "event_type"
-    t.datetime "created_at", null: false
-    t.datetime "updated_at", null: false
-  end
-
-  create_table "subgroupships", force: :cascade do |t|
-    t.integer "user_id"
-    t.integer "group_id"
-    t.integer "subgroup_id"
-  end
-
   create_table "store_subscriptions", force: :cascade do |t|
     t.integer "user_id", null: false
     t.string "entitlement", null: false
@@ -3397,6 +3385,19 @@ ActiveRecord::Schema.define(version: 2026_12_20_090000) do
     t.datetime "updated_at", precision: 6, null: false
     t.index ["user_id", "entitlement"], name: "index_store_subscriptions_on_user_id_and_entitlement", unique: true
     t.index ["user_id"], name: "index_store_subscriptions_on_user_id"
+  end
+
+  create_table "stripe_event_logs", force: :cascade do |t|
+    t.string "event_id"
+    t.string "event_type"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+  end
+
+  create_table "subgroupships", force: :cascade do |t|
+    t.integer "user_id"
+    t.integer "group_id"
+    t.integer "subgroup_id"
   end
 
   create_table "subscriptions", force: :cascade do |t|
@@ -4115,7 +4116,6 @@ ActiveRecord::Schema.define(version: 2026_12_20_090000) do
     t.datetime "deleted_at"
     t.boolean "site_administrator", default: false
     t.boolean "forum_moderator", default: false
-    t.datetime "forum_guidelines_accepted_at"
     t.string "bio"
     t.string "favorite_author"
     t.string "favorite_genre"
@@ -4145,6 +4145,7 @@ ActiveRecord::Schema.define(version: 2026_12_20_090000) do
     t.datetime "confirmed_at"
     t.datetime "confirmation_sent_at"
     t.string "unconfirmed_email"
+    t.datetime "forum_guidelines_accepted_at"
     t.index ["confirmation_token"], name: "index_users_on_confirmation_token", unique: true
     t.index ["deleted_at", "username"], name: "index_users_on_deleted_at_and_username"
     t.index ["deleted_at"], name: "index_users_on_deleted_at"

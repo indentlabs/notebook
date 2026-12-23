@@ -1,314 +1,157 @@
-<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-  <div class="flex items-center mb-8">
-    <%= link_to data_vault_path, class: 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 mr-3', title: "Back to your Data Vault" do %>
-      <i class="material-icons">arrow_back</i>
-    <% end %>
-    <h1 class="text-3xl font-bold text-gray-700 dark:text-white">Your year in review: <%= @year %></h1>
-  </div>
-
-  <% if current_user.created_at.year == @year %>
-    <div class="bg-white dark:bg-gray-800 rounded-lg shadow-md mb-12">
-      <div class="p-6">
-        <div class="flex items-start">
-          <i class="material-icons text-orange-500 text-4xl mr-4">cake</i>
-          <div>
-            <h2 class="text-xl font-semibold text-gray-800 dark:text-white mb-2">
-              You signed up to Notebook.ai on <%= current_user.created_at.strftime("%B %d of this year, a very fine %A") %>!
-            </h2>
-            <p class="text-gray-600 dark:text-gray-300">
-              Thank you so much for finding and enjoying the site. It's been a pleasure to build over the years;
-              I hope it's been as helpful for your worldbuilding as it has been for mine!
-            </p>
-          </div>
-        </div>
-      </div>
-    </div>
-  <% end %>
-
-  <% if @earliest_page %>
-    <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-16">
-      <div class="md:col-span-1">
-        <div class="bg-white dark:bg-gray-800 rounded-lg shadow-md p-6">
-          <div class="flex items-start mb-4">
-            <i class="material-icons <%= @earliest_page.class.text_color %> text-3xl mr-3">
-              <%= @earliest_page.class.icon %>
-            </i>
-            <h2 class="text-xl font-semibold text-gray-800 dark:text-white">
-              It all started with <%= @earliest_page.name %>...
-            </h2>
-          </div>
-          <p class="text-gray-600 dark:text-gray-300">
-            The first notebook page you created this year was <%= @earliest_page.name %>,
-            which you created on <%= @earliest_page.created_at.strftime("%B %d") %>. What a good omen for
-            things to come!
+<% review = @review %>
+<% first = review.first_creation %>
+<% covers = review.cover_photos %>
+<% album = review.photos - covers %>
+<div id="year-review">
+  <header>
+    <%= link_to 'My data', data_vault_path %> › <%= link_to 'Year in review', year_in_review_path %>
+    <select aria-label="Review year" x-data @change="window.location.assign($event.target.value)">
+      <%= options_for_select(@years.to_a.reverse.map { |year| [year, review_year_path(year)] }, review_year_path(@year)) %>
+    </select>
+  </header>
+  <div class="folio">
+    <div class="review-cover">
+      <div>
+        <div class="cap">The <%= @year %> edition</div>
+        <h1>Your year<br>in <span style="color: <%= Universe.hex_color %>">worlds.</span></h1>
+        <% if first %>
+          <p>It started with <%= link_to first.try(:name).presence || first.try(:title).presence || 'an untitled page', first, class: 'font-bold' %>
+            on <%= first.created_at.strftime('%B %-d') %>.
+            <% if review.pages[Character] && review.pages[Location] %>
+              You imagined <%= pluralize(review.pages[Character], 'character') %> and
+              <%= pluralize(review.pages[Location], 'place') %> to explore.
+            <% end %>
           </p>
-        </div>
-      </div>
-      
-      <div class="md:col-span-2">
-        <div class="bg-white dark:bg-gray-800 rounded-lg shadow-md overflow-hidden hover:shadow-lg transition-shadow duration-200">
-          <div class="flex flex-col sm:flex-row">
-            <div class="sm:w-1/3">
-              <%= link_to @earliest_page do %>
-                <%= content_image_tag @earliest_page, :card, include_private: true, class: "w-full h-full object-cover" %>
-              <% end %>
-            </div>
-            <div class="sm:w-2/3 p-6">
-              <h3 class="text-xl font-semibold text-gray-800 dark:text-white mb-2"><%= @earliest_page.name %></h3>
-              <p class="text-gray-600 dark:text-gray-300 mb-4">
-                First created <%= time_ago_in_words @earliest_page.created_at %> ago
-                and last updated <%= time_ago_in_words @earliest_page.updated_at %> ago.
-              </p>
-              <div class="mt-auto">
-                <%= link_to "View #{@earliest_page.name}", @earliest_page, class: "#{@earliest_page.class.text_color} hover:underline font-medium" %>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  <% end %>
-
-  <% if @created_content['Universe'].any? %>
-    <div class="mb-16">
-      <%= render partial: 'content/components/parallax_header', locals: { content_type: 'Universe', content_class: Universe, image_only: true } %>
-      
-      <div class="bg-white dark:bg-gray-800 rounded-lg shadow-md p-6 mb-6">
-        <div class="flex items-start">
-          <i class="material-icons <%= Universe.text_color %> text-4xl mr-4"><%= Universe.icon %></i>
-          <div>
-            <h2 class="text-xl font-semibold text-gray-800 dark:text-white mb-2">
-              You started creating <%= pluralize @created_content['Universe'].count, 'new universe' %> in <%= @year %>!
-            </h2>
-            <p class="text-gray-600 dark:text-gray-300">
-              That's awesome!
-              <% if @created_content['Universe'].count > 1 %>
-                More than one is more than most! You must be great at multi-tasking!
-              <% end %>
-            </p>
-          </div>
-        </div>
-      </div>
-      
-      <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-        <% @created_content['Universe'].each do |universe| %>
-          <%= link_to universe, class: "block group" do %>
-            <div class="bg-<%= Universe.color %> text-white rounded-lg shadow-md p-4 hover:shadow-lg transition-shadow duration-200">
-              <div class="flex items-center">
-                <i class="material-icons mr-2 group-hover:scale-110 transition-transform"><%= Universe.icon %></i>
-                <span class="font-medium"><%= universe.name %></span>
-              </div>
-            </div>
-          <% end %>
+        <% end %>
+        <% if @year == current_user.created_at.year %>
+          <p>You joined Notebook.ai on <%= current_user.created_at.strftime('%B %-d, %Y') %>.</p>
         <% end %>
       </div>
-    </div>
-  <% end %>
-
-  <% if @total_created_non_universe_content > 0 %>
-    <div class="mb-16">
-      <div class="bg-white dark:bg-gray-800 rounded-lg shadow-md p-6 mb-6">
-        <div class="flex items-start mb-4">
-          <i class="material-icons text-blue-600 dark:text-blue-400 text-4xl mr-4">dashboard</i>
-          <div>
-            <h2 class="text-xl font-semibold text-gray-800 dark:text-white mb-2">
-              In your worlds, you created
-              <%= pluralize @total_created_non_universe_content, 'notebook pages' %>
-              this year!
-            </h2>
-            <p class="text-gray-600 dark:text-gray-300">
-              That's a big deal! Fictitious worlds can be extremely hard and complex to create.
-              Filling out worldbuilding pages is just the first step to make the world in your head a reality.
-              The more you create and flesh out, the richer your world becomes!
-            </p>
-          </div>
+      <% if covers.any? %>
+        <div class="album">
+          <% covers.each do |photo| %><%= review_photo(photo) %><% end %>
         </div>
-        
-        <p class="text-gray-700 dark:text-gray-300 font-medium mb-4">In all, you created...</p>
-        
-        <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 mb-6">
-          <% Rails.application.config.content_types[:all_non_universe].each do |content_type| %>
-            <% next if @created_content[content_type.name].count.zero? %>
-            <div class="bg-<%= content_type.color %> rounded-lg shadow-md p-4 text-center">
-              <div class="mb-2">
-                <% icon_count = [@created_content[content_type.name].count, 4].min %>
-                <% icon_count.times do %>
-                  <i class="material-icons text-white inline-block mx-1">
-                    <%= content_type.icon %>
-                  </i>
+      <% elsif first %>
+        <%= review_note(first, "Your first creation of #{@year}") %>
+      <% else %>
+        <%= link_to 'Explore another year →', year_in_review_path %>
+      <% end %>
+    </div>
+
+    <div class="stats">
+      <div style="<%= review_tone(Universe) %>"><strong><%= review.universes.size %></strong>New <%= 'universe'.pluralize(review.universes.size) %></div>
+      <div style="--c: #348be4"><strong><%= number_with_delimiter(review.pages.values.sum) %></strong>Notebook pages</div>
+      <div style="<%= review_tone(Document) %>"><strong><%= review.documents.size %></strong>Documents started</div>
+      <div style="<%= review_tone(Document) %>"><strong><%= number_with_delimiter(review.words) %></strong>Words written</div>
+    </div>
+
+    <%= render "review_calendar", charts: review.charts %>
+
+    <% if review.highlights.any? || review.universes.any? %>
+      <section>
+        <div class="cap" style="<%= review_tone(Universe) %>">Worldbuilding</div>
+        <h2>A few names from your notebook</h2>
+        <div class="tiles">
+          <% review.highlights.each do |page| %>
+            <% created = page.created_at.strftime(page.created_at.year == @year ? 'Created %B %-d' : 'Created %B %-d, %Y') %>
+            <% days = review.charts.active_days(page) %>
+            <%= review_note(page, days.positive? ? "#{created} · #{pluralize(days, 'active day')} in #{@year}" : created) %>
+          <% end %>
+        </div>
+        <%= render 'review_composition', review: review if review.pages.any? %>
+        <% if review.universes.any? %>
+          <details <%= 'open' if review.universes.size <= 3 %>>
+            <summary><%= pluralize(review.universes.size, 'new universe') %></summary>
+            <div class="chips">
+              <% review.universes.each do |world| %>
+                <%= link_to world, class: 'pill', style: review_tone(Universe) do %>
+                  <%= review_icon(Universe) %><%= world.name.presence || 'Untitled universe' %>
                 <% end %>
-              </div>
-              <div class="text-white font-medium">
-                <%= pluralize @created_content[content_type.name].count, content_type.name %>
-              </div>
+              <% end %>
             </div>
+          </details>
+        <% end %>
+      </section>
+    <% end %>
+
+    <% if review.pages.any? %>
+      <%= render 'review_trend', charts: review.charts, growth: true %>
+      <%= render 'review_constellation', review: review if review.constellation.nodes.any? %>
+    <% end %>
+
+    <% if review.words.positive? || review.previous_words.to_i.positive? %>
+      <%= render 'review_trend', charts: review.charts, growth: false %>
+    <% end %>
+    <% if review.words.positive? || review.documents.any? %>
+      <%= render 'review_writing', review: review %>
+    <% end %>
+
+    <%= render 'review_ranking', ranking: review.charts.revisited %>
+
+    <% if review.upload_count.positive? %>
+      <section>
+        <div class="cap">Photo album</div>
+        <h2>Your worlds in pictures</h2>
+        <p>You added <%= pluralize(review.upload_count, 'image') %> to your notebook.</p>
+        <div class="wall">
+          <% album.first(8).each do |photo| %><%= review_photo(photo) %><% end %>
+        </div>
+        <% if album.size > 8 %>
+          <details>
+            <summary>More from the album</summary>
+            <div class="wall">
+              <% album.drop(8).each do |photo| %><%= review_photo(photo) %><% end %>
+            </div>
+          </details>
+        <% end %>
+      </section>
+    <% end %>
+
+    <% if review.collections.any? || review.published.any? || (review.topics + review.posts + review.shares).positive? %>
+      <section>
+        <div class="cap" style="<%= review_tone(PageCollection) %>">Community highlights</div>
+        <% if review.published.any? %>
+          <h2><%= pluralize(review.accepted.count, 'submission') %> featured in <%= pluralize(review.published.size, 'collection') %>.</h2>
+          <div class="tiles">
+            <% review.published.each do |collection| %><%= review_note(collection, 'Featuring your work') %><% end %>
+          </div>
+        <% else %>
+          <h2>Beyond your notebook</h2>
+        <% end %>
+        <div class="chips">
+          <% if review.shares.positive? %>
+            <span class="pill" style="<%= review_tone(ContentPageShare) %>"><%= review_icon(ContentPageShare) %><%= pluralize(review.shares, 'page share') %></span>
+          <% end %>
+          <% if review.topics.positive? || review.posts.positive? %>
+            <small><%= pluralize(review.topics, 'discussion') %> started · <%= pluralize(review.posts, 'forum post') %></small>
           <% end %>
         </div>
-        
-        <div class="text-right text-gray-700 dark:text-gray-300">
-          <div class="flex items-center justify-end">
-            <i class="material-icons mr-2">upload</i>
-            <span>You also uploaded <%= pluralize @created_content['ImageUpload'].count, 'image' %> to your notebook pages this year!</span>
-          </div>
-        </div>
-      </div>
-    </div>
-  <% end %>
-
-  <% if @created_content['Document'].any? %>
-    <div class="mb-16">
-      <%= render partial: 'content/components/parallax_header', locals: { content_type: 'Document', content_class: Document, image_only: true } %>
-
-      <div class="bg-white dark:bg-gray-800 rounded-lg shadow-md p-6 mb-6">
-        <div class="flex items-start">
-          <i class="material-icons <%= Document.text_color %> text-4xl mr-4"><%= Document.icon %></i>
-          <div>
-            <h2 class="text-xl font-semibold text-gray-800 dark:text-white mb-2">
-              You started writing <%= pluralize @created_content['Document'].count, 'document' %> in <%= @year %>!
-            </h2>
-            <p class="text-gray-600 dark:text-gray-300">
-              Sometimes it can be hard to stare down that blank sheet... but you seem to be entirely unphased!
-            </p>
-          </div>
-        </div>
-      </div>
-
-      <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-        <% @created_content['Document'].each do |document| %>
-          <%= link_to document_path(document), class: "block group" do %>
-            <div class="bg-<%= Document.color %> text-white rounded-lg shadow-md p-4 hover:shadow-lg transition-shadow duration-200">
-              <div class="flex items-center">
-                <i class="material-icons mr-2 group-hover:scale-110 transition-transform"><%= Document.icon %></i>
-                <span class="font-medium truncate"><%= document.title %></span>
-              </div>
+        <% if review.collections.any? %>
+          <details open>
+            <summary><%= pluralize(review.collections.size, 'collection') %> you created</summary>
+            <div class="chips">
+              <% review.collections.each do |collection| %>
+                <%= link_to collection.title, collection, class: 'pill', style: review_tone(PageCollection) %>
+              <% end %>
             </div>
-          <% end %>
+          </details>
+        <% end %>
+      </section>
+    <% end %>
+    <%= render 'review_history', history: review.charts.history %>
+    <footer>
+      <% review.pages.each_key do |type| %><span style="background: <%= type.hex_color %>"></span><% end %>
+      <h2>Which page would you open again?</h2>
+      <p>Thanks for sharing your imagination with us.</p>
+      <div class="flex flex-wrap justify-center gap-3">
+        <% if @year > @years.first %>
+          <%= link_to "← Revisit #{@year - 1}", review_year_path(@year - 1), class: 'revisit' %>
+        <% end %>
+        <%= link_to 'All years', year_in_review_path, class: 'revisit' %>
+        <% if @year < @years.last %>
+          <%= link_to "Revisit #{@year + 1} →", review_year_path(@year + 1), class: 'revisit' %>
         <% end %>
       </div>
-    </div>
-  <% end %>
-
-  <% if @words_written > 0 %>
-    <div class="mb-16">
-      <div class="bg-blue-600 text-white rounded-lg shadow-md p-8 text-center">
-        <h2 class="text-2xl font-bold mb-4">All in all, you wrote</h2>
-        <div class="text-8xl font-bold mb-4"><%= number_with_delimiter @words_written %></div>
-        <h2 class="text-2xl font-bold mb-2">words in Notebook.ai this year!</h2>
-        <div class="text-blue-100">Good job!</div>
-      </div>
-    </div>
-  <% end %>
-
-  <% if @created_content['Thredded::Topic'].any? || @created_content['Thredded::Post'].any? || @created_content['ContentPageShare'].any? %>
-    <div class="mb-16">
-      <%= render partial: 'content/components/parallax_header', locals: { content_type: 'Discussion', content_class: Document, image_only: true } %>
-
-      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div>
-          <div class="bg-white dark:bg-gray-800 rounded-lg shadow-md p-6 h-full">
-            <div class="flex items-start mb-4">
-              <i class="material-icons text-blue-600 dark:text-blue-400 text-3xl mr-3">forum</i>
-              <h2 class="text-xl font-semibold text-gray-800 dark:text-white">
-                You're a social bee!
-              </h2>
-            </div>
-            <p class="text-gray-600 dark:text-gray-300">
-              You seem to strike a good balance between working alone and with others.
-            </p>
-          </div>
-        </div>
-        
-        <div>
-          <div class="bg-white dark:bg-gray-800 rounded-lg shadow-md border-t-4 border-blue-500 p-6 text-center mb-6">
-            <p class="text-gray-700 dark:text-gray-300 mb-2">This year, you created</p>
-            <%= link_to thredded_path, class: "block" do %>
-              <div class="text-5xl font-bold text-blue-600 dark:text-blue-400 mb-2"><%= @created_content['Thredded::Topic'].count %></div>
-            <% end %>
-            <p class="text-gray-700 dark:text-gray-300"><%= 'discussion topic'.pluralize @created_content['Thredded::Topic'].count %> on the forums.</p>
-          </div>
-          
-          <div class="bg-white dark:bg-gray-800 rounded-lg shadow-md border-t-4 border-<%= ContentPageShare.hex_color %> p-6 text-center">
-            <p class="text-gray-700 dark:text-gray-300 mb-2">You shared your worldbuilding progress</p>
-            <%= link_to stream_path, class: "block" do %>
-              <div class="text-5xl font-bold <%= ContentPageShare.text_color %> mb-2"><%= @created_content['ContentPageShare'].count %></div>
-            <% end %>
-            <p class="text-gray-700 dark:text-gray-300"><%= 'time'.pluralize @created_content['ContentPageShare'].count %> with your followers.</p>
-          </div>
-        </div>
-        
-        <div>
-          <div class="bg-white dark:bg-gray-800 rounded-lg shadow-md border-t-4 border-blue-500 p-6 text-center h-full">
-            <p class="text-gray-700 dark:text-gray-300 mb-2">and you replied to discussions</p>
-            <%= link_to thredded_path, class: "block" do %>
-              <div class="text-5xl font-bold text-blue-600 dark:text-blue-400 mb-2"><%= @created_content['Thredded::Post'].count %></div>
-            <% end %>
-            <p class="text-gray-700 dark:text-gray-300"><%= 'time'.pluralize @created_content['Thredded::Post'].count %>!</p>
-          </div>
-        </div>
-      </div>
-    </div>
-  <% end %>
-
-  <% if @created_content['PageCollection'].any? || @publish_rate > 0 %>
-    <div class="mb-16">
-      <%= render partial: 'content/components/parallax_header', locals: { content_type: 'PageCollection', content_class: PageCollection, image_only: true } %>
-      
-      <% if @created_content['PageCollection'].any? %>
-        <div class="bg-white dark:bg-gray-800 rounded-lg shadow-md p-6 mb-6">
-          <div class="flex items-start">
-            <i class="material-icons <%= PageCollection.text_color %> text-4xl mr-4"><%= PageCollection.icon %></i>
-            <h2 class="text-xl font-semibold text-gray-800 dark:text-white">
-              You created <%= pluralize @created_content['PageCollection'].count, 'new Collection' %> in <%= @year %>!
-            </h2>
-          </div>
-        </div>
-        
-        <div class="mb-12">
-          <%= render partial: 'page_collections/collection_grid', locals: { collection_list: @created_content['PageCollection'], title: "Your #{@year} Collections" } %>
-        </div>
-      <% end %>
-
-      <% if @publish_rate > 0 %>
-        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <div>
-            <div class="bg-white dark:bg-gray-800 rounded-lg shadow-md p-6">
-              <div class="flex items-start mb-4">
-                <i class="material-icons <%= PageCollection.text_color %> text-3xl mr-3">
-                  <%= PageCollection.icon %>
-                </i>
-                <h2 class="text-xl font-semibold text-gray-800 dark:text-white">
-                  You were published in <%= pluralize @published_collections.count, 'Collection' %> this year!
-                </h2>
-              </div>
-              <p class="text-gray-600 dark:text-gray-300 mb-2">
-                You managed a <span class="font-bold"><%= (@publish_rate * 100 + 0.5).to_i %>%</span> acceptance rate when submitting to a Collection!
-              </p>
-              <p class="text-gray-600 dark:text-gray-300">
-                Congratulations on being awesome!
-              </p>
-            </div>
-          </div>
-          
-          <div class="lg:col-span-2">
-            <%= render partial: 'page_collections/collection_grid', locals: { collection_list: @published_collections, title: "Collections highlighting #{current_user.display_name}'s work" } %>
-          </div>
-        </div>
-      <% end %>
-    </div>
-  <% end %>
-
-  <div class="bg-white dark:bg-gray-800 rounded-lg shadow-md p-6 mb-8">
-    <div class="flex items-start mb-4">
-      <i class="material-icons text-blue-600 dark:text-blue-400 text-4xl mr-4">date_range</i>
-      <h2 class="text-xl font-semibold text-gray-800 dark:text-white">
-        <%= @year %> was a productive year for you!
-      </h2>
-    </div>
-    <p class="text-gray-600 dark:text-gray-300 mb-4">
-      Thanks for spending it on Notebook.ai. I can't wait to see what you accomplish in <%= @year + 1 %>! :)
-    </p>
-    <p class="text-right text-gray-700 dark:text-gray-400 italic">
-      &mdash; Andrew
-    </p>
+    </footer>
   </div>
 </div>
