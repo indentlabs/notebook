@@ -3,8 +3,9 @@
 #
 # Only PRs with the "preview" label have an environment (see
 # preview_environment.yml), at https://notebook-notebook-pr-<number>.up.railway.app,
-# and Railway deploys each push there after the Tests workflow passes. This
-# workflow starts when Tests finishes, skips PRs without the label,
+# and Railway deploys there once the checks on a commit pass. This workflow
+# starts when Tests or Preview environment finishes, skips PRs without the
+# label,
 # waits for that environment to serve the PR's latest commit (the X-Release
 # header, see config/initializers/release_header.rb), runs
 # script/smoke_check.rb against it, and reports the result on the PR as the
@@ -22,7 +23,9 @@ name: Staging smoke check
 
 on:
   workflow_run:
-    workflows: [Tests]
+    # Tests: a push to a PR that has a preview. Preview environment: the
+    # label was just added (Railway deploys once that run finishes).
+    workflows: [Tests, Preview environment]
     types: [completed]
 
 permissions:
@@ -52,14 +55,16 @@ jobs:
         GH_TOKEN: ${{ github.token }}
         PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
       run: |
-        labels=$(curl -sS --fail --max-time 20 \
+        pr=$(curl -sS --fail --max-time 20 \
           -H "Authorization: Bearer $GH_TOKEN" \
           -H "Accept: application/vnd.github+json" \
-          "https://api.github.com/repos/${{ github.repository }}/issues/$PR_NUMBER/labels")
-        if jq -e 'any(.[]; .name == "preview")' <<<"$labels" > /dev/null; then
+          "https://api.github.com/repos/${{ github.repository }}/pulls/$PR_NUMBER")
+        # Closed PRs (and ones whose label just came off) have had their
+        # environment deleted.
+        if jq -e '.state == "open" and any(.labels[]; .name == "preview")' <<<"$pr" > /dev/null; then
           echo "preview=true" >> "$GITHUB_OUTPUT"
         else
-          echo "PR #$PR_NUMBER has no preview label, so no Railway environment to check."
+          echo "PR #$PR_NUMBER is closed or has no preview label, so there's no Railway environment to check."
         fi
 
   smoke:

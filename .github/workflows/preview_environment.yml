@@ -2,9 +2,14 @@
 #
 # Add the "preview" label to a PR and this workflow creates a Railway
 # environment for it (https://notebook-notebook-pr-<number>.up.railway.app),
-# deploys the PR's branch there, and comments on the PR once it's up. Later
-# pushes to the PR deploy on their own, after the tests pass. Removing the
-# label or closing the PR deletes the environment.
+# points it at the PR's branch and comments the link. Railway deploys the
+# branch there once the checks on the commit pass, and later pushes the same
+# way. Removing the label or closing the PR deletes the environment.
+#
+# It doesn't wait for the deploy itself: Railway waits for every check on the
+# commit to finish, this workflow's included, so waiting here would deadlock.
+# The Staging smoke check (staging_smoke.yml) does the waiting, from outside
+# the PR's checks, and crawls the preview once it's up.
 #
 # Railway's own automatic PR environments must stay off (Railway project
 # settings → Environments → "Enable PR Environments"), or every PR gets one
@@ -53,7 +58,7 @@ jobs:
       ((github.event.action == 'labeled' && github.event.label.name == 'preview') ||
        (github.event.action == 'reopened' && contains(github.event.pull_request.labels.*.name, 'preview')))
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 10
     env:
       RAILWAY_API_TOKEN: ${{ secrets.RAILWAY_API_TOKEN }}
       BRANCH: ${{ github.event.pull_request.head.ref }}
@@ -151,51 +156,15 @@ jobs:
           "$(jq -n --arg e "$env_id" --arg s "$RAILWAY_SERVICE_ID" --arg c "$HEAD_SHA" '{e: $e, s: $s, c: $c}')" > /dev/null
         echo "Started a deploy of $HEAD_SHA."
 
-    - name: Wait for it to serve the PR's commit
-      id: wait
-      env:
-        ENV_ID: ${{ steps.deploy.outputs.env_id }}
-      run: |
-        source "$RUNNER_TEMP/railway.sh"
-        # Every response names the commit it runs in an X-Release header
-        # (config/initializers/release_header.rb).
-        deadline=$((SECONDS + 35 * 60))
-        while [ $SECONDS -lt $deadline ]; do
-          release=$(curl -s -o /dev/null -D - --max-time 20 "https://$DOMAIN/help" | tr -d '\r' | awk -F': ' 'tolower($1)=="x-release"{print $2}')
-          if [ "$release" = "$HEAD_SHA" ]; then
-            echo "https://$DOMAIN is serving $HEAD_SHA"
-            exit 0
-          fi
-          # Stop early if Railway gave up on this commit, e.g. skipped it
-          # because a check failed.
-          latest=$(latest_deployment "$ENV_ID" || echo null)
-          status=$(jq -r '.status // empty' <<<"$latest")
-          if [ "$(jq -r '.meta.commitHash // empty' <<<"$latest")" = "$HEAD_SHA" ] &&
-             [[ "$status" =~ ^(SKIPPED|FAILED|CRASHED|REMOVED)$ ]]; then
-            if [ "$status" = SKIPPED ]; then
-              echo "reason=Railway skipped this commit, usually because a check on it failed." >> "$GITHUB_OUTPUT"
-            else
-              echo "reason=Railway's deploy of this commit ended as $status." >> "$GITHUB_OUTPUT"
-            fi
-            echo "::error::Railway's deploy of $HEAD_SHA ended as $status."
-            exit 1
-          fi
-          echo "Waiting for https://$DOMAIN to serve $HEAD_SHA (now: ${release:-not up yet}; deploy: ${status:-none yet})"
-          sleep 30
-        done
-        echo "::error::https://$DOMAIN didn't serve $HEAD_SHA within 35 minutes. Check the $ENV_NAME environment's deploy on Railway."
-        exit 1
-
     - name: Comment the link on the pull request
       if: always()
       env:
         RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        REASON: ${{ steps.wait.outputs.reason }}
       run: |
         if [ "${{ job.status }}" = success ]; then
-          body="Preview is up at https://$DOMAIN (commit ${HEAD_SHA:0:7}). Later pushes deploy there once the tests pass. Remove the \`$LABEL\` label or close the PR to delete it."
+          body="Preview environment is ready: https://$DOMAIN. Railway deploys ${HEAD_SHA:0:7} there once the other checks on it pass (its \`Notebook.ai Feature Review\` status shows when it's live), and later pushes the same way. Remove the \`$LABEL\` label or close the PR to delete it."
         else
-          body="The preview at https://$DOMAIN didn't come up. ${REASON:+$REASON }See [the workflow run]($RUN_URL) and the \`$ENV_NAME\` environment on Railway. Pushes still deploy there once the tests pass; remove and re-add the \`$LABEL\` label to retry this commit."
+          body="Couldn't set up the preview environment. See [the workflow run]($RUN_URL). Remove and re-add the \`$LABEL\` label to try again."
         fi
         curl -sS -X POST \
           -H "Authorization: Bearer $GH_TOKEN" \
