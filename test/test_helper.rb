@@ -13,6 +13,15 @@ Minitest::Reporters.use! [Minitest::Reporters::DefaultReporter.new]
 require_relative "../config/environment"
 require "rails/test_help"
 
+# schema.rb doesn't record Postgres sequences, so a test database loaded from it
+# lacks the one offline sync numbers changes with (production's comes from its
+# migration). Make it now, outside any test's transaction, so it isn't rolled
+# back after the first test. Start it past 1 like a live database, so the first
+# synced row of a run isn't version 1.
+if ActiveRecord::Base.connection.adapter_name =~ /postg/i
+  ActiveRecord::Base.connection.execute("CREATE SEQUENCE IF NOT EXISTS #{SyncVersion::SEQUENCE} START WITH 1000")
+end
+
 class ActiveSupport::TestCase
   # Run tests in parallel with specified workers
   # parallelize(workers: :number_of_processors) # Temporarily disabled to fix test issues
