@@ -2,9 +2,14 @@
 #
 # Add the "preview" label to a PR and this workflow creates a Railway
 # environment for it (https://notebook-notebook-pr-<number>.up.railway.app),
-# deploys the PR's branch there, and comments on the PR once it's up. Later
-# pushes to the PR deploy on their own, after the tests pass. Removing the
-# label or closing the PR deletes the environment.
+# points it at the PR's branch and comments the link. Railway deploys the
+# branch there once the checks on the commit pass, and later pushes the same
+# way. Removing the label or closing the PR deletes the environment.
+#
+# It doesn't wait for the deploy itself: Railway waits for every check on the
+# commit to finish, this workflow's included, so waiting here would deadlock.
+# The Staging smoke check (staging_smoke.yml) does the waiting, from outside
+# the PR's checks, and crawls the preview once it's up.
 #
 # Railway's own automatic PR environments must stay off (Railway project
 # settings → Environments → "Enable PR Environments"), or every PR gets one
@@ -53,43 +58,61 @@ jobs:
       ((github.event.action == 'labeled' && github.event.label.name == 'preview') ||
        (github.event.action == 'reopened' && contains(github.event.pull_request.labels.*.name, 'preview')))
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 10
     env:
       RAILWAY_API_TOKEN: ${{ secrets.RAILWAY_API_TOKEN }}
       BRANCH: ${{ github.event.pull_request.head.ref }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
       GH_TOKEN: ${{ github.token }}
     steps:
-    - name: Create the Railway environment and deploy the branch
+    - name: Set up the Railway API helper
       run: |
-        set -euo pipefail
         if [ -z "$RAILWAY_API_TOKEN" ]; then
           echo "::error::The RAILWAY_API_TOKEN Actions secret isn't set, so there's no way to create the environment."
           exit 1
         fi
-
-        # gql QUERY [VARIABLES_JSON] prints the response's data, or fails
-        # with Railway's error message.
+        # gql QUERY [VARIABLES_JSON] prints the response's data, or prints
+        # Railway's error to stderr and fails.
+        cat > "$RUNNER_TEMP/railway.sh" <<'SH'
         gql() {
           local body response
           body=$(jq -n --arg q "$1" --argjson v "${2:-null}" '{query: $q, variables: $v}')
-          response=$(curl -sS --fail-with-body --max-time 60 "$RAILWAY_API" \
-            -H "Authorization: Bearer $RAILWAY_API_TOKEN" \
-            -H "Content-Type: application/json" \
-            -d "$body") || { echo "::error::Railway API request failed: $response"; return 1; }
+          if ! response=$(curl -sS --fail-with-body --max-time 60 "$RAILWAY_API" \
+              -H "Authorization: Bearer $RAILWAY_API_TOKEN" \
+              -H "Content-Type: application/json" \
+              -d "$body"); then
+            echo "Railway API request failed: $response" >&2
+            return 1
+          fi
           if [ "$(jq '.errors | length' <<<"$response")" != 0 ]; then
-            echo "::error::Railway API error: $(jq -c '.errors' <<<"$response")"
+            echo "Railway API error: $(jq -c '.errors' <<<"$response")" >&2
             return 1
           fi
           jq '.data' <<<"$response"
         }
+        environment_id() {
+          gql 'query($p: String!) { environments(projectId: $p) { edges { node { id name } } } }' \
+            "$(jq -n --arg p "$RAILWAY_PROJECT_ID" '{p: $p}')" |
+            jq -r --arg n "$ENV_NAME" '[.environments.edges[].node | select(.name == $n)][0].id // empty'
+        }
+        # Prints {id, status, meta} of the service's latest deployment there,
+        # or null.
+        latest_deployment() {
+          gql 'query($p: String!, $e: String!, $s: String!) { deployments(first: 1, input: {projectId: $p, environmentId: $e, serviceId: $s}) { edges { node { id status meta } } } }' \
+            "$(jq -n --arg p "$RAILWAY_PROJECT_ID" --arg e "$1" --arg s "$RAILWAY_SERVICE_ID" '{p: $p, e: $e, s: $s}')" |
+            jq -c '.deployments.edges[0].node'
+        }
+        SH
 
-        env_id=$(gql 'query($p: String!) { environments(projectId: $p) { edges { node { id name } } } }' \
-          "$(jq -n --arg p "$RAILWAY_PROJECT_ID" '{p: $p}')" |
-          jq -r --arg n "$ENV_NAME" '[.environments.edges[].node | select(.name == $n)][0].id // empty')
+    - name: Create the Railway environment and deploy the branch
+      id: deploy
+      run: |
+        set -euo pipefail
+        source "$RUNNER_TEMP/railway.sh"
 
+        env_id=$(environment_id)
         if [ -n "$env_id" ]; then
-          echo "$ENV_NAME already exists ($env_id); deploying $HEAD_SHA to it."
+          echo "$ENV_NAME already exists ($env_id)."
         else
           env_id=$(gql 'mutation($i: EnvironmentCreateInput!) { environmentCreate(input: $i) { id } }' \
             "$(jq -n --arg p "$RAILWAY_PROJECT_ID" --arg n "$ENV_NAME" '{i: {projectId: $p, name: $n}}')" |
@@ -114,39 +137,24 @@ jobs:
           gql 'mutation($e: String!, $p: EnvironmentConfig!) { environmentPatchCommit(environmentId: $e, patch: $p, commitMessage: "Preview for a pull request") }' \
             "$(jq -n --arg e "$env_id" --argjson p "$patch" '{e: $e, p: $p}')" > /dev/null
           echo "Configured $ENV_NAME to deploy $BRANCH at https://$DOMAIN"
-          # Committing the settings usually starts a deploy of the branch.
-          # Give it a moment to show up before deploying ourselves.
-          sleep 20
         fi
+        echo "env_id=$env_id" >> "$GITHUB_OUTPUT"
 
-        latest=$(gql 'query($e: String!, $s: String!) { serviceInstance(environmentId: $e, serviceId: $s) { latestDeployment { id status meta } } }' \
-          "$(jq -n --arg e "$env_id" --arg s "$RAILWAY_SERVICE_ID" '{e: $e, s: $s}')" |
-          jq -c '.serviceInstance.latestDeployment')
-        if [ "$(jq -r '.meta.commitHash // empty' <<<"$latest")" = "$HEAD_SHA" ] &&
-           ! jq -e '.status | IN("FAILED","CRASHED","REMOVED","SKIPPED")' <<<"$latest" > /dev/null; then
-          echo "Railway is already deploying $HEAD_SHA: $latest"
-        else
-          gql 'mutation($e: String!, $s: String!, $c: String!) { serviceInstanceDeployV2(environmentId: $e, serviceId: $s, commitSha: $c) }' \
-            "$(jq -n --arg e "$env_id" --arg s "$RAILWAY_SERVICE_ID" --arg c "$HEAD_SHA" '{e: $e, s: $s, c: $c}')" > /dev/null
-          echo "Started a deploy of $HEAD_SHA."
-        fi
-
-    - name: Wait for it to serve the PR's commit
-      run: |
-        # Every response names the commit it runs in an X-Release header
-        # (config/initializers/release_header.rb).
-        deadline=$((SECONDS + 35 * 60))
-        while [ $SECONDS -lt $deadline ]; do
-          release=$(curl -s -o /dev/null -D - --max-time 20 "https://$DOMAIN/help" | tr -d '\r' | awk -F': ' 'tolower($1)=="x-release"{print $2}')
-          if [ "$release" = "$HEAD_SHA" ]; then
-            echo "https://$DOMAIN is serving $HEAD_SHA"
+        # Committing the settings starts a deploy of the branch, about a
+        # minute later (it then waits for the tests). Wait up to 3 minutes for
+        # one of this commit; otherwise (an environment that already existed,
+        # say) start it ourselves.
+        for _ in $(seq 18); do
+          latest=$(latest_deployment "$env_id" || echo null)
+          if [ "$(jq -r '.meta.commitHash // empty' <<<"$latest")" = "$HEAD_SHA" ]; then
+            echo "Railway is deploying $HEAD_SHA: $latest"
             exit 0
           fi
-          echo "Waiting for https://$DOMAIN to serve $HEAD_SHA (now: ${release:-not up yet})"
-          sleep 30
+          sleep 10
         done
-        echo "::error::https://$DOMAIN didn't serve $HEAD_SHA within 35 minutes. Check the $ENV_NAME environment's deploy on Railway."
-        exit 1
+        gql 'mutation($e: String!, $s: String!, $c: String!) { serviceInstanceDeployV2(environmentId: $e, serviceId: $s, commitSha: $c) }' \
+          "$(jq -n --arg e "$env_id" --arg s "$RAILWAY_SERVICE_ID" --arg c "$HEAD_SHA" '{e: $e, s: $s, c: $c}')" > /dev/null
+        echo "Started a deploy of $HEAD_SHA."
 
     - name: Comment the link on the pull request
       if: always()
@@ -154,9 +162,9 @@ jobs:
         RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       run: |
         if [ "${{ job.status }}" = success ]; then
-          body="Preview is up at https://$DOMAIN (commit ${HEAD_SHA:0:7}). Later pushes deploy there once the tests pass. Remove the \`$LABEL\` label or close the PR to delete it."
+          body="Preview environment is ready: https://$DOMAIN. Railway deploys ${HEAD_SHA:0:7} there once the other checks on it pass (its \`Notebook.ai Feature Review\` status shows when it's live), and later pushes the same way. Remove the \`$LABEL\` label or close the PR to delete it."
         else
-          body="The preview at https://$DOMAIN didn't come up. See [the workflow run]($RUN_URL) and the \`$ENV_NAME\` environment on Railway. Remove and re-add the \`$LABEL\` label to try again."
+          body="Couldn't set up the preview environment. See [the workflow run]($RUN_URL). Remove and re-add the \`$LABEL\` label to try again."
         fi
         curl -sS -X POST \
           -H "Authorization: Bearer $GH_TOKEN" \
@@ -180,12 +188,15 @@ jobs:
         gql() {
           local body response
           body=$(jq -n --arg q "$1" --argjson v "${2:-null}" '{query: $q, variables: $v}')
-          response=$(curl -sS --fail-with-body --max-time 60 "$RAILWAY_API" \
-            -H "Authorization: Bearer $RAILWAY_API_TOKEN" \
-            -H "Content-Type: application/json" \
-            -d "$body") || { echo "::error::Railway API request failed: $response"; return 1; }
+          if ! response=$(curl -sS --fail-with-body --max-time 60 "$RAILWAY_API" \
+              -H "Authorization: Bearer $RAILWAY_API_TOKEN" \
+              -H "Content-Type: application/json" \
+              -d "$body"); then
+            echo "Railway API request failed: $response" >&2
+            return 1
+          fi
           if [ "$(jq '.errors | length' <<<"$response")" != 0 ]; then
-            echo "::error::Railway API error: $(jq -c '.errors' <<<"$response")"
+            echo "Railway API error: $(jq -c '.errors' <<<"$response")" >&2
             return 1
           fi
           jq '.data' <<<"$response"
