@@ -386,8 +386,8 @@ class ApplicationController < ActionController::Base
         record.association(:basil_commissions).reset if has_basil
       end
 
-      ActiveRecord::Associations::Preloader.new.preload(group, :image_uploads) if has_uploads
-      ActiveRecord::Associations::Preloader.new.preload(group, { basil_commissions: { image_attachment: :blob } }) if has_basil
+      ActiveRecord::Associations::Preloader.new(records: group, associations: :image_uploads).call if has_uploads
+      ActiveRecord::Associations::Preloader.new(records: group, associations: { basil_commissions: { image_attachment: :blob } }).call if has_basil
     end
   end
   helper_method :preload_cover_images

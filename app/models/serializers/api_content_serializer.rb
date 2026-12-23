@@ -29,7 +29,7 @@ class ApiContentSerializer
       end
       
       if associations_to_preload.any?
-        ActiveRecord::Associations::Preloader.new.preload([content], associations_to_preload.uniq)
+        ActiveRecord::Associations::Preloader.new(records: [content], associations: associations_to_preload.uniq).call
       end
     end
 

@@ -2,7 +2,7 @@ source 'https://rubygems.org'
 ruby "~> 3.2"
 
 # Server core
-gem 'rails', '~> 6.1'
+gem 'rails', '~> 7.0.10'
 
 gem 'puma', '~> 5.6'
 gem 'passenger'
@@ -144,7 +144,7 @@ end
 group :test do
   gem 'database_cleaner'
   gem 'selenium-webdriver'
-  gem 'rspec-rails', '~> 5.0'
+  gem 'rspec-rails', '~> 6.1'
   gem 'webmock', '~> 3.0'
   gem 'factory_bot_rails'
   gem 'shoulda-matchers', '~> 5.0'

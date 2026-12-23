@@ -51,7 +51,7 @@ RailsAdmin.config do |config|
     "ImageUpload",
     "Referral",
     "Document",
-  ] + Rails.application.config.content_types[:all].map(&:name)
+  ] + (Rails.application.config.content_type_names[:all] - ['Book'])
 
   config.model 'Document' do
     exclude_fields :document_password_digest
