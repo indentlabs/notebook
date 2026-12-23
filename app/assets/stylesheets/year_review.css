@@ -1,3 +1,7 @@
+/* min() is written Min() below: the asset compressor runs this file through
+   Sass, whose own min() fails the build on mixed units (% and px). CSS
+   function names are case-insensitive, so browsers read it as min(). */
+
 #year-review {
   color-scheme: light;
   container-type: inline-size;
@@ -228,7 +232,7 @@
 #year-review .tiles {
   display: grid;
   gap: 16px;
-  grid-template-columns: repeat(auto-fit,minmax(min(100%,190px),1fr));
+  grid-template-columns: repeat(auto-fit,minmax(Min(100%,190px),1fr));
 }
 
 #year-review .note {
@@ -519,7 +523,7 @@
 }
 
 #year-review .edition .album {
-  width: min(90%, 340px);
+  width: Min(90%, 340px);
   margin: 12px auto 40px;
 }
 
@@ -536,7 +540,7 @@
   #year-review .edition:first-child :is(.album,.edition-lines) {
     grid-area: 1 / 2 / 3 / 3;
     margin: 0 auto 22px;
-    width: min(85%, 330px);
+    width: Min(85%, 330px);
   }
 
   #year-review .edition:first-child .edition-lines {
