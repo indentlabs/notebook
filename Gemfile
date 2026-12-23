@@ -24,7 +24,7 @@ gem 'mini_magick'
 gem 'active_storage_validations'
 
 # Authentication
-gem 'devise'
+gem 'devise', '~> 5.0', '>= 5.0.4'
 gem 'authority'
 gem 'bcrypt', '~> 3.1' # Also used directly by Document's password protection
 
