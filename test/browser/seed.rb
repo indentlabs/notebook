@@ -94,6 +94,8 @@ class BrowserSeed
     book     = Book.create!(user: user, universe: universe, name: tricky('Tome'), privacy: 'public')
     BookDocument.create!(book: book, document: document, position: 1)
     wordsmith_document = Document.create!(user: user, universe: universe, title: 'Wordsmith draft', body: WORDSMITH_BODY)
+    lists_document = Document.create!(user: user, universe: universe, title: 'Lists draft',
+                                      body: '<p>Pack for the <b>long</b> road</p><p><br></p>')
     wordsmith_entries!
     WritingGoal.create!(user: user, title: tricky('Goal'), target_word_count: 1000,
                         start_date: Date.current - 7, end_date: Date.current + 7)
@@ -106,7 +108,7 @@ class BrowserSeed
         universe: universe.id, character: character.id, plain_character: plain.id,
         location: location.id, item: item.id, timeline: timeline.id,
         timeline_events: events.map(&:id), document: document.id, book: book.id,
-        wordsmith_document: wordsmith_document.id,
+        wordsmith_document: wordsmith_document.id, lists_document: lists_document.id,
         category: category.id, twin_category: twin.id, field: field.id
       }
     }
