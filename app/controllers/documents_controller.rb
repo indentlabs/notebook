@@ -472,7 +472,7 @@ class DocumentsController < ApplicationController
   end
 
   def destroy_document_entity
-    entity   = DocumentEntity.find_by(id: params[:id])
+    entity   = DocumentEntity.find_by!(id: params[:id])
     document = entity.document_analysis.document
     return unless document.user == current_user
 

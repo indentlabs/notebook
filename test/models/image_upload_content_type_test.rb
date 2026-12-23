@@ -16,11 +16,10 @@ class ImageUploadContentTypeTest < ActiveSupport::TestCase
     )
   end
 
-  # Paperclip 6.1 hands its options hash to ActiveModel::Errors#add positionally,
-  # which Ruby 3 no longer converts to keyword arguments. Before we patched the
-  # validators (config/initializers/paperclip_ruby3_compat.rb), *recording* this
-  # rejection raised ArgumentError, so uploading a non-image 500'd the whole page
-  # update rather than failing the one attachment.
+  # Paperclip 6.1 handed its options hash to ActiveModel::Errors#add positionally,
+  # which Ruby 3 no longer converts to keyword arguments, so *recording* this
+  # rejection raised ArgumentError and uploading a non-image 500'd the whole page
+  # update rather than failing the one attachment. kt-paperclip passes keywords.
   test "rejecting a non-image records a validation error instead of raising" do
     Tempfile.create(['not-an-image', '.pdf']) do |file|
       file.write('%PDF-1.4 definitely not an image')
@@ -63,5 +62,20 @@ class ImageUploadContentTypeTest < ActiveSupport::TestCase
     end
   ensure
     Paperclip::Attachment.default_options[:post_processing] = original
+  end
+
+  # A file named like an image that isn't one fails Paperclip's spoof check.
+  # Writers should see the same message as for any other non-image, not
+  # Paperclip's "has contents that are not what they are reported to be".
+  test "a text file renamed to .jpg is turned away with the usual message" do
+    Tempfile.create(['renamed', '.jpg']) do |file|
+      file.write('just some text')
+      file.rewind
+
+      upload = upload_for(file.path, 'image/jpeg')
+
+      assert_not upload.valid?
+      assert_equal ["must be an image file (like a jpg, png, gif, or webp)"], upload.errors[:src].uniq
+    end
   end
 end
