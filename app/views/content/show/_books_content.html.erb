@@ -19,7 +19,7 @@
               
               <% if book.respond_to?(:description) && book.description.present? %>
                 <p class="text-sm text-gray-600 dark:text-gray-400 mb-3 line-clamp-2">
-                  <%= truncate(strip_tags(book.description).squish, length: 120) %>
+                  <%= truncate(CGI.unescapeHTML(strip_tags(book.description).to_s).squish, length: 120) %>
                 </p>
               <% end %>
               

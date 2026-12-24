@@ -2,13 +2,17 @@ source 'https://rubygems.org'
 ruby "~> 3.2"
 
 # Server core
-gem 'rails', '~> 6.1'
+gem 'rails', '~> 8.1.4'
 
 gem 'puma', '~> 5.6'
 gem 'passenger'
 
 # gem 'bootsnap', require: false
 gem 'sprockets', '~> 4.2.0'
+# Rails 8.1 adds json as a dependency, which would pull in json 3. Sprockets
+# 4.2 can't read its manifest with json 3, and before 8.1 we ran Ruby's
+# bundled json 2.x anyway.
+gem 'json', '~> 2.6'
 gem 'terser'
 
 # Storage
@@ -17,14 +21,14 @@ gem 'aws-sdk-s3'
 gem 'filesize'
 
 # Image processing
-gem 'paperclip' # TODO: we want to migrate off this game to ActiveStorage
+gem 'kt-paperclip', '~> 7.3' # maintained fork of paperclip; TODO: migrate ImageUpload to ActiveStorage
 gem 'rmagick'
 gem 'image_processing'
 gem 'mini_magick'
 gem 'active_storage_validations'
 
 # Authentication
-gem 'devise'
+gem 'devise', '~> 5.0', '>= 5.0.4'
 gem 'authority'
 gem 'bcrypt', '~> 3.1' # Also used directly by Document's password protection
 
@@ -81,11 +85,9 @@ gem "sentry-rails"
 
 # Forum
 gem "html-pipeline", "~> 2.14"   # keep the pre-3.x API that Thredded expects
-gem 'thredded', git: 'https://github.com/indentlabs/thredded.git', branch: 'feature/report-posts'
-# gem 'thredded', path: "../thredded"
-
-# gem 'thredded'
-# gem 'thredded', git: 'https://github.com/sudara/thredded', branch: 'master'
+# Our additions (reporting posts, moderation tweaks) live in the app: see
+# config/initializers/thredded_post_reports.rb and app/views/thredded.
+gem 'thredded', '~> 1.2.1'
 
 gem 'rails-ujs'
 gem 'language_filter'
@@ -121,7 +123,7 @@ gem 'binding_of_caller' # see has_changelog.rb
 
 group :test, :development do
   gem 'pry'
-  gem 'sqlite3', '~> 1.4'
+  gem 'sqlite3', '~> 2.1'
   
   # Call 'byebug' anywhere in the code to stop execution and get a debugger console
   gem 'byebug', platforms: [:mri, :mingw, :x64_mingw]
@@ -144,7 +146,7 @@ end
 group :test do
   gem 'database_cleaner'
   gem 'selenium-webdriver'
-  gem 'rspec-rails', '~> 5.0'
+  gem 'rspec-rails', '~> 8.0'
   gem 'webmock', '~> 3.0'
   gem 'factory_bot_rails'
   gem 'shoulda-matchers', '~> 5.0'

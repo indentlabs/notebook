@@ -53,7 +53,7 @@ class Document < ApplicationRecord
   validate :folder_belongs_to_owner, if: :will_save_change_to_folder_id?
 
   # Status enum for document workflow tracking
-  enum status: {
+  enum :status, {
     idea: 0,
     draft: 1,
     writing: 2,

@@ -4,13 +4,13 @@ class DocumentAnalysis < ApplicationRecord
   has_many :document_concepts,   dependent: :destroy
   has_many :document_categories, dependent: :destroy
 
-  serialize :words_per_sentence, Array
-  serialize :n_syllable_words,   Hash
+  serialize :words_per_sentence, coder: LegacyYamlColumn.new(Array)
+  serialize :n_syllable_words,   coder: LegacyYamlColumn.new(Hash)
 
-  serialize :hate_trigger_words,      Array
-  serialize :profanity_trigger_words, Array
-  serialize :sex_trigger_words,       Array
-  serialize :violence_trigger_words,  Array
+  serialize :hate_trigger_words,      coder: LegacyYamlColumn.new(Array)
+  serialize :profanity_trigger_words, coder: LegacyYamlColumn.new(Array)
+  serialize :sex_trigger_words,       coder: LegacyYamlColumn.new(Array)
+  serialize :violence_trigger_words,  coder: LegacyYamlColumn.new(Array)
 
   # usage: analysis.pos_percentage(:adjective) => 23.4
   def pos_percentage(pos_symbol)

@@ -1,4 +1,4 @@
-<% samples = review.excerpts.transform_values { |body| truncate(strip_tags(body.to_s).squish, length: 190, separator: ' ') }.compact_blank %>
+<% samples = review.excerpts.transform_values { |body| truncate(CGI.unescapeHTML(strip_tags(body.to_s).to_s).squish, length: 190, separator: ' ') }.compact_blank %>
 <% letters = review.documents.select { |doc| samples.key?(doc.id) } %>
 <section class="spread" style="<%= review_tone(Document) %>" x-data="{ sample: 0 }">
   <div>

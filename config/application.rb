@@ -28,16 +28,27 @@ end
 
 module Notebook
   class Application < Rails::Application
-    config.autoload_paths += Dir[Rails.root.join('app', 'models', '{*/}')]
-    config.autoload_paths += Dir[Rails.root.join('app', 'services', '{*/}')]
+    # Models are grouped into subfolders (app/models/page_types, app/models/users,
+    # ...) that are not namespaces, so each subfolder is its own root, as is
+    # app/services/sync. Other app/services subfolders (api, autocomplete,
+    # documents, wordsmith) are real namespaces and must not be roots.
+    # Zeitwerk only eager loads the roots listed in eager_load_paths, so list
+    # these there too: production loads every class at boot.
+    grouped_dirs = Dir[Rails.root.join('app', 'models', '{*/}')] + [Rails.root.join('app', 'services', 'sync').to_s]
+    config.autoload_paths += grouped_dirs
+    config.eager_load_paths += grouped_dirs
     
     # Ensure authorizers are properly loaded
     config.eager_load_paths += Dir[Rails.root.join('app', 'authorizers')]
     
     config.i18n.load_path += Dir[Rails.root.join('config', 'locales', '**', '*.{rb,yml}')]
 
-    # Initialize configuration defaults for originally generated Rails version.
-    config.load_defaults 5.0
+    # Framework defaults are Rails 6.1's (which includes the Zeitwerk
+    # autoloader), except for the settings in config/new_framework_defaults_6_1.rb
+    # that are held at their old values until each one can be switched and
+    # checked on its own.
+    config.load_defaults 6.1
+    require_relative 'new_framework_defaults_6_1'
 
     # Settings in config/environments/* take precedence over those specified here.
     # Application configuration can go into files in config/initializers

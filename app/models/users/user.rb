@@ -405,6 +405,20 @@ class User < ApplicationRecord
     can_publish? ? super : Thredded::Messageboard.none
   end
 
+  # Thredded's reader builds a blank forum profile for members who never used the forums. Paranoia's
+  # really_destroy! reads every dependent association, which would build one, and the deletion then
+  # tried to destroy that unsaved record, which Rails 8.1 refuses. While deleting, only return a real one.
+  def thredded_user_detail
+    @really_destroying ? association(:thredded_user_detail).reader : super
+  end
+
+  def really_destroy!(...)
+    @really_destroying = true
+    super
+  ensure
+    @really_destroying = false
+  end
+
   def display_name
     username = self.username.present? ? "@#{self.username}" : nil
     username ||= self.name.present? ? self.name : nil
@@ -511,14 +525,5 @@ class User < ApplicationRecord
       :unconfirmed_email,
       :email
     ]
-  end
-
-  # Always write unconfirmed_email together with the new confirmation token,
-  # even when it already holds the requested address, so the two columns can't
-  # end up describing different requests when email changes overlap. Devise
-  # 5.0.3 does the same; this can go once we're on that version.
-  def postpone_email_change_until_confirmation_and_regenerate_confirmation_token
-    unconfirmed_email_will_change!
-    super
   end
 end

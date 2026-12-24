@@ -48,6 +48,10 @@ jobs:
       # Load the schema before the app boots for tests: initializers such as
       # config/initializers/thredded.rb only extend models whose tables exist.
       run: RAILS_ENV=test bundle exec rails db:schema:load
+    # Rails 7 only supports the Zeitwerk autoloader, which needs every file
+    # under app/ to define the constant its path names.
+    - name: Check autoloading
+      run: RAILS_ENV=test bundle exec rails zeitwerk:check
     # GitHub sets CI=true, so config/environments/test.rb eager loads the app
     # the way production does. The suite includes test/smoke, which requests
     # every page as each kind of visitor and fails on any 500.
@@ -56,6 +60,58 @@ jobs:
     - name: Run specs
       if: ${{ !cancelled() }}
       run: RAILS_ENV=test bundle exec rspec spec
+
+  # The same suite on Postgres, which production runs. SQLite skips things
+  # Postgres enforces (foreign keys, sequences, ILIKE, stricter SQL), so this
+  # catches what the job above can't.
+  test-postgres:
+    name: Tests (Postgres)
+
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: notebook
+          POSTGRES_PASSWORD: notebook
+          POSTGRES_DB: notebook_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      NODE_OPTIONS: --openssl-legacy-provider
+      # Overrides the sqlite3 settings in config/database.yml
+      DATABASE_URL: postgres://notebook:notebook@localhost:5432/notebook_test
+      RAILS_ENV: test
+
+    steps:
+    - uses: actions/checkout@v4
+    - name: Install native dependencies
+      run: sudo apt-get update && sudo apt-get install -y libmagickwand-dev imagemagick
+    - name: Set up Ruby
+      uses: ruby/setup-ruby@v1
+      with:
+        ruby-version: 3.2
+        bundler-cache: true
+    - name: Set up Node
+      uses: actions/setup-node@v4
+      with:
+        node-version: 20.19.5 # keep in step with the production server
+    - name: Compile JS
+      run: bundle exec rake assets:precompile
+    - name: Set up database
+      run: bundle exec rails db:schema:load
+    - name: Run tests
+      run: bundle exec rails test
+    - name: Run specs
+      if: ${{ !cancelled() }}
+      run: bundle exec rspec spec
 
   # Opens the main pages and clicks through the busiest screens in headless
   # Chromium, as a writer whose names and labels are full of quotes, backslashes

@@ -183,7 +183,7 @@ class CommunityApiPresenter
   end
 
   def excerpt(text, length: 300)
-    plain = ActionController::Base.helpers.strip_tags(text.to_s).gsub(/\[\[[^\]]+\]\]/, '').squish
+    plain = ActionView::Base.full_sanitizer.sanitize(text.to_s).to_s.gsub(/\[\[[^\]]+\]\]/, '').squish
     plain.presence&.truncate(length)
   end
 

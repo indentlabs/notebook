@@ -24,7 +24,7 @@ Rails.application.configure do
   config.action_controller.perform_caching = false
 
   # Raise exceptions instead of rendering exception templates.
-  config.action_dispatch.show_exceptions = false
+  config.action_dispatch.show_exceptions = :none
 
   # Disable request forgery protection in test environment. The browser tests
   # (bin/browser_tests) keep it on, as in production, so pages carry the CSRF

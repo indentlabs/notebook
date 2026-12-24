@@ -84,10 +84,8 @@ configure_content_types = -> do
   Rails.application.config.content_types_by_name['Book'] = 'Book'.constantize
 end
 
-# Run once on boot
-configure_content_types.call
-
-# Run on every reload
+# Runs once on boot, after the app's classes can be autoloaded (Rails 7 no
+# longer lets initializers autoload them), and again on every reload.
 Rails.application.reloader.to_prepare do
   configure_content_types.call
 end

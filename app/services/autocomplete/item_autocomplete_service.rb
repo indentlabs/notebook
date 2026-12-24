@@ -8,7 +8,7 @@ module Autocomplete
           t('flexible_weapon_types'), t('other_item_types'), t('polearm_types'), 
           t('shield_types'), t('shortsword_types'), t('sword_types'),
           t('thrown_weapon_types'), t('weapon_types'), 
-        ].sum
+        ].sum([])
 
       else
         []

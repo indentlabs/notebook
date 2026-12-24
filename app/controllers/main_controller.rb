@@ -242,7 +242,7 @@ class MainController < ApplicationController
     
     # Eager load image uploads for only the items being rendered
     pages_to_preload = @paginated_content.map { |item| item[:page] }.select { |p| p.respond_to?(:image_uploads) }
-    ActiveRecord::Associations::Preloader.new.preload(pages_to_preload, :image_uploads) if pages_to_preload.any?
+    ActiveRecord::Associations::Preloader.new(records: pages_to_preload, associations: :image_uploads).call if pages_to_preload.any?
     
     # View mode
     @view_mode = params[:view] || 'grid'

@@ -180,7 +180,7 @@ class PageCollectionsController < ApplicationController
     # Set the response content type explicitly
     response.headers['Content-Type'] = 'application/rss+xml; charset=utf-8'
     
-    render layout: false, template: 'page_collections/rss.rss.builder'
+    render layout: false, template: 'page_collections/rss', formats: [:rss], handlers: [:builder]
   end
 
   # GET /page_collections/:id/pages

@@ -82,7 +82,7 @@ class PageCollection < ApplicationRecord
     user.page_collection_followings.find_by(page_collection_id: self.id).present?
   end
 
-  serialize :page_types, Array
+  serialize :page_types, coder: LegacyYamlColumn.new(Array)
 
   def self.color
     'brown bg-brown-800'

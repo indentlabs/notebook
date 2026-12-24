@@ -1,7 +1,7 @@
 class ContentChangeEvent < ApplicationRecord
   belongs_to :user
 
-  serialize :changed_fields, Hash
+  serialize :changed_fields, coder: LegacyYamlColumn.new(Hash)
 
   # Don't show or create ContentChangeEvents for content changes on these attributes
   FIELD_IDS_TO_EXCLUDE = %w(

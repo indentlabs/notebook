@@ -5,7 +5,7 @@ class SyncMutation < ApplicationRecord
 
   belongs_to :user
 
-  serialize :result, JSON
+  serialize :result, coder: JSON
 
   def self.prune!
     where('created_at < ?', RETENTION.ago).delete_all

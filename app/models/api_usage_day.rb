@@ -43,7 +43,7 @@ class ApiUsageDay < ApplicationRecord
     usage = self.for(credential)
     if usage.requests >= DAILY_REQUESTS
       raise LimitReached.new(
-        "This connection has made #{DAILY_REQUESTS.to_s(:delimited)} requests today, the daily limit. " \
+        "This connection has made #{DAILY_REQUESTS.to_fs(:delimited)} requests today, the daily limit. " \
         "It resets at midnight UTC, in #{reset_in_words}.", seconds_until_reset)
     end
 
@@ -55,7 +55,7 @@ class ApiUsageDay < ApplicationRecord
     usage = self.for(credential)
     if usage.writes >= DAILY_WRITES
       raise LimitReached.new(
-        "This connection has made #{DAILY_WRITES.to_s(:delimited)} changes today, the daily limit for changes. " \
+        "This connection has made #{DAILY_WRITES.to_fs(:delimited)} changes today, the daily limit for changes. " \
         "Reading still works. Changes are possible again at midnight UTC, in #{reset_in_words}.", seconds_until_reset)
     end
 
