@@ -2,7 +2,7 @@ source 'https://rubygems.org'
 ruby "~> 3.2"
 
 # Server core
-gem 'rails', '~> 7.2.3'
+gem 'rails', '~> 8.0.5'
 
 gem 'puma', '~> 5.6'
 gem 'passenger'
@@ -119,7 +119,7 @@ gem 'binding_of_caller' # see has_changelog.rb
 
 group :test, :development do
   gem 'pry'
-  gem 'sqlite3', '~> 1.4'
+  gem 'sqlite3', '~> 2.1'
   
   # Call 'byebug' anywhere in the code to stop execution and get a debugger console
   gem 'byebug', platforms: [:mri, :mingw, :x64_mingw]
@@ -142,7 +142,7 @@ end
 group :test do
   gem 'database_cleaner'
   gem 'selenium-webdriver'
-  gem 'rspec-rails', '~> 7.1'
+  gem 'rspec-rails', '~> 8.0'
   gem 'webmock', '~> 3.0'
   gem 'factory_bot_rails'
   gem 'shoulda-matchers', '~> 5.0'

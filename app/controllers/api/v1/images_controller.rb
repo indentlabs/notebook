@@ -39,7 +39,7 @@ module Api
         result = ImageUploadService.upload(user: @current_api_user, content: owner, file: file, privacy: params[:privacy].presence || 'public', uuid: uuid)
         unless result.success?
           code = result.error.to_s.include?('upload bandwidth') ? 'out_of_bandwidth' : 'invalid'
-          return render json: { error: ActionController::Base.helpers.strip_tags(result.error), code: code,
+          return render json: { error: ActionView::Base.full_sanitizer.sanitize(result.error.to_s), code: code,
                                 remaining_kb: @current_api_user.reload.upload_bandwidth_kb }, status: :unprocessable_entity
         end
 
