@@ -18,7 +18,7 @@ class Book < ApplicationRecord
   include Authority::Abilities
   self.authorizer_name = 'BookAuthorizer'
 
-  enum status: { writing: 0, revising: 1, submitting: 2, published: 3 }
+  enum :status, { writing: 0, revising: 1, submitting: 2, published: 3 }
 
   validates :name, presence: true
 

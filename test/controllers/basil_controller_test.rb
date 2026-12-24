@@ -2,7 +2,7 @@ require "test_helper"
 
 class BasilControllerTest < ActionDispatch::IntegrationTest
   include Devise::Test::IntegrationHelpers
-  self.fixture_path = File.expand_path("../fixtures", __dir__)
+  self.fixture_paths = [File.expand_path("../fixtures", __dir__)]
   fixtures :user
 
   test "should get index" do

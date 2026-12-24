@@ -1,4 +1,4 @@
-# Thredded 1.x copies a child record's errors onto its form with
+# Thredded 1.x (through 1.2.1) copies a child record's errors onto its form with
 # `errors.each { |attribute, message| ... }`. Since Rails 7.0, Errors#each
 # yields ActiveModel::Error objects instead, so an invalid new topic, private
 # message or preferences form raised NoMethodError instead of showing the

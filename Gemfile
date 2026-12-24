@@ -2,7 +2,7 @@ source 'https://rubygems.org'
 ruby "~> 3.2"
 
 # Server core
-gem 'rails', '~> 7.1.6'
+gem 'rails', '~> 7.2.3'
 
 gem 'puma', '~> 5.6'
 gem 'passenger'
@@ -81,11 +81,9 @@ gem "sentry-rails"
 
 # Forum
 gem "html-pipeline", "~> 2.14"   # keep the pre-3.x API that Thredded expects
-gem 'thredded', git: 'https://github.com/indentlabs/thredded.git', branch: 'feature/report-posts'
-# gem 'thredded', path: "../thredded"
-
-# gem 'thredded'
-# gem 'thredded', git: 'https://github.com/sudara/thredded', branch: 'master'
+# Our additions (reporting posts, moderation tweaks) live in the app: see
+# config/initializers/thredded_post_reports.rb and app/views/thredded.
+gem 'thredded', '~> 1.2.1'
 
 gem 'rails-ujs'
 gem 'language_filter'
@@ -144,7 +142,7 @@ end
 group :test do
   gem 'database_cleaner'
   gem 'selenium-webdriver'
-  gem 'rspec-rails', '~> 6.1'
+  gem 'rspec-rails', '~> 7.1'
   gem 'webmock', '~> 3.0'
   gem 'factory_bot_rails'
   gem 'shoulda-matchers', '~> 5.0'
