@@ -17,7 +17,7 @@ gem 'aws-sdk-s3'
 gem 'filesize'
 
 # Image processing
-gem 'paperclip' # TODO: we want to migrate off this game to ActiveStorage
+gem 'kt-paperclip', '~> 7.3' # maintained fork of paperclip; TODO: migrate ImageUpload to ActiveStorage
 gem 'rmagick'
 gem 'image_processing'
 gem 'mini_magick'
