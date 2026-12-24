@@ -2,7 +2,7 @@ class PageUnlockPromoCode < ApplicationRecord
   has_many :promotions, dependent: :destroy
   has_many :users, -> { distinct }, through: :promotions
 
-  serialize :page_types, Array
+  serialize :page_types, coder: LegacyYamlColumn.new(Array)
 
   before_save do
     # Whitelist page types to ensure we're only saving promo codes for actual pages :)

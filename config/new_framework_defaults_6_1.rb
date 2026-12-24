@@ -50,6 +50,10 @@ module Notebook
     # --- Caching --------------------------------------------------------------
     # Each of these changes cache keys or ETags, which empties the cache once.
 
+    # Rails 7.1 deprecates 6.1's cache entry format (7.2 removes it). The 7.0
+    # format reads entries written in the old one, so the cache stays warm.
+    config.active_support.cache_format_version = 7.0
+
     config.active_record.cache_versioning = false
     config.active_record.collection_cache_versioning = false
     config.active_support.hash_digest_class = ::Digest::MD5
