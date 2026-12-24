@@ -405,6 +405,20 @@ class User < ApplicationRecord
     can_publish? ? super : Thredded::Messageboard.none
   end
 
+  # Thredded's reader builds a blank forum profile for members who never used the forums. Paranoia's
+  # really_destroy! reads every dependent association, which would build one, and the deletion then
+  # tried to destroy that unsaved record, which Rails 8.1 refuses. While deleting, only return a real one.
+  def thredded_user_detail
+    @really_destroying ? association(:thredded_user_detail).reader : super
+  end
+
+  def really_destroy!(...)
+    @really_destroying = true
+    super
+  ensure
+    @really_destroying = false
+  end
+
   def display_name
     username = self.username.present? ? "@#{self.username}" : nil
     username ||= self.name.present? ? self.name : nil

@@ -2,13 +2,17 @@ source 'https://rubygems.org'
 ruby "~> 3.2"
 
 # Server core
-gem 'rails', '~> 8.0.5'
+gem 'rails', '~> 8.1.4'
 
 gem 'puma', '~> 5.6'
 gem 'passenger'
 
 # gem 'bootsnap', require: false
 gem 'sprockets', '~> 4.2.0'
+# Rails 8.1 adds json as a dependency, which would pull in json 3. Sprockets
+# 4.2 can't read its manifest with json 3, and before 8.1 we ran Ruby's
+# bundled json 2.x anyway.
+gem 'json', '~> 2.6'
 gem 'terser'
 
 # Storage

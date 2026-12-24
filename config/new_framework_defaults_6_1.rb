@@ -69,10 +69,5 @@ module Notebook
     config.assets.unknown_asset_fallback = true
     # New (nil): mail jobs on the default queue. Keep the mailers queue.
     config.action_mailer.deliver_later_queue_name = :mailers
-    # Rails 8.1 makes this the only behaviour: Time#to_time and
-    # DateTime#to_time keep the receiver's time zone, not just its offset.
-    # Only Date#to_time and String#to_time are called in the app, which this
-    # doesn't touch.
-    config.active_support.to_time_preserves_timezone = :zone
   end
 end

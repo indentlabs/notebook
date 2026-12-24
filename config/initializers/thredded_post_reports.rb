@@ -7,6 +7,10 @@
 #   app/views/thredded/posts_common/actions/_report.html.erb.
 # - Moderation pages cope with posts whose topic has been deleted (see also
 #   app/views/thredded/moderation/_post_moderation_record.html.erb).
+# - A member's first forum post links to the user detail their new topic just
+#   created (Thredded 2.1's fix, plus a second look just before the insert).
+#   Before, the post built a second, unsaved one, whose counter cache Rails
+#   8.1 refuses to update.
 module ThreddedPostReports
   module PostsController
     def self.prepended(base)
@@ -42,6 +46,17 @@ module ThreddedPostReports
 
     def report_path
       Thredded::UrlsHelper.report_post_path(@post)
+    end
+  end
+
+  module EnsureUserDetail
+    private
+
+    def ensure_user_detail
+      return unless user
+      return if user_detail&.persisted?
+
+      self.user_detail = Thredded::UserDetail.find_by(user_id: user_id) || user_detail || build_user_detail
     end
   end
 
@@ -89,6 +104,13 @@ Rails.application.config.to_prepare do
   Thredded::PostsController.prepend(ThreddedPostReports::PostsController)
   Thredded::PostPolicy.prepend(ThreddedPostReports::PostPolicy)
   Thredded::PostView.prepend(ThreddedPostReports::PostView)
+  [Thredded::Post, Thredded::PrivatePost].each do |post_class|
+    post_class.prepend(ThreddedPostReports::EnsureUserDetail)
+    # A topic's first post is saved through the topic without being validated
+    # again, so the before_validation hook alone runs too early: look again
+    # just before the insert, once the topic has saved the user detail.
+    post_class.before_create :ensure_user_detail
+  end
   Thredded::Post.singleton_class.prepend(ThreddedPostReports::PreloadFirstTopicPost)
   Thredded::PrivatePost.singleton_class.prepend(ThreddedPostReports::PreloadFirstTopicPost)
 end
