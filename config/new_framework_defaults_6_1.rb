@@ -43,9 +43,9 @@ module Notebook
     # New: CSRF protection on ActionController::Base itself, which would also
     # cover Devise and Doorkeeper controllers that skip ApplicationController.
     config.action_controller.default_protect_from_forgery = false
-    # New: URL-safe CSRF tokens. Pages open during the deploy would hold
-    # tokens in the old format.
-    config.action_controller.urlsafe_csrf_tokens = false
+    # URL-safe CSRF tokens are on (6.1 default; Rails 7.1 removes the option).
+    # Tokens on pages rendered before the switch still verify: URL-safe
+    # decoding accepts the old + and / characters too.
 
     # --- Caching --------------------------------------------------------------
     # Each of these changes cache keys or ETags, which empties the cache once.
