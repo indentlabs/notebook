@@ -180,12 +180,17 @@ module Documents
         end
 
         def self.new_client
-          IBMWatson::NaturalLanguageUnderstandingV1.new(
+          client = IBMWatson::NaturalLanguageUnderstandingV1.new(
             version: "2018-03-16",
             authenticator: IBMWatson::Authenticators::IamAuthenticator.new(
               apikey: ENV['WATSON_API_KEY']
             )
           )
+
+          # By default IBM keeps request data to improve its services. We promise users that
+          # their writing is never used to train AI, so opt every request out.
+          client.add_default_headers(headers: { 'X-Watson-Learning-Opt-Out' => 'true' })
+          client
         end
       end
     end

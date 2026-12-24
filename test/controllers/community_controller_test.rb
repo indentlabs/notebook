@@ -31,6 +31,18 @@ class CommunityControllerTest < ActionDispatch::IntegrationTest
     assert_includes response.body, new_user_registration_path
   end
 
+  test "tells everyone their writing is private and never used to train AI" do
+    [nil, @user].each do |visitor|
+      sign_in visitor if visitor
+      get community_path
+      assert_response :success
+      assert_match(/Everything on Notebook\.ai is private by default/, response.body)
+      assert_match(/never use anything you create on Notebook\.ai to train AI/, response.body)
+      assert_match(/never sell it to anyone who does/, response.body)
+      assert_select "a[href='#{privacy_policy_path}']", text: 'Read our privacy policy'
+    end
+  end
+
   test "shows signed-in writers their share of today's words" do
     sign_in @user
     get community_path
