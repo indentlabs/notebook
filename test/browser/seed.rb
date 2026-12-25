@@ -46,6 +46,14 @@ class BrowserSeed
       created_at: 1.month.ago
     )
     user.update_columns(confirmed_at: 1.month.ago) if User.column_names.include?('confirmed_at')
+
+    admin = User.create!(
+      name: 'Site Admin', email: 'browser-admin@example.com', username: 'browser-admin', password: PASSWORD,
+      time_zone: 'UTC', stripe_customer_id: 'cus_browser_admin', selected_billing_plan_id: plan.id,
+      site_administrator: true, created_at: 1.month.ago
+    )
+    admin.update_columns(confirmed_at: 1.month.ago) if User.column_names.include?('confirmed_at')
+
     # Changelog entries record who made a change (see HasChangelog).
     Current.user = user
 
@@ -100,6 +108,7 @@ class BrowserSeed
 
     {
       email: user.email,
+      admin_email: admin.email,
       password: PASSWORD,
       username: user.username,
       ids: {

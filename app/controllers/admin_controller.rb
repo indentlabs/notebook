@@ -282,6 +282,40 @@ class AdminController < ApplicationController
   end
 
   def promos
-    @codes = PageUnlockPromoCode.all.includes(:promotions)
+    load_promo_codes
+    @new_code = PageUnlockPromoCode.new(
+      page_types:     premium_page_types,
+      uses_remaining: 1,
+      days_active:    31
+    )
+  end
+
+  def create_promo
+    @new_code = PageUnlockPromoCode.new(promo_params)
+    @new_code.code = @new_code.code.to_s.strip.presence || PageUnlockPromoCode.generate_code
+    @new_code.page_types &= premium_page_types
+
+    if @new_code.save(context: :admin_form)
+      redirect_to admin_promos_path, notice: "Created promo code #{@new_code.code}."
+    else
+      load_promo_codes
+      render :promos, status: :unprocessable_entity
+    end
+  end
+
+  private
+
+  def load_promo_codes
+    @codes = PageUnlockPromoCode.order(id: :desc).includes(:promotions)
+    @premium_page_types = premium_page_types
+  end
+
+  def premium_page_types
+    Rails.application.config.content_types[:premium].map(&:name)
+  end
+
+  def promo_params
+    params.require(:page_unlock_promo_code)
+      .permit(:code, :uses_remaining, :days_active, :internal_description, :description, page_types: [])
   end
 end

@@ -1,0 +1,74 @@
+<%
+  label_class = 'block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1'
+  input_class = 'w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg shadow-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 dark:bg-gray-700 dark:text-white placeholder-gray-400 dark:placeholder-gray-500'
+  hint_class  = 'mt-1 text-sm text-gray-500 dark:text-gray-400'
+%>
+<div class="bg-white dark:bg-gray-800 rounded-lg shadow mb-8">
+  <div class="px-6 py-4 border-b border-gray-200 dark:border-gray-700">
+    <h2 class="text-lg font-semibold text-gray-900 dark:text-white">Create a code</h2>
+  </div>
+
+  <%= form_for code, as: :page_unlock_promo_code, url: admin_create_promo_path, html: { class: 'p-6' } do |f| %>
+    <div class="space-y-6">
+      <% if code.errors.any? %>
+        <div role="alert" class="bg-red-50 dark:bg-red-900 border border-red-200 dark:border-red-800 rounded-lg p-4 text-sm text-red-700 dark:text-red-200">
+          <ul class="list-disc list-inside">
+            <% code.errors.full_messages.each do |message| %>
+              <li><%= message %></li>
+            <% end %>
+          </ul>
+        </div>
+      <% end %>
+
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-6">
+        <div>
+          <%= f.label :code, 'Code', class: label_class %>
+          <%= f.text_field :code, class: "#{input_class} font-mono", maxlength: 100, autocomplete: 'off', placeholder: 'Leave blank for a random code' %>
+          <p class="<%= hint_class %>">Capital letters matter when redeeming.</p>
+        </div>
+        <div>
+          <%= f.label :uses_remaining, 'Number of uses', class: label_class %>
+          <%= f.number_field :uses_remaining, class: input_class, min: 1, max: 1_000_000, required: true %>
+          <p class="<%= hint_class %>">Each person can use a code once.</p>
+        </div>
+        <div>
+          <%= f.label :days_active, 'Days of access', class: label_class %>
+          <%= f.number_field :days_active, class: input_class, min: 1, max: 3650, required: true %>
+          <p class="<%= hint_class %>">Counted from when each person redeems it.</p>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-6">
+        <div>
+          <%= f.label :internal_description, 'Internal note (optional)', class: label_class %>
+          <%= f.text_field :internal_description, class: input_class, maxlength: 255, placeholder: 'Who or what this code is for' %>
+        </div>
+        <div>
+          <%= f.label :description, 'Description (optional)', class: label_class %>
+          <%= f.text_field :description, class: input_class, maxlength: 255 %>
+          <p class="<%= hint_class %>">Shown on the billing page of anyone who redeems the code.</p>
+        </div>
+      </div>
+
+      <fieldset x-data="{ setAll(checked) { this.$refs.types.querySelectorAll('input').forEach((box) => { box.checked = checked }) } }">
+        <legend class="<%= label_class %>">Page types to unlock</legend>
+        <div class="flex gap-4 mb-3 text-sm">
+          <button type="button" @click="setAll(true)" class="text-blue-600 dark:text-blue-400 hover:underline">Select all</button>
+          <button type="button" @click="setAll(false)" class="text-blue-600 dark:text-blue-400 hover:underline">Clear</button>
+        </div>
+        <div x-ref="types" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+          <% page_types.each do |page_type| %>
+            <label class="inline-flex items-center text-sm text-gray-700 dark:text-gray-300 cursor-pointer">
+              <%= check_box_tag 'page_unlock_promo_code[page_types][]', page_type, code.page_types.include?(page_type),
+                                id: "promo_page_type_#{page_type.downcase}",
+                                class: 'mr-2 rounded border-gray-300 dark:border-gray-600 text-indigo-600 focus:ring-indigo-500' %>
+              <%= page_type %>
+            </label>
+          <% end %>
+        </div>
+      </fieldset>
+
+      <%= f.submit 'Create code', class: 'inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-lg shadow-sm text-white bg-indigo-600 hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 cursor-pointer' %>
+    </div>
+  <% end %>
+</div>
