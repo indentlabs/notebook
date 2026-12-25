@@ -67,6 +67,10 @@ class RetiredCodeTest < ActiveSupport::TestCase
 
     # The dashboard's question picking moved into SerendipitousService, shared with index pages.
     'Pick questions with SerendipitousService.question_from (SerendipitousService::CANDIDATES)' => %w[QUESTION_CANDIDATES],
+
+    # The site navigation's layout moved from Alpine state on <body> into CSS.
+    'Use $store.siteNav (layouts/_site_navigation.html.erb) and the site-nav-* classes or ' \
+    '--site-nav-width (site-navigation.scss)' => %w[showSidebar siteNavExpanded],
   }.freeze
 
   SEARCHED_FILES = 'app/**/*.{rb,erb,builder,js,scss,jbuilder}'.freeze
