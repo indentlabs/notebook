@@ -29,6 +29,46 @@ These checks are there to catch that before users do.
      still uses a method, helper, route or constant we removed.
    - **`test/lint/stripe_api_version_test.rb`** (see Stripe below).
 3. **`bundle exec rspec`**, for the older specs in `spec/`.
+4. **Browser tests** (`test/browser`, the **Browser tests** check). The tests
+   above never run JavaScript, so a page can return 200 and still be broken:
+   a button that does nothing, a category list that won't switch. This job
+   starts the app, signs in through the real form and drives headless
+   Chromium with [Playwright](https://playwright.dev):
+   - **`pages.spec.js`** opens the main pages, signed out and signed in.
+   - **`interactions.spec.js`** clicks through the busiest screens: switching
+     categories on a page and in its editor, searching a page list, saving a
+     field, and showing, renaming and adding timeline events.
+
+   Every page fails the test on any uncaught exception, `console.error`, or
+   Alpine expression error, even if what was clicked worked. The data
+   (`test/browser/seed.rb`) belongs to a writer whose names, labels, tags and
+   field values are all full of quotes, apostrophes, backslashes and markup,
+   because text like that breaks scripts and Alpine attributes when it's
+   written into them; if any of it ever runs instead of showing as text, the
+   test fails too. Two categories even share a name.
+
+### Browser tests
+
+    bin/browser_tests                        # everything (about 2 minutes)
+    bin/browser_tests pages.spec.js          # one file
+    bin/browser_tests -g "timeline editor"   # tests whose names match
+
+The script needs compiled test assets (`RAILS_ENV=test bin/rails
+assets:precompile`) and installs the test's npm packages on first run. It
+rebuilds `db/browser_test.sqlite3` from scratch every time (your normal test
+database isn't touched), starts the app on port 3100 with CSRF protection on
+and eager loading like production, and runs the specs. Screenshots of
+failures land in `tmp/browser-test-results`; in CI they're attached to the run
+as `browser-test-results`. On a machine that can't reach cdn.jsdelivr.net,
+`LOCAL_ALPINE=1 bin/browser_tests` serves Alpine from npm instead (CI uses the
+CDN, like production). Add `--headed` to watch it, or `--debug` to step
+through.
+
+When you add a screen with its own JavaScript, add its URL to `pages.spec.js`;
+when you add an interaction people depend on, add a click-through to
+`interactions.spec.js`. If it needs data, add it to `seed.rb` and to the ids
+it writes to `tmp/browser_seed.json`. Keep new names tricky with
+`tricky("Word")`.
 
 ### When you add a route
 
@@ -97,8 +137,8 @@ CI only helps if a red build can't be merged. In **Settings → Branches → Add
 branch protection rule** (or **Rules → Rulesets**) for `master`:
 
 - Require a pull request before merging.
-- Require status checks to pass, and pick the **test** check from the Tests
-  workflow.
+- Require status checks to pass, and pick the **test** and **Browser tests**
+  checks from the Tests workflow.
 - Do not allow bypassing the above settings (or limit it to admins, for
   emergencies).
 
@@ -125,10 +165,20 @@ It starts at the main pages and follows links on the same host (up to
 It never follows links that change data with a GET (sign out, unfollow,
 delete, billing and so on); see `NEVER_FOLLOW` in the script.
 
-### On every pull request, automatically
+### On pull requests with a preview environment
 
-Railway deploys each PR to `https://notebook-notebook-pr-<number>.up.railway.app`
-once its tests pass. `.github/workflows/staging_smoke.yml` then waits for that
+PRs don't get a Railway environment unless they ask for one: add the
+`preview` label and `.github/workflows/preview_environment.yml` creates one at
+`https://notebook-notebook-pr-<number>.up.railway.app`, deploys the PR's
+branch, and comments the link on the PR. Railway deploys the commit once the
+checks on it pass, and later pushes the same way. Removing the label or closing the PR deletes the environment. It
+needs a Railway account or workspace token in the `RAILWAY_API_TOKEN` Actions
+secret, and Railway's own automatic PR environments turned off in the Railway
+project's settings. A PR only has the workflow once its branch includes it
+from master.
+
+For PRs with the label (right after it's added, and after each push's tests),
+`.github/workflows/staging_smoke.yml` waits for that
 environment to serve the PR's latest commit (every response carries it in an
 `X-Release` header, from `config/initializers/release_header.rb`), crawls it
 with `script/smoke_check.rb`, and reports **Staging smoke check** on the PR.

@@ -158,7 +158,9 @@ Thredded.layout = 'layouts/forum'
 # Thredded.notifiers = [Thredded::EmailNotifier.new]
 #
 # none:
-Thredded.notifiers = []
+# Push notifications to the mobile app (lib/forum_push_notifier.rb). No emails yet.
+require Rails.root.join('lib', 'forum_push_notifier').to_s
+Thredded.notifiers = [ForumPushNotifier.new]
 #
 # add in (must install separate gem (under development) as well):
 # Thredded.notifiers = [Thredded::EmailNotifier.new, Thredded::PushoverNotifier.new(ENV['PUSHOVER_APP_ID'])]
@@ -166,6 +168,50 @@ Thredded.notifiers = []
 module AllowUsersToDeleteOwnTopics
   def destroy?
     super || @topic.user_id == @user.id
+  end
+end
+
+# Blocking someone (UserBlocking) also covers private messages: people who blocked you can't be
+# added to a new conversation by you, and you can't reply in a conversation with someone who
+# blocked you. The website hides messages from people you blocked (private_posts/_private_post).
+module BlockedUsersCantReplyToPrivateTopics
+  def create?
+    super && !PrivateMessageBlocks.blocked_in?(@post.postable, @user)
+  end
+end
+
+module PrivateMessageBlocks
+  # Whether anyone else in the conversation has blocked this user
+  def self.blocked_in?(private_topic, user)
+    return false if user.nil? || user.thredded_anonymous?
+
+    other_ids = private_topic.users.map(&:id) - [user.id]
+    UserBlocking.where(user_id: other_ids, blocked_user_id: user.id).exists?
+  end
+
+  # The people in a new conversation who have blocked its starter
+  def self.blockers_of(user, among:)
+    return [] if user.nil?
+
+    blocker_ids = UserBlocking.where(user_id: among.map(&:id), blocked_user_id: user.id).pluck(:user_id)
+    among.select { |u| blocker_ids.include?(u.id) }
+  end
+end
+
+module NoNewPrivateTopicsWithBlockers
+  extend ActiveSupport::Concern
+
+  included do
+    validate :no_participant_blocked_the_starter, on: :create
+  end
+
+  private
+
+  def no_participant_blocked_the_starter
+    blockers = PrivateMessageBlocks.blockers_of(user, among: users.to_a - [user])
+    return if blockers.empty?
+
+    errors.add(:base, "You can't send a message to #{blockers.map(&:display_name).to_sentence}.")
   end
 end
 
@@ -186,10 +232,50 @@ module SkipPostsWithoutTopicsInModeration
   end
 end
 
+# Thredded's authorize_creating turns a denied create into Thredded::Errors::<Model>CreateDenied,
+# but only defines that error for topics, private topics and messageboards. Denied replies looked
+# up an error class that doesn't exist and 500ed instead of showing the forbidden page.
+module Thredded
+  module Errors
+    class PostCreateDenied < Thredded::Error
+      def message
+        'You are not allowed to reply to this topic.'
+      end
+    end
+
+    class PrivatePostCreateDenied < Thredded::Error
+      def message
+        'You are not allowed to reply to this conversation.'
+      end
+    end
+  end
+end
+
+# Accounts that haven't confirmed their email address can read the forums and reply to private
+# conversations they've been added to, but can't start new ones (see User#can_publish?).
+module RequireConfirmedEmailToStartPrivateTopics
+  def create?
+    super && @user.can_publish?
+  end
+end
+
+# Thredded's PrivateTopicsController#create never checks PrivateTopicPolicy#create?, so the policy
+# above alone would only hide the form. Check it before creating, the same way #new does.
+module AuthorizePrivateTopicCreation
+  def create
+    authorize_creating Thredded::PrivateTopicForm.new(user: thredded_current_user).private_topic
+    super
+  end
+end
+
 Rails.application.config.to_prepare do
+  Thredded::PrivateTopicPolicy.prepend RequireConfirmedEmailToStartPrivateTopics
+  Thredded::PrivateTopicsController.prepend AuthorizePrivateTopicCreation
   Thredded::TopicPolicy.prepend AllowUsersToDeleteOwnTopics
   Thredded::ModerationController.prepend SkipPostsWithoutTopicsInModeration
   Thredded::PrivateTopicPolicy.prepend AllowAdminModeration
+  Thredded::PrivatePostPolicy.prepend BlockedUsersCantReplyToPrivateTopics
+  Thredded::PrivateTopic.include NoNewPrivateTopicsWithBlockers unless Thredded::PrivateTopic < NoNewPrivateTopicsWithBlockers
 
   Onebox::Engine::AllowlistedGenericOnebox.allowed_domains << "notebook.ai"
   Onebox::Engine::AllowlistedGenericOnebox.allowed_domains << "papercut-server.herokuapp.com"
@@ -197,6 +283,23 @@ end
 
 Rails.application.config.to_prepare do
   Thredded::ApplicationController.module_eval do
+    # Same as Thredded's own handler for these, but tells unconfirmed accounts why they can't post
+    rescue_from Pundit::NotAuthorizedError,
+                Thredded::Errors::TopicCreateDenied,
+                Thredded::Errors::PrivateTopicCreateDenied,
+                Thredded::Errors::PostCreateDenied,
+                Thredded::Errors::PrivatePostCreateDenied do |exception|
+      @error   = exception
+      @message = if thredded_signed_in? && !thredded_current_user.can_publish?
+                   User::CONFIRM_EMAIL_TO_PUBLISH_MESSAGE
+                 elsif exception.is_a?(Pundit::NotAuthorizedError)
+                   t('thredded.errors.not_authorized')
+                 else
+                   exception.message
+                 end
+      render template: 'thredded/error_pages/forbidden', status: :forbidden
+    end
+
     before_action :set_navbar_color
     before_action :set_navbar_actions
     before_action :set_sidenav_expansion

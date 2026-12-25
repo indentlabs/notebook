@@ -46,7 +46,7 @@ class RouteSmokeTest < ActionDispatch::IntegrationTest
   # Rails' own routes (Active Storage, mailer previews, ...).
   SKIPPED_CONTROLLER_PREFIXES = %w[rails/ active_storage/ action_mailbox/].freeze
 
-  ROLES = %i[owner collaborator stranger anonymous admin].freeze
+  ROLES = %i[owner collaborator stranger newcomer anonymous admin].freeze
 
   # The page reached for a service the test environment doesn't run: WebMock
   # blocks outside HTTP (Stripe, image hosts, ...) and CI has no Redis.
@@ -168,7 +168,7 @@ class RouteSmokeTest < ActionDispatch::IntegrationTest
     ActiveRecord::Base.transaction(requires_new: true) do
       begin
         get path
-        @rendered += 1 if response.successful?
+        @rendered += 1 if response.successful? || api_answered?(path)
         failure = "responded #{response.status}" if response.status >= 500
         snapshot_response(smoke_route, path) if smoke_route
       rescue StandardError, WebMock::NetConnectNotAllowedError => e # WebMock's error isn't a StandardError
@@ -178,6 +178,12 @@ class RouteSmokeTest < ActionDispatch::IntegrationTest
       raise ActiveRecord::Rollback
     end
     failure
+  end
+
+  # The JSON API answers a visitor without a token (or a missing page) with a
+  # JSON 401/403/404 instead of a sign-in redirect. That's still a real answer.
+  def api_answered?(path)
+    path.start_with?('/api/v1/') && response.media_type == 'application/json' && response.status < 500
   end
 
   # With SMOKE_SNAPSHOT_DIR set, saves what every page served so that two runs
@@ -243,6 +249,7 @@ class RouteSmokeTest < ActionDispatch::IntegrationTest
     when :username         then d.owner.username
     when :universe_id      then d.universe.id
     when :document_id      then d.document.id
+    when :board_id         then d.messageboard.slug
     when :page_collection_id then d.collection.id
     when :character_id     then d.page('Character').id
     when :scene_id         then d.page('Scene').id
@@ -302,6 +309,16 @@ class RouteSmokeTest < ActionDispatch::IntegrationTest
     when 'attribute_fields', 'api/v1/attribute_fields'         then d.field.id
     when 'api/v1/attributes'
       smoke_route.action == 'category_edit' ? d.category.id : d.field.id
+    when 'api/v1/pages'                  then d.page('Character').id
+    when 'api/v1/page_changes'           then d.page('Character').id
+    when 'api/v1/document_revisions'     then d.revision.id
+    when 'api/v1/forums/topics'          then d.topic.slug
+    when 'api/v1/forums/posts'           then d.post.id
+    when 'api/v1/forums/conversations'   then d.private_topic.slug
+    when 'api/v1/community/users'        then action == 'page' ? d.page('Character').id : d.owner.id
+    when 'api/v1/community/stream'       then action.include?('comment') ? d.share_comment.id : d.share.id
+    when 'api/v1/community/collections'
+      %w[approve pass destroy_submission].include?(action) ? d.submission.id : d.collection.id
     when 'api/v1/api'
       action == 'timeline' ? d.timeline.id : d.page(action.classify)&.id
     end

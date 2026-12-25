@@ -149,4 +149,35 @@ class ContributorInviteTest < ActionDispatch::IntegrationTest
     post accept_contributor_invite_path(token: token)
     assert_redirected_to root_path
   end
+
+  test "signed-out visitors can't see a private universe that has a pending invite" do
+    assert_nil @invite.user_id
+    assert_equal [], User.new.contributable_universe_ids
+
+    get universe_path(@universe)
+    assert_redirected_to root_path
+
+    get character_path(@secret)
+    assert_not_includes response.body, SECRET
+    get character_path(@secret, format: :json)
+    assert_not_includes response.body, SECRET
+    get changelog_character_path(@secret)
+    assert_not_includes response.body, SECRET
+  end
+
+  test "page permission checks treat an unsaved user as signed out" do
+    # Even if an unsaved user ever reported universes again, the permission
+    # checks shouldn't trust it.
+    universe_id = @universe.id
+    visitor = User.new
+    visitor.define_singleton_method(:contributable_universe_ids) { [universe_id] }
+    visitor.define_singleton_method(:contributable_universes) { Universe.where(id: universe_id) }
+
+    content_page = ContentPage.new(page_type: 'Character', universe_id: @universe.id, privacy: 'private', user_id: @owner.id)
+    [@universe, @secret, content_page].each do |page|
+      assert_not page.readable_by?(visitor), "#{page.class} readable"
+      assert_not page.updatable_by?(visitor), "#{page.class} updatable"
+      assert_not page.deletable_by?(visitor), "#{page.class} deletable"
+    end
+  end
 end

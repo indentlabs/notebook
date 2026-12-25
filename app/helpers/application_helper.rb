@@ -2,7 +2,7 @@
 module ApplicationHelper
   # Shares outlive a page's privacy setting, so check before previewing one
   def share_preview_visible?(page)
-    page&.readable_by?(current_user || User.new)
+    page&.readable_by?(current_user)
   end
 
   def content_class_from_name(class_name)
@@ -55,6 +55,14 @@ module ApplicationHelper
   def formatted_document_body(body)
     html = DocumentHtmlSanitizer.sanitize_cached(clean_links(body.to_s.dup).to_str)
     ContentFormatterService.substitute_content_links(html.dup, current_user).html_safe
+  end
+
+  # Plain text someone wrote (like a timeline event's description) as paragraphs, with its
+  # [[Character-12]] page tokens shown as links, or as "Private character" to people who can't
+  # read the page.
+  def formatted_plain_text(text)
+    html = simple_format(h(text.to_s)).to_str
+    ContentFormatterService.substitute_content_links(html, current_user).html_safe
   end
 
   def show_notice?(id: nil)

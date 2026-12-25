@@ -13,6 +13,9 @@ class DocumentPasswordsControllerTest < ActionDispatch::IntegrationTest
     @document = Document.create!(user: @author, title: SECRET_TITLE, body: "<p>#{SECRET_BODY}</p>", synopsis: 'SECRETSYNOPSIS', privacy: 'private', cached_word_count: 12345)
     @document.protect_with_password(PASSWORD)
     Rack::Attack.reset!
+    # Rack::Attack counts in fixed windows that start on the minute, so a test
+    # whose requests straddle one would see its counters reset halfway through
+    travel_to Time.current.beginning_of_minute + 1.second
   end
 
   teardown do

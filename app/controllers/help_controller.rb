@@ -4,6 +4,11 @@ class HelpController < ApplicationController
 
   before_action :set_sidenav_expansion
 
+  def community_guidelines
+    @page_title = "Community Guidelines"
+    @meta_description = "The guidelines everyone agrees to when posting on the Notebook.ai forums: be kind, keep it suitable for everyone, no spam, and report problems."
+  end
+
   def index
     @page_title = "Help Center"
     @meta_description = "Get help with Notebook.ai - guides for worldbuilding, writing tools, page templates, and more. Find answers, tutorials, and contact support."
@@ -52,6 +57,11 @@ class HelpController < ApplicationController
   def your_account
     @page_title = "Managing Your Account"
     @meta_description = "Learn how to manage your Notebook.ai account settings, update your profile, change your password, customize notifications, and control your privacy preferences."
+  end
+
+  def email_confirmation
+    @page_title = "Confirming Your Email Address"
+    @meta_description = "What you can do on Notebook.ai before confirming your email address, what needs a confirmed email (posting publicly, the forums, sharing), and how to confirm or resend the link."
   end
 
   def your_data

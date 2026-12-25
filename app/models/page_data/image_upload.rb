@@ -2,6 +2,8 @@ class ImageUpload < ApplicationRecord
   include Authority::Abilities
   include HasImageFraming
   include HasCoverRoles
+  include Syncable
+  include SyncableImage
 
   belongs_to :user, optional: true
   belongs_to :content, polymorphic: true
@@ -16,6 +18,11 @@ class ImageUpload < ApplicationRecord
   # Add scopes for image ordering
   scope :pinned, -> { where(pinned: true) }
   scope :ordered, -> { order(:position) }
+
+  # Largest single file we'll store. The gallery shrinks big photos in the
+  # browser before uploading, so this only stops oversized files sent by
+  # other means from reaching ImageMagick and storage.
+  MAX_FILE_SIZE_BYTES = 25_000_000
 
   # This is the old way we uploaded files -- now we're transitioning to ActiveStorage's has_one_attached
   # The large WebP used by the lightbox and the editor instead of the original.
@@ -75,7 +82,16 @@ class ImageUpload < ApplicationRecord
   validates_attachment_content_type :src,
     content_type: /\Aimage\/.*\Z/,
     message: "must be an image file (like a jpg, png, gif, or webp)"
-  # TODO add size validation
+  validates_attachment_size :src,
+    less_than: MAX_FILE_SIZE_BYTES,
+    message: "is too large (the limit is #{MAX_FILE_SIZE_BYTES / 1_000_000} MB per image)"
+
+  # Upload bandwidth is charged and credited here, rather than by whichever
+  # controller or service stored the file, so that no way of creating or
+  # deleting an image can do one half without the other. Both halves use
+  # bandwidth_kb, so deleting an image gives back exactly what it cost.
+  before_create :charge_upload_bandwidth
+  after_destroy :credit_upload_bandwidth
 
   before_destroy :delete_s3_image
 
@@ -93,5 +109,41 @@ class ImageUpload < ApplicationRecord
     src.destroy
   end
 
+  # What this image counts against its uploader's upload bandwidth, in whole
+  # kilobytes (rounded up, as the quota column is an integer).
+  def bandwidth_kb
+    return 0 if src_file_size.to_i <= 0
+
+    (src_file_size / 1000.0).ceil
+  end
+
   private
+
+  def bandwidth_payer_id
+    user_id || content&.user_id
+  end
+
+  # Runs inside the save transaction, so the charge is undone if storing the
+  # file fails afterwards. The balance check and the charge are one UPDATE,
+  # so simultaneous uploads can't both spend the same remaining bandwidth.
+  def charge_upload_bandwidth
+    kb = bandwidth_kb
+    return if kb.zero?
+
+    charged = User.where(id: bandwidth_payer_id)
+                  .where('upload_bandwidth_kb >= ?', kb)
+                  .update_all(['upload_bandwidth_kb = upload_bandwidth_kb - ?', kb])
+    return if charged == 1
+
+    errors.add(:src, "couldn't be uploaded because you don't have enough upload bandwidth left")
+    throw :abort
+  end
+
+  def credit_upload_bandwidth
+    kb = bandwidth_kb
+    return if kb.zero? || bandwidth_payer_id.nil?
+
+    User.where(id: bandwidth_payer_id)
+        .update_all(['upload_bandwidth_kb = upload_bandwidth_kb + ?', kb])
+  end
 end

@@ -41,6 +41,10 @@ class RetiredCodeTest < ActiveSupport::TestCase
     'Tag filters render page_tags/filter_menu and page_tags/selected_filters' =>
       %w[content/list/document_table content/list/dense_cards content/components/list_filter_bar],
 
+    # The API stopped pretending every request came from the first registered application.
+    'API requests authenticate with a personal access token (ApiKey.authenticate) or the session' =>
+      %w[authenticate_application!],
+
     # The easy_translate gem was removed along with the Babel lab.
     'The easy_translate gem is no longer installed' => %w[EasyTranslate],
 
@@ -60,6 +64,9 @@ class RetiredCodeTest < ActiveSupport::TestCase
       count_with_fallback
       simple_count
     ],
+
+    # The dashboard's question picking moved into SerendipitousService, shared with index pages.
+    'Pick questions with SerendipitousService.question_from (SerendipitousService::CANDIDATES)' => %w[QUESTION_CANDIDATES],
 
     # The site navigation's layout moved from Alpine state on <body> into CSS.
     'Use $store.siteNav (layouts/_site_navigation.html.erb) and the site-nav-* classes or ' \

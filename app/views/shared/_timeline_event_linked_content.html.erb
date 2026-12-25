@@ -25,7 +25,7 @@
           <%
             # Like link fields on other pages: a linked page the viewer can't read shows only its type,
             # and private images only show to the page's owner.
-            viewer = current_user || User.new
+            viewer = current_user
             entity_readable = entity.readable_by?(viewer)
             show_private_images = user_signed_in? && entity.respond_to?(:user_id) && entity.user_id == current_user.id
             entity_label = if entity_readable
@@ -35,7 +35,8 @@
             end
           %>
           
-          <div class="group/card flex-shrink-0 w-40 h-24 rounded-lg overflow-hidden linked-content-card relative bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700">
+          <div class="group/card flex-shrink-0 w-40 h-24 rounded-lg overflow-hidden linked-content-card relative bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700"
+               data-linked-page="<%= te_entity.entity_type %>-<%= entity.id %>">
             <!-- Background Image -->
             <div class="absolute inset-0">
               <% if entity_readable && content_cover_image?(entity, include_private: show_private_images) %>

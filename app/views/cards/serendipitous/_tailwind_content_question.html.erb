@@ -36,11 +36,7 @@
 
 <p class="text-4xl text-gray-900">
   <%=
-    t(
-      "serendipitous_questions.attributes.#{content.page_type.downcase}.#{field.label.downcase}",
-      name:    content.name,
-      default: "What is #{content.name}'s #{field.label.downcase}?"
-    )
+    SerendipitousService.question_text(content, field)
   %>
 </p>
 

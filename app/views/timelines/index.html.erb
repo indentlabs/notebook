@@ -216,7 +216,7 @@
     <!-- Filters & Controls (only once there's something to filter, or a tag filter to undo) -->
     <% if @content.any? || @filtered_page_tags.present? %>
       <div class="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 px-4 sm:px-6 lg:px-8 py-4">
-        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div class="relative flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div class="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4">
             <!-- Search Input -->
             <div class="relative group w-full sm:w-64">
@@ -315,7 +315,7 @@
             <% @content.each do |timeline| %>
               <div
                 class="group relative"
-                x-show="searchQuery === '' || '<%= timeline.name.downcase %>'.includes(searchQuery.toLowerCase())"
+                data-search="<%= timeline.name.downcase %>" x-show="searchQuery === '' || $el.dataset.search.includes(searchQuery.toLowerCase())"
                 x-data="{
                   isFavorite: <%= timeline.favorite? %>,
                   isLoading: false
@@ -377,7 +377,7 @@
             <% @content.each_with_index do |timeline, index| %>
               <div
                 class="<%= 'border-t border-gray-200 dark:border-gray-700' if index > 0 %> hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors relative"
-                x-show="searchQuery === '' || '<%= timeline.name.downcase %>'.includes(searchQuery.toLowerCase())"
+                data-search="<%= timeline.name.downcase %>" x-show="searchQuery === '' || $el.dataset.search.includes(searchQuery.toLowerCase())"
                 x-data="{
                   isFavorite: <%= timeline.favorite? %>,
                   isLoading: false

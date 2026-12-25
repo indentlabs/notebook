@@ -1,5 +1,6 @@
 class Attribute < ApplicationRecord
   acts_as_paranoid
+  include Syncable
 
   belongs_to :user
   belongs_to :attribute_field
@@ -25,6 +26,10 @@ class Attribute < ApplicationRecord
     end
   end
 
+  # Wait for multi-field writes to commit so workers read the new value.
+  after_commit :enqueue_mentions, on: [:create, :update], if: :saved_change_to_value?
+  after_destroy :remove_page_references
+
   after_commit :enqueue_word_count_jobs, on: [:create, :update]
   after_commit :recount_page_after_removal, on: :destroy
 
@@ -41,7 +46,8 @@ class Attribute < ApplicationRecord
     # the page's owner. The counts from before and after this edit go with it, so the job records
     # exactly this edit even if someone else changes the field before it runs.
     prose = CacheAttributeWordCountJob::NON_PROSE_FIELD_TYPES.exclude?(attribute_field&.field_type)
-    CacheAttributeWordCountJob.perform_later(
+    WordCountUpdate.count_edit(
+      CacheAttributeWordCountJob,
       self.id,
       recount_page:        true,
       previous_word_count: (count_in_request(value_before_last_save) if prose),
@@ -69,6 +75,19 @@ class Attribute < ApplicationRecord
   end
 
   private
+
+  def enqueue_mentions
+    return if %w[name universe tags link].include?(attribute_field.field_type)
+
+    UpdateTextAttributeReferencesJob.perform_later(id)
+  rescue RedisClient::Error, Redis::BaseError => e
+    Rails.logger.error "[Mentions] Could not enqueue Attribute##{id}: #{e.message}"
+  end
+
+  def remove_page_references
+    PageReference.where(referencing_page_type: entity_type, referencing_page_id: entity_id,
+                        attribute_field_id: attribute_field_id).missing_source.delete_all
+  end
 
   def count_in_request(text)
     text = text.to_s

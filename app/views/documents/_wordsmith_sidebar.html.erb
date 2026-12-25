@@ -1,59 +1,349 @@
 <%#
   Wordsmith Sidebar
 
-  A word-choice reference panel: highlight a word in the editor while this
-  panel is open to see its meanings, related words and rhymes. Rendered in
-  both the desktop and mobile sidebars; all state lives in
+  A word-choice reference panel with two views, decided by the search box.
+  Holding a word (typed, or highlighted in the editor while the panel is open),
+  it shows that word: its meanings, related words and rhymes, with every place
+  it appears in the document highlighted, and find and replace. Empty, it shows
+  the document: a list of checks, each of which opens to list what it found
+  and highlights it in the text. Rendered in both the desktop and mobile
+  sidebars; all state lives in
   Alpine.store('wordsmith') (app/assets/javascripts/document_wordsmith.js)
-  so both copies stay in sync.
+  so both copies stay in sync. Controls that scripts need to find are marked
+  with js-wordsmith-* classes rather than ids, since there are two copies.
 %>
-<div class="p-4 space-y-4 text-sm">
+<div class="js-wordsmith-panel p-4 space-y-4 text-sm"
+     data-watch-words="<%= (@wordsmith_watch_words ||= current_user.wordsmith_watch_words.order(:word).pluck(:word)).to_json %>">
   <!-- Search -->
-  <form @submit.prevent="$store.wordsmith.search()" class="flex items-center gap-1.5" role="search">
+  <form @submit.prevent="$store.wordsmith.onSearchEnter(false)" class="flex items-center gap-1.5" role="search">
     <button type="button"
-            x-show="$store.wordsmith.history.length > 0" x-cloak
+            x-show="$store.wordsmith.view === 'word'" x-cloak
             @click="$store.wordsmith.back()"
-            class="p-1.5 rounded-md text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-700 transition-colors"
-            :title="'Back to “' + $store.wordsmith.history[$store.wordsmith.history.length - 1] + '”'"
-            aria-label="Back to previous word">
+            class="tooltip-bottom-start p-1.5 rounded-md text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-700 transition-colors"
+            :data-tooltip="$store.wordsmith.backLabel"
+            :aria-label="$store.wordsmith.backLabel">
       <i class="material-icons text-lg">arrow_back</i>
     </button>
     <div class="relative flex-1">
       <i class="material-icons absolute left-2.5 top-1/2 transform -translate-y-1/2 text-gray-400 text-base pointer-events-none">search</i>
       <input type="search"
              x-model="$store.wordsmith.input"
-             placeholder="Look up a word"
-             aria-label="Look up a word"
+             @input="$store.wordsmith.onSearchInput()"
+             @keydown.enter.prevent="$store.wordsmith.onSearchEnter($event.shiftKey)"
+             @keydown.escape="$store.wordsmith.returnToEditor()"
+             placeholder="Look up or find a word"
+             aria-label="Look up or find a word"
              autocomplete="off"
-             class="w-full pl-8 pr-3 py-2 text-sm rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:ring-teal-500 focus:border-teal-500">
+             class="js-wordsmith-search w-full pl-8 pr-3 py-2 text-sm rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:ring-teal-500 focus:border-teal-500">
     </div>
   </form>
 
-  <!-- Introduction (nothing looked up yet) -->
-  <div x-show="$store.wordsmith.status === 'idle'" class="pt-2 pb-4 text-center">
-    <div class="w-12 h-12 rounded-full bg-teal-50 dark:bg-gray-700 flex items-center justify-center mx-auto mb-3">
-      <i class="material-icons text-teal-500 text-2xl">hardware</i>
+  <!-- Find and replace in this document -->
+  <div x-show="$store.wordsmith.findTerm" x-cloak class="-mt-2 space-y-2">
+    <div class="flex items-center gap-0.5">
+      <span class="flex-1 min-w-0 truncate text-xs text-gray-500 dark:text-gray-400"
+            :class="{ 'text-gray-400 dark:text-gray-500': !$store.wordsmith.matchCount }"
+            aria-live="polite"
+            x-text="$store.wordsmith.matchLabel"></span>
+
+      <button type="button" @click="$store.wordsmith.toggleMatchCase()"
+              :aria-pressed="$store.wordsmith.matchCase.toString()"
+              :class="$store.wordsmith.matchCase ? 'bg-teal-100 text-teal-800 dark:bg-teal-900 dark:text-teal-100' : 'text-gray-400 hover:bg-gray-100 hover:text-gray-700 dark:text-gray-500 dark:hover:bg-gray-700 dark:hover:text-gray-200'"
+              class="tooltip-bottom w-7 h-7 rounded-md text-xs font-semibold transition-colors"
+              data-tooltip="Match case" aria-label="Match case">Aa</button>
+      <button type="button" @click="$store.wordsmith.toggleWholeWord()"
+              :aria-pressed="$store.wordsmith.wholeWord.toString()"
+              :class="$store.wordsmith.wholeWord ? 'bg-teal-100 text-teal-800 dark:bg-teal-900 dark:text-teal-100' : 'text-gray-400 hover:bg-gray-100 hover:text-gray-700 dark:text-gray-500 dark:hover:bg-gray-700 dark:hover:text-gray-200'"
+              class="tooltip-bottom w-7 h-7 rounded-md text-xs font-semibold transition-colors"
+              data-tooltip="Whole words only" aria-label="Whole words only"><span class="border-b-2 border-current leading-none">ab</span></button>
+      <button type="button" x-show="$store.wordsmith.formsToFind" @click="$store.wordsmith.toggleOtherForms()"
+              :aria-pressed="$store.wordsmith.otherForms.toString()"
+              :class="$store.wordsmith.otherForms ? 'bg-teal-100 text-teal-800 dark:bg-teal-900 dark:text-teal-100' : 'text-gray-400 hover:bg-gray-100 hover:text-gray-700 dark:text-gray-500 dark:hover:bg-gray-700 dark:hover:text-gray-200'"
+              class="js-wordsmith-forms tooltip-bottom-end w-7 h-7 rounded-md text-xs font-semibold transition-colors"
+              :data-tooltip="$store.wordsmith.otherFormsLabel" aria-label="Include other forms">+s</button>
+
+      <span class="w-px h-4 mx-1 bg-gray-200 dark:bg-gray-600" aria-hidden="true"></span>
+
+      <button type="button" @click="$store.wordsmith.previous()" :disabled="!$store.wordsmith.matchCount"
+              class="tooltip-bottom-end w-7 h-7 flex items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 hover:text-gray-800 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-gray-100 disabled:opacity-40 disabled:pointer-events-none transition-colors"
+              data-tooltip="Previous match (Shift+Enter)" aria-label="Previous match">
+        <i class="material-icons text-lg">keyboard_arrow_up</i>
+      </button>
+      <button type="button" @click="$store.wordsmith.next()" :disabled="!$store.wordsmith.matchCount"
+              class="tooltip-bottom-end w-7 h-7 flex items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 hover:text-gray-800 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-gray-100 disabled:opacity-40 disabled:pointer-events-none transition-colors"
+              data-tooltip="Next match (Enter)" aria-label="Next match">
+        <i class="material-icons text-lg">keyboard_arrow_down</i>
+      </button>
+      <button type="button" @click="$store.wordsmith.toggleReplace()"
+              :aria-pressed="$store.wordsmith.replaceOpen.toString()"
+              :class="$store.wordsmith.replaceOpen ? 'bg-teal-100 text-teal-800 dark:bg-teal-900 dark:text-teal-100' : 'text-gray-500 hover:bg-gray-100 hover:text-gray-800 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-gray-100'"
+              class="tooltip-bottom-end w-7 h-7 flex items-center justify-center rounded-md transition-colors"
+              :data-tooltip="'Replace (' + $store.wordsmith.replaceShortcut + ')'" aria-label="Replace">
+        <i class="material-icons text-lg">find_replace</i>
+      </button>
     </div>
-    <h3 class="text-sm font-semibold text-gray-900 dark:text-white mb-1">Find the right word</h3>
-    <p class="text-xs text-gray-500 dark:text-gray-400 mb-4 leading-relaxed">
-      While this panel is open, highlight any word in your writing to see what it means, other words like it, and what it rhymes with.
+
+    <!-- The current match in its sentence, for small screens where the panel covers the document -->
+    <p x-show="$store.wordsmith.currentSnippet" class="lg:hidden px-2.5 py-1.5 rounded-md bg-gray-50 dark:bg-gray-900 text-xs leading-relaxed text-gray-600 dark:text-gray-300 break-words">
+      <span x-text="$store.wordsmith.currentSnippet && $store.wordsmith.currentSnippet.before"></span><mark class="px-0.5 rounded bg-yellow-200 text-gray-900 dark:bg-yellow-600 dark:text-white" x-text="$store.wordsmith.currentSnippet && $store.wordsmith.currentSnippet.match"></mark><span x-text="$store.wordsmith.currentSnippet && $store.wordsmith.currentSnippet.after"></span>
     </p>
-    <ul class="text-left text-xs text-gray-600 dark:text-gray-300 space-y-2.5 bg-gray-50 dark:bg-gray-900 rounded-lg p-3">
-      <li class="flex items-start gap-2">
-        <i class="material-icons text-teal-500 text-base">highlight_alt</i>
-        <span>Double-click a word, or select a short phrase.</span>
-      </li>
-      <li class="flex items-start gap-2">
-        <i class="material-icons text-teal-500 text-base">ads_click</i>
-        <span>Click any word in the results to look that one up next.</span>
-      </li>
-      <li class="flex items-start gap-2">
-        <i class="material-icons text-teal-500 text-base">hardware</i>
-        <span>Panel closed? Select a word and press the hammer in the formatting toolbar.</span>
-      </li>
-    </ul>
-    <p class="mt-4 text-xs text-gray-400 dark:text-gray-500">Wordsmith is a reference shelf. It never changes your writing.</p>
+
+    <div x-show="$store.wordsmith.replaceOpen" class="space-y-2">
+      <input type="text"
+             x-model="$store.wordsmith.replacement"
+             @keydown.enter.prevent="$store.wordsmith.replaceCurrent()"
+             @keydown.escape.stop="$store.wordsmith.closeReplace()"
+             placeholder="Replace with…"
+             aria-label="Replace with"
+             autocomplete="off"
+             class="js-wordsmith-replace w-full px-3 py-2 text-sm rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:ring-teal-500 focus:border-teal-500">
+      <div class="flex gap-2">
+        <button type="button" @click="$store.wordsmith.replaceCurrent()" :disabled="!$store.wordsmith.matchCount"
+                class="tooltip-bottom-start flex-1 px-3 py-2 rounded-md border border-gray-300 dark:border-gray-600 text-xs font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 disabled:opacity-40 disabled:pointer-events-none transition-colors"
+                :data-tooltip="($store.wordsmith.isDeleting ? 'Delete' : 'Replace') + ' and go to the next match (Enter)'"
+                x-text="$store.wordsmith.isDeleting ? 'Delete' : 'Replace'"></button>
+        <button type="button" @click="$store.wordsmith.replaceAll()" :disabled="!$store.wordsmith.canReplaceAll"
+                class="flex-1 px-3 py-2 rounded-md bg-teal-600 hover:bg-teal-700 text-xs font-medium text-white disabled:opacity-40 disabled:pointer-events-none transition-colors"
+                x-text="$store.wordsmith.isDeleting ? 'Delete all' : 'Replace all'"></button>
+      </div>
+      <p x-show="$store.wordsmith.includingForms" class="text-xs text-gray-400 dark:text-gray-500">
+        Replace all is off while other forms are included: they can't all become the same word.
+      </p>
+      <p x-show="$store.wordsmith.status === 'found' && !$store.wordsmith.replacedCount && !$store.wordsmith.includingForms" class="text-xs text-gray-400 dark:text-gray-500">
+        Click a word below to replace with it.
+      </p>
+    </div>
+
+    <div x-show="$store.wordsmith.replacedCount > 0" x-cloak role="status"
+         class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md bg-teal-50 dark:bg-gray-700 text-xs text-teal-800 dark:text-teal-100">
+      <span x-text="$store.wordsmith.replacedMessage"></span>
+      <button type="button" @click="$store.wordsmith.undoReplaceAll()" class="font-semibold hover:underline">Undo</button>
+    </div>
   </div>
+
+  <!-- This document: the checks (nothing in the search box) -->
+  <div x-show="$store.wordsmith.view === 'home'" class="space-y-4">
+    <section>
+      <h3 class="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-2">This document</h3>
+      <div class="space-y-2">
+        <template x-for="check in $store.wordsmith.checkList" :key="check.id">
+          <button type="button" @click="$store.wordsmith.openCheck(check.id)"
+                  class="js-wordsmith-check w-full flex items-center gap-3 px-3 py-2.5 rounded-lg border border-gray-200 dark:border-gray-700 text-left hover:border-teal-400 hover:bg-teal-50 dark:hover:border-teal-500 dark:hover:bg-gray-700 transition-colors">
+            <i class="material-icons text-teal-500 text-xl" aria-hidden="true" x-text="check.icon"></i>
+            <span class="flex-1 min-w-0">
+              <span class="block text-sm font-medium text-gray-900 dark:text-white" x-text="check.title"></span>
+              <span class="block text-xs text-gray-500 dark:text-gray-400 truncate" x-text="check.summary"></span>
+            </span>
+            <i class="material-icons text-gray-400 text-lg" aria-hidden="true">chevron_right</i>
+          </button>
+        </template>
+      </div>
+    </section>
+
+    <section class="border-t border-gray-200 dark:border-gray-700 pt-3">
+      <h3 class="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-2">Any word</h3>
+      <ul class="text-xs text-gray-600 dark:text-gray-300 space-y-2.5">
+        <li class="flex items-start gap-2">
+          <i class="material-icons text-teal-500 text-base" aria-hidden="true">highlight_alt</i>
+          <span>Double-click a word in your writing, or type one above, to see what it means, other words like it, what it rhymes with, and everywhere you've used it.</span>
+        </li>
+        <li class="flex items-start gap-2">
+          <i class="material-icons text-teal-500 text-base" aria-hidden="true">find_replace</i>
+          <span>Press <kbd class="font-sans font-semibold" x-text="$store.wordsmith.findShortcut"></kbd> to find a word in this document, or <kbd class="font-sans font-semibold" x-text="$store.wordsmith.replaceShortcut"></kbd> to replace it.</span>
+        </li>
+        <li class="flex items-start gap-2">
+          <i class="material-icons text-teal-500 text-base" aria-hidden="true">hardware</i>
+          <span>Panel closed? Select a word and press the hammer in the formatting toolbar.</span>
+        </li>
+      </ul>
+    </section>
+    <p class="text-xs text-gray-400 dark:text-gray-500">Wordsmith only changes your writing when you ask it to.</p>
+  </div>
+
+  <!-- One document check: what it found, highlighted in the text -->
+  <div x-show="$store.wordsmith.view === 'check'" x-cloak class="space-y-3">
+    <div class="flex items-center gap-1.5">
+      <button type="button" @click="$store.wordsmith.closeCheck()"
+              class="tooltip-bottom-start p-1.5 -ml-1.5 rounded-md text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-700 transition-colors"
+              data-tooltip="Back to this document" aria-label="Back to this document">
+        <i class="material-icons text-lg">arrow_back</i>
+      </button>
+      <i class="material-icons text-teal-500 text-lg" aria-hidden="true" x-text="$store.wordsmith.checkInfo.icon"></i>
+      <h3 class="flex-1 min-w-0 truncate text-sm font-semibold text-gray-900 dark:text-white" x-text="$store.wordsmith.checkInfo.title"></h3>
+    </div>
+
+    <div class="flex items-center gap-0.5">
+      <span class="flex-1 min-w-0 truncate text-xs text-gray-500 dark:text-gray-400" aria-live="polite" x-text="$store.wordsmith.matchLabel"></span>
+      <button type="button" @click="$store.wordsmith.previous()" :disabled="!$store.wordsmith.matchCount"
+              class="tooltip-bottom-end w-7 h-7 flex items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 hover:text-gray-800 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-gray-100 disabled:opacity-40 disabled:pointer-events-none transition-colors"
+              data-tooltip="Previous" aria-label="Previous">
+        <i class="material-icons text-lg">keyboard_arrow_up</i>
+      </button>
+      <button type="button" @click="$store.wordsmith.next()" :disabled="!$store.wordsmith.matchCount"
+              class="tooltip-bottom-end w-7 h-7 flex items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 hover:text-gray-800 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-gray-100 disabled:opacity-40 disabled:pointer-events-none transition-colors"
+              data-tooltip="Next" aria-label="Next">
+        <i class="material-icons text-lg">keyboard_arrow_down</i>
+      </button>
+      <button type="button" x-show="$store.wordsmith.checkInfo.canDelete" @click="$store.wordsmith.deleteCurrent()" :disabled="!$store.wordsmith.matchCount"
+              class="tooltip-bottom-end w-7 h-7 flex items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 hover:text-gray-800 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-gray-100 disabled:opacity-40 disabled:pointer-events-none transition-colors"
+              data-tooltip="Delete this one and go to the next" aria-label="Delete this one">
+        <i class="material-icons text-lg">backspace</i>
+      </button>
+    </div>
+
+    <!-- The current match in its sentence, for small screens where the panel covers the document -->
+    <p x-show="$store.wordsmith.currentSnippet" class="lg:hidden px-2.5 py-1.5 rounded-md bg-gray-50 dark:bg-gray-900 text-xs leading-relaxed text-gray-600 dark:text-gray-300 break-words">
+      <span x-text="$store.wordsmith.currentSnippet && $store.wordsmith.currentSnippet.before"></span><mark class="px-0.5 rounded bg-yellow-200 text-gray-900 dark:bg-yellow-600 dark:text-white" x-text="$store.wordsmith.currentSnippet && $store.wordsmith.currentSnippet.match"></mark><span x-text="$store.wordsmith.currentSnippet && $store.wordsmith.currentSnippet.after"></span>
+    </p>
+
+    <!-- Verse lists lines rather than words -->
+    <template x-if="$store.wordsmith.check === 'verse'">
+      <section class="border-t border-gray-200 dark:border-gray-700 pt-3">
+        <div class="flex items-center justify-between gap-2">
+          <h4 class="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400"
+              x-text="$store.wordsmith.verseScoped ? 'The lines you selected' : 'Every line'"></h4>
+          <button type="button" x-show="$store.wordsmith.verseScoped" @click="$store.wordsmith.clearVerseScope()"
+                  class="text-xs font-medium text-teal-600 dark:text-teal-400 hover:underline">Whole document</button>
+        </div>
+        <p class="mt-0.5 text-xs text-gray-400 dark:text-gray-500">
+          Syllables and stress for each line (● stressed, · unstressed). Lines with the same letter rhyme.
+        </p>
+        <p x-show="!$store.wordsmith.verseScoped" class="mt-1 text-xs text-gray-400 dark:text-gray-500">
+          For one poem in a longer document, select its lines before opening Verse.
+        </p>
+
+        <p x-show="$store.wordsmith.verseLoading" class="mt-3 text-xs text-gray-500 dark:text-gray-400">
+          <i class="material-icons text-base leading-none align-middle text-gray-400 animate-spin" aria-hidden="true">autorenew</i>
+          Sounding out your lines…
+        </p>
+        <p x-show="$store.wordsmith.verseUnavailable && !$store.wordsmith.verseLoading" class="mt-3 text-xs text-gray-500 dark:text-gray-400">
+          The pronouncing dictionary isn't available right now, so these are estimates.
+        </p>
+
+        <ol x-show="!$store.wordsmith.verseLoading" class="mt-2 -mx-2">
+          <template x-for="(line, lineIndex) in $store.wordsmith.verseLines" :key="lineIndex">
+            <li>
+              <button type="button" @click="$store.wordsmith.goTo(lineIndex)"
+                      :aria-current="($store.wordsmith.current === lineIndex).toString()"
+                      :class="$store.wordsmith.current === lineIndex ? 'bg-yellow-100 dark:bg-gray-700' : 'hover:bg-gray-50 dark:hover:bg-gray-700'"
+                      class="js-wordsmith-verse-line w-full flex items-start gap-2 px-2 py-1.5 rounded-md text-left transition-colors">
+                <span class="wordsmith-rhyme-letter" :class="line.tint === null ? '' : 'wordsmith-tint-' + line.tint" x-text="line.letter"></span>
+                <span class="flex-1 min-w-0">
+                  <span class="flex items-baseline gap-2">
+                    <span class="flex-none text-xs tabular-nums text-gray-500 dark:text-gray-400" x-text="line.syllables"></span>
+                    <span class="wordsmith-rhythm truncate text-gray-700 dark:text-gray-200" x-text="line.rhythm"></span>
+                  </span>
+                  <span class="block truncate text-xs text-gray-400 dark:text-gray-500" x-text="line.text"></span>
+                </span>
+              </button>
+            </li>
+          </template>
+        </ol>
+        <p x-show="$store.wordsmith.verseTruncated" class="mt-2 text-xs text-gray-400 dark:text-gray-500">
+          Showing the first 300 lines. Select the lines you want to check a later part.
+        </p>
+      </section>
+    </template>
+
+    <template x-for="group in $store.wordsmith.checkGroups" :key="group.id">
+      <section class="border-t border-gray-200 dark:border-gray-700 pt-3">
+        <div class="flex items-center justify-between gap-2">
+          <h4 class="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400" x-text="group.title"></h4>
+          <template x-if="group.linkable && group.items.length > 1">
+            <button type="button" @click="$store.wordsmith.linkAllMentions()"
+                    class="text-xs font-medium text-teal-600 dark:text-teal-400 hover:underline">Link all</button>
+          </template>
+          <template x-if="group.toggle">
+            <button type="button" @click="$store.wordsmith.toggleWatchList(group.id)"
+                    :aria-pressed="(!group.hidden).toString()"
+                    :data-tooltip="group.hidden ? 'Watch for these' : 'Stop watching for these'"
+                    :aria-label="group.hidden ? 'Watch for these' : 'Stop watching for these'"
+                    class="tooltip-bottom-end -my-1 p-1 rounded-md text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 transition-colors">
+              <i class="material-icons text-base leading-none" aria-hidden="true" x-text="group.hidden ? 'visibility_off' : 'visibility'"></i>
+            </button>
+          </template>
+        </div>
+        <p class="mt-0.5 text-xs text-gray-400 dark:text-gray-500" x-text="group.hidden ? 'Switched off.' : (group.items.length ? group.hint : group.empty)"></p>
+        <ul class="mt-2 -mx-2">
+          <template x-for="item in group.items" :key="item.key">
+            <li>
+              <div class="flex items-center rounded-md transition-colors"
+                   :class="$store.wordsmith.checkItem === item.key ? 'bg-yellow-100 dark:bg-gray-700' : 'hover:bg-gray-50 dark:hover:bg-gray-700'">
+                <button type="button" @click="$store.wordsmith.pickCheckItem(item.key)"
+                        :aria-pressed="($store.wordsmith.checkItem === item.key).toString()"
+                        class="js-wordsmith-check-item flex-1 min-w-0 flex items-center justify-between gap-2 pl-2 pr-1 py-1.5 text-left">
+                  <span class="flex items-center gap-1.5 min-w-0">
+                    <template x-if="item.page">
+                      <i class="material-icons text-base leading-none" :class="item.page.textColor" aria-hidden="true" x-text="item.page.icon"></i>
+                    </template>
+                    <span class="truncate text-sm text-gray-800 dark:text-gray-100" x-text="item.word"></span>
+                  </span>
+                  <span class="text-xs tabular-nums text-gray-400 dark:text-gray-400" x-text="item.count.toLocaleString()"></span>
+                </button>
+                <template x-if="group.linkable">
+                  <button type="button" @click="$store.wordsmith.linkPages([item.page])"
+                          class="js-wordsmith-link tooltip-bottom-end p-1.5 rounded-md text-gray-400 hover:text-teal-600 dark:hover:text-teal-300 transition-colors"
+                          data-tooltip="Link to this document" :aria-label="'Link “' + item.word + '” to this document'">
+                    <i class="material-icons text-base leading-none" aria-hidden="true">add_link</i>
+                  </button>
+                </template>
+                <template x-if="group.editable">
+                  <button type="button" @click="$store.wordsmith.removeWatchWord(item.word)"
+                          class="tooltip-bottom-end p-1.5 rounded-md text-gray-400 hover:text-red-600 dark:hover:text-red-400 transition-colors"
+                          data-tooltip="Stop watching for this" :aria-label="'Stop watching for “' + item.word + '”'">
+                    <i class="material-icons text-base leading-none" aria-hidden="true">close</i>
+                  </button>
+                </template>
+                <button type="button" @click="$store.wordsmith.lookup(item.word)"
+                        class="tooltip-bottom-end p-1.5 mr-0.5 rounded-md text-gray-400 hover:text-teal-600 dark:hover:text-teal-300 transition-colors"
+                        data-tooltip="Look up and replace" :aria-label="'Look up “' + item.word + '”'">
+                  <i class="material-icons text-base leading-none" aria-hidden="true">search</i>
+                </button>
+              </div>
+            </li>
+          </template>
+        </ul>
+        <template x-if="group.editable">
+          <form @submit.prevent="$store.wordsmith.addWatchWord()" class="mt-2 flex gap-2">
+            <input type="text" x-model="$store.wordsmith.watchInput"
+                   placeholder="Add a word or phrase" aria-label="Add a word or phrase to watch for"
+                   maxlength="<%= WordsmithWatchWord::MAX_LENGTH %>" autocomplete="off"
+                   class="js-wordsmith-watch-input flex-1 min-w-0 px-3 py-1.5 text-sm rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 focus:ring-teal-500 focus:border-teal-500">
+            <button type="submit" :disabled="!$store.wordsmith.watchInput.trim()"
+                    class="px-3 py-1.5 rounded-md bg-teal-600 hover:bg-teal-700 text-xs font-medium text-white disabled:opacity-40 disabled:pointer-events-none transition-colors">Add</button>
+          </form>
+        </template>
+        <p x-show="group.editable && $store.wordsmith.watchError" role="alert" class="mt-1 text-xs text-red-600 dark:text-red-400" x-text="$store.wordsmith.watchError"></p>
+      </section>
+    </template>
+  </div>
+
+  <!-- The word is the name of one of the writer's pages -->
+  <template x-for="page in $store.wordsmith.pagesForWord" :key="page.id">
+    <div class="js-wordsmith-page flex items-center gap-3 px-3 py-2.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900">
+      <i class="material-icons text-xl" :class="page.textColor" aria-hidden="true" x-text="page.icon"></i>
+      <div class="flex-1 min-w-0">
+        <div class="truncate text-sm font-medium text-gray-900 dark:text-white" x-text="page.name"></div>
+        <div class="flex flex-wrap items-center gap-x-2 text-xs text-gray-500 dark:text-gray-400">
+          <span x-text="'Your ' + page.type.toLowerCase()"></span>
+          <template x-if="page.url">
+            <a :href="page.url" target="_blank" rel="noopener" class="font-medium text-teal-600 dark:text-teal-400 hover:underline">Open page</a>
+          </template>
+        </div>
+      </div>
+      <button type="button" x-show="!$store.wordsmith.isPageLinked(page.id)" @click="$store.wordsmith.linkPages([page])"
+              class="tooltip-bottom-end px-2.5 py-1.5 rounded-md border border-gray-300 dark:border-gray-600 text-xs font-medium text-gray-700 dark:text-gray-200 hover:bg-white dark:hover:bg-gray-700 transition-colors"
+              data-tooltip="Link to this document">Link</button>
+      <span x-show="$store.wordsmith.isPageLinked(page.id)" class="flex items-center gap-1 text-xs text-gray-400 dark:text-gray-500">
+        <i class="material-icons text-sm leading-none" aria-hidden="true">link</i>Linked
+      </span>
+    </div>
+  </template>
+
+  <!-- A word is in the search box but hasn't been looked up -->
+  <p x-show="$store.wordsmith.view === 'word' && $store.wordsmith.status === 'idle' && !$store.wordsmith.pagesForWord.length" x-cloak class="text-xs text-gray-400 dark:text-gray-500">
+    Press Enter to look it up.
+  </p>
 
   <!-- Loading -->
   <div x-show="$store.wordsmith.status === 'loading'" x-cloak class="py-6 text-center text-xs text-gray-500 dark:text-gray-400">
@@ -62,11 +352,11 @@
   </div>
 
   <!-- Not found -->
-  <div x-show="$store.wordsmith.status === 'not_found'" x-cloak class="py-6 text-center">
+  <div x-show="$store.wordsmith.status === 'not_found' && !$store.wordsmith.pagesForWord.length" x-cloak class="py-6 text-center">
     <i class="material-icons text-gray-300 dark:text-gray-600 text-3xl">search_off</i>
     <p class="text-sm text-gray-700 dark:text-gray-300 mt-1">No entry for “<span x-text="$store.wordsmith.query"></span>”</p>
     <p class="text-xs text-gray-500 dark:text-gray-400 mt-1"
-       x-text="$store.wordsmith.query.includes(' ') ? 'Try selecting a single word instead.' : 'Check the spelling, or try its simplest form (run instead of running).'"></p>
+       x-text="$store.wordsmith.query.includes(' ') ? 'Try selecting a single word instead.' : ($store.wordsmith.soundsLike.ends.length + $store.wordsmith.soundsLike.starts.length > 0 ? 'If it\'s a name, here are some that sound like it.' : 'Check the spelling, or try its simplest form (run instead of running).')"></p>
   </div>
 
   <!-- Dictionary data not installed -->
@@ -90,16 +380,20 @@
       <div>
         <h3 class="text-2xl font-semibold text-gray-900 dark:text-white break-words" x-text="$store.wordsmith.result.word"></h3>
         <div class="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1 text-xs text-gray-500 dark:text-gray-400">
+          <template x-if="$store.wordsmith.canSpeak">
+            <button type="button" @click="$store.wordsmith.speak()"
+                    :class="$store.wordsmith.speaking ? 'text-teal-600 dark:text-teal-300' : 'text-gray-400 hover:text-teal-600 dark:hover:text-teal-300'"
+                    class="js-wordsmith-speak tooltip-bottom-start -ml-1 p-1 rounded-md transition-colors"
+                    :data-tooltip="$store.wordsmith.speakLabel" :aria-label="$store.wordsmith.speakLabel">
+              <i class="material-icons text-base leading-none" aria-hidden="true" x-text="$store.wordsmith.speaking ? 'stop_circle' : 'volume_up'"></i>
+            </button>
+          </template>
           <template x-if="$store.wordsmith.result.pronunciation">
             <span class="font-mono" x-text="'/' + $store.wordsmith.result.pronunciation.ipa + '/'"></span>
           </template>
           <template x-if="$store.wordsmith.result.pronunciation">
             <span x-text="$store.wordsmith.result.pronunciation.syllables + ($store.wordsmith.result.pronunciation.syllables === 1 ? ' syllable' : ' syllables')"></span>
           </template>
-          <span class="inline-flex items-center px-2 py-0.5 rounded-full"
-                :class="$store.wordsmith.usageCount > 3 ? 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200' : 'bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300'"
-                :title="'How many times “' + $store.wordsmith.query + '” appears in this document'"
-                x-text="$store.wordsmith.usageCount === 0 ? 'Not used in this document' : 'Used ' + $store.wordsmith.usageCount + '× in this document'"></span>
         </div>
         <p x-show="$store.wordsmith.result.base_form" class="mt-2 text-xs text-gray-500 dark:text-gray-400">
           Showing the base form of “<span x-text="$store.wordsmith.result.query"></span>”.
@@ -108,6 +402,10 @@
           Base form:
           <button type="button" @click="$store.wordsmith.lookup($store.wordsmith.result.see_also)"
                   class="font-medium text-teal-600 dark:text-teal-400 hover:underline" x-text="$store.wordsmith.result.see_also"></button>
+        </p>
+        <p x-show="$store.wordsmith.canSwap && $store.wordsmith.hasWordsToSwap" class="mt-2 flex items-center gap-1 text-xs text-gray-400 dark:text-gray-500">
+          <i class="material-icons text-sm leading-none" aria-hidden="true">swap_horiz</i>
+          <span>on a word below swaps it into your sentence.</span>
         </p>
       </div>
 
@@ -132,15 +430,13 @@
                     <div x-show="sense.synonyms.length + sense.similar.length > 0" class="flex flex-wrap items-center gap-1 mt-1.5">
                       <span class="text-xs text-gray-400 dark:text-gray-500 mr-0.5">Similar</span>
                       <template x-for="word in sense.synonyms.concat(sense.similar)" :key="word">
-                        <button type="button" @click="$store.wordsmith.lookup(word)" x-text="word"
-                                class="px-2 py-0.5 rounded-full text-xs bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-200 hover:bg-teal-50 hover:text-teal-700 dark:hover:bg-gray-600 transition-colors"></button>
+                        <%= render 'documents/wordsmith_chip', tone: :plain %>
                       </template>
                     </div>
                     <div x-show="sense.antonyms.length > 0" class="flex flex-wrap items-center gap-1 mt-1">
                       <span class="text-xs text-gray-400 dark:text-gray-500 mr-0.5">Opposite</span>
                       <template x-for="word in sense.antonyms" :key="word">
-                        <button type="button" @click="$store.wordsmith.lookup(word)" x-text="word"
-                                class="px-2 py-0.5 rounded-full text-xs bg-red-50 dark:bg-gray-700 text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-gray-600 transition-colors"></button>
+                        <%= render 'documents/wordsmith_chip', tone: :opposite %>
                       </template>
                     </div>
                   </li>
@@ -161,8 +457,7 @@
         <div x-show="!$store.wordsmith.isCollapsed('related')" class="mt-2">
           <div class="flex flex-wrap gap-1">
             <template x-for="word in $store.wordsmith.relatedWords" :key="word">
-              <button type="button" @click="$store.wordsmith.lookup(word)" x-text="word"
-                      class="px-2 py-0.5 rounded-full text-xs bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-200 hover:bg-teal-50 hover:text-teal-700 dark:hover:bg-gray-600 transition-colors"></button>
+              <%= render 'documents/wordsmith_chip', tone: :plain %>
             </template>
           </div>
           <button type="button" x-show="$store.wordsmith.hiddenRelatedCount > 0"
@@ -185,8 +480,7 @@
               <div class="text-xs text-gray-400 dark:text-gray-500 mb-1" x-text="group.syllables + (group.syllables === 1 ? ' syllable' : ' syllables')"></div>
               <div class="flex flex-wrap gap-1">
                 <template x-for="word in group.words" :key="word">
-                  <button type="button" @click="$store.wordsmith.lookup(word)" x-text="word"
-                          class="px-2 py-0.5 rounded-full text-xs bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-200 hover:bg-teal-50 hover:text-teal-700 dark:hover:bg-gray-600 transition-colors"></button>
+                  <%= render 'documents/wordsmith_chip', tone: :plain %>
                 </template>
               </div>
             </div>
@@ -195,8 +489,7 @@
             <div class="text-xs text-gray-400 dark:text-gray-500 mb-1">Near rhymes</div>
             <div class="flex flex-wrap gap-1">
               <template x-for="word in $store.wordsmith.result.near_rhymes" :key="word">
-                <button type="button" @click="$store.wordsmith.lookup(word)" x-text="word"
-                        class="px-2 py-0.5 rounded-full text-xs border border-gray-200 dark:border-gray-600 text-gray-600 dark:text-gray-300 hover:bg-teal-50 hover:text-teal-700 dark:hover:bg-gray-600 transition-colors"></button>
+                <%= render 'documents/wordsmith_chip', tone: :outline %>
               </template>
             </div>
           </div>
@@ -204,6 +497,34 @@
       </section>
     </div>
   </template>
+
+  <!-- Names that sound like this one (shown for names: words with no dictionary meaning, and the writer's own pages) -->
+  <section x-show="$store.wordsmith.soundsLike.ends.length + $store.wordsmith.soundsLike.starts.length > 0" x-cloak
+           class="js-wordsmith-names border-t border-gray-200 dark:border-gray-700 pt-3">
+    <button type="button" @click="$store.wordsmith.toggleSection('names')"
+            class="w-full flex items-center justify-between text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200">
+      <span>Sounds like</span>
+      <i class="material-icons text-base transition-transform" :class="$store.wordsmith.isCollapsed('names') ? '' : 'rotate-180'">expand_more</i>
+    </button>
+    <div x-show="!$store.wordsmith.isCollapsed('names')" class="mt-2 space-y-2">
+      <div x-show="$store.wordsmith.soundsLike.ends.length > 0">
+        <div class="text-xs text-gray-400 dark:text-gray-500 mb-1">Names that end like it</div>
+        <div class="flex flex-wrap gap-1">
+          <template x-for="word in $store.wordsmith.soundsLike.ends" :key="word">
+            <%= render 'documents/wordsmith_chip', tone: :plain %>
+          </template>
+        </div>
+      </div>
+      <div x-show="$store.wordsmith.soundsLike.starts.length > 0">
+        <div class="text-xs text-gray-400 dark:text-gray-500 mb-1">Names that start like it</div>
+        <div class="flex flex-wrap gap-1">
+          <template x-for="word in $store.wordsmith.soundsLike.starts" :key="word">
+            <%= render 'documents/wordsmith_chip', tone: :outline %>
+          </template>
+        </div>
+      </div>
+    </div>
+  </section>
 
   <!-- Credits (required by the WordNet license) -->
   <p class="pt-3 border-t border-gray-200 dark:border-gray-700 text-xxs leading-relaxed text-gray-400 dark:text-gray-500">

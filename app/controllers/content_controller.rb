@@ -73,8 +73,8 @@ class ContentController < ApplicationController
 
     # Only load expensive features if we have content to show
     if @content.any?
-      @questioned_content = @content.sample
-      @attribute_field_to_question = SerendipitousService.question_for(@questioned_content)
+      # Like the dashboard, try several pages: one random page is often already filled in.
+      @questioned_content, @attribute_field_to_question = SerendipitousService.question_from(@content)
 
       # One query per association for the page of cards (see content_image_tag)
       preload_cover_images(@content)
@@ -121,7 +121,7 @@ class ContentController < ApplicationController
     @gallery_count += @basil_images.count
 
     # The associations and timelines tabs name other pages, so they only list ones the viewer can read
-    viewer = current_user || User.new
+    viewer = current_user
 
     # Associations count
     @visible_references = []
@@ -194,7 +194,7 @@ class ContentController < ApplicationController
       end
     end
 
-    if (current_user || User.new).can_read?(@content)
+    if @content.readable_by?(current_user)
       respond_to do |format|
         format.html { render 'content/show', locals: { content: @content } }
         format.json { render json: @serialized_content.data }
@@ -222,10 +222,6 @@ class ContentController < ApplicationController
     document_ids = DocumentAnalysis.where(id: analysis_ids).pluck(:document_id)
     @documents = Document.where(id: document_ids).public_or_owned_by(current_user)
     @references = @content.incoming_page_references.visible_to(current_user)
-    @mentioning_attributes = Attribute.where(
-      attribute_field_id: @references.map(&:attribute_field_id),
-      entity_id: @references.map(&:referencing_page_id)
-    )
   end
 
   def new
@@ -245,10 +241,14 @@ class ContentController < ApplicationController
     if user_signed_in? && current_user.can_create?(@content.class) \
       || PermissionService.user_has_active_promotion_for_this_content_type(user: current_user, content_type: @content.class.name)
 
-      # For users who are creating premium content in a collaborated universe without premium of their own
-      # we want to default that content into one of their collaborated unvierses.
-      if !current_user.on_premium_plan? && Rails.application.config.content_types[:premium].map(&:name).include?(@content.class.name)
-        @content.universe_id = current_user.contributable_universes.first.try(:id)
+      # Users creating Premium pages without Premium of their own can only do so in a
+      # Premium universe they contribute to, so put the page in one of those.
+      allowed_universe_ids = PermissionService.universe_ids_allowed_for_new_page(user: current_user, content_type: @content.class)
+      unless allowed_universe_ids.nil?
+        @content.universe_id = allowed_universe_ids.include?(@content.universe_id) ? @content.universe_id : allowed_universe_ids.first
+        if @content.universe_id.nil?
+          return redirect_to(subscription_path, notice: "#{@content.class.name.pluralize} require a Premium subscription to create.")
+        end
       end
 
       if params.key?(:document_entity)
@@ -320,6 +320,11 @@ class ContentController < ApplicationController
       return redirect_back(fallback_location: root_path, notice: "Creating this type of page requires an active Premium subscription.")
     end
 
+    allowed_universe_ids = PermissionService.universe_ids_allowed_for_new_page(user: current_user, content_type: content_type)
+    if allowed_universe_ids && !allowed_universe_ids.include?(@content.universe_id)
+      return redirect_back(fallback_location: root_path, notice: shared_universe_only_notice(content_type))
+    end
+
     # Default names to untitled until one has been set
     unless [AttributeCategory, AttributeField, Attribute].map(&:name).include?(@content.class.name)
       @content.name ||= "Untitled #{content_type.name.downcase}"
@@ -375,10 +380,21 @@ class ContentController < ApplicationController
       upload_files(params['image_uploads'], content_type.name, @content.id)
     end
 
+    # The gallery's no-JavaScript form posts its files as nested image fields.
+    # Store them through ImageUploadService like every other upload.
+    nested_files = nested_gallery_files(params[content_type.name.downcase])
+    upload_files(nested_files, content_type.name, @content.id) if nested_files.any?
+
     if @content.is_a?(Universe) && params.key?('contributors') && @content.user == current_user
       params[:contributors][:email].reject(&:blank?).each do |email|
         ContributorService.invite_contributor_to_universe(universe: @content, email: email.downcase)
       end
+    end
+
+    if @content.user == current_user && content_params.key?(:universe_id) \
+      && !PermissionService.user_can_move_page_to_universe?(user: current_user, content: @content, universe_id: content_params[:universe_id])
+      flash[:notice] = shared_universe_only_notice(content_type)
+      return redirect_back fallback_location: @content
     end
 
     if @content.user == current_user
@@ -399,7 +415,7 @@ class ContentController < ApplicationController
     if update_success
       successful_response(@content, t(:update_success, model_name: @content.try(:name).presence || humanized_model_name))
     else
-      failed_response('edit', :unprocessable_entity, "Unable to save page. Error code: " + @content.errors.to_json)
+      failed_update_response
     end
   end
 
@@ -456,7 +472,7 @@ class ContentController < ApplicationController
     @content = content_type.find_by(id: params[:id])
     return redirect_to(root_path, notice: "You don't have permission to view that content.") if @content.nil?
     @serialized_content = ContentSerializer.new(@content, viewing_user: current_user)
-    return redirect_to(root_path, notice: "You don't have permission to view that content.") unless @content.updatable_by?(current_user || User.new)
+    return redirect_to(root_path, notice: "You don't have permission to view that content.") unless @content.updatable_by?(current_user)
 
     # Generate changelog statistics and data
     @stats = ChangelogStatsService.new(@content)
@@ -699,98 +715,53 @@ class ContentController < ApplicationController
 
   # Content update for link-type fields
   def link_field_update
-    @attribute_field = AttributeField.find_by(id: params[:field_id].to_i)
     linked_pages = if params.key?(:attribute_field)
       params.require(:attribute_field).fetch('linked_pages', [])
     else
       []
     end
-    attribute_value = save_attribute_value!(linked_pages)
-
-    # Make sure we create references from the entity to the linked pages
-    referencing_page = @entity
-
-    # TODO: move this into a link mention update job
-    valid_reference_ids = []
-    referenced_page_codes = JSON.parse(attribute_value.value)
-
-    # Preload existing references to avoid N+1 queries in the loop
-    existing_references = referencing_page.outgoing_page_references
-      .where(attribute_field_id: @attribute_field.id, reference_type: 'linked')
-      .index_by { |ref| "#{ref.referenced_page_type}-#{ref.referenced_page_id}" }
-
-    referenced_page_codes.each do |page_code|
-      page_type, page_id = page_code.split('-')
-
-      reference = existing_references[page_code] || referencing_page.outgoing_page_references.build(
-        referenced_page_type: page_type,
-        referenced_page_id: page_id,
-        attribute_field_id: @attribute_field.id,
-        reference_type: 'linked'
-      )
-      reference.cached_relation_title = @attribute_field.label
-      reference.save!
-
-      valid_reference_ids << reference.id
-    end
-
-    # Delete all other references still attached to this field, but not present in this request
-    referencing_page.outgoing_page_references
-      .where(attribute_field_id: @attribute_field.id)
-      .where.not(id: valid_reference_ids)
-      .delete_all
+    write_field_from_params!(linked_pages)
   end
 
   # Content update for name fields
   def name_field_update
-    @attribute_field = AttributeField.find_by(id: params[:field_id].to_i)
-    attribute_value = save_attribute_value!(field_params.fetch('value', ''))
-
-    # We also need to update the cached `name` field on the content page itself
-    @entity.update(name: field_params.fetch('value', ''))
+    attribute_value = write_field_from_params!(field_params.fetch('value', ''))
+    return if performed?
 
     render json: attribute_value.to_json, status: 200
   end
 
   # Content update for text_area fields
   def text_field_update
-    text = field_params.fetch('value', '')
-    @attribute_field = AttributeField.find_by(id: params[:field_id].to_i)
-    attribute_value = save_attribute_value!(text)
-
-    begin
-      UpdateTextAttributeReferencesJob.perform_later(attribute_value.id)
-    rescue RedisClient::CannotConnectError, Redis::CannotConnectError => e
-      Rails.logger.error "[Mentions] Redis unavailable - mention jobs not enqueued for Attribute##{attribute_value.id}: #{e.message}"
-    end
+    attribute_value = write_field_from_params!(field_params.fetch('value', ''))
+    return if performed?
 
     respond_to do |format|
-      format.html { redirect_back(fallback_location: root_path, notice: "#{attribute_value.entity.name}'s #{@attribute_field.label.downcase} updated!") }
+      format.html { redirect_back(fallback_location: root_path, notice: "#{attribute_value.entity.name}'s #{attribute_value.attribute_field.label.downcase} updated!") }
       format.json { render json: attribute_value.to_json, status: 200 }
     end
   end
 
   def tags_field_update
-    @attribute_field = AttributeField.find_by(id: params[:field_id].to_i)
-    attribute_value = save_attribute_value!(field_params.fetch('value', ''))
-
-    # Create the actual page_tag models too
-    @content = @entity
-    @content.update_tags(field_params.fetch('value', ''))
+    attribute_value = write_field_from_params!(field_params.fetch('value', ''))
+    return if performed?
 
     respond_to do |format|
-      format.html { redirect_back(fallback_location: root_path, notice: "#{attribute_value.entity.name}'s #{@attribute_field.label.downcase} updated!") }
+      format.html { redirect_back(fallback_location: root_path, notice: "#{attribute_value.entity.name}'s #{attribute_value.attribute_field.label.downcase} updated!") }
       format.json { render json: attribute_value.to_json, status: 200 }
     end
   end
 
   def universe_field_update
-    @attribute_field = AttributeField.find_by(id: params[:field_id].to_i)
     new_universe_id = field_params.fetch('value', nil).to_i
     new_universe_id = nil if new_universe_id == 0
-    attribute_value = save_attribute_value!(new_universe_id)
 
-    @entity.update!(universe_id: attribute_value.value)
+    unless PermissionService.user_can_move_page_to_universe?(user: current_user, content: @entity, universe_id: new_universe_id)
+      return render json: { error: shared_universe_only_notice(@entity.class) }, status: :forbidden
+    end
+
+    attribute_value = write_field_from_params!(field_params.fetch('value', nil))
+    return if performed?
 
     render json: attribute_value.to_json, status: 200
   end
@@ -835,29 +806,26 @@ class ContentController < ApplicationController
     end
   end
 
-  # Finds or creates the Attribute for @attribute_field on the current entity and saves `value` to it.
-  # Concurrent autosaves on a field with no value yet can both miss the existing-row lookup and try to
-  # create it. The loser fails either the uniqueness validation or, if both passed validation at once,
-  # the unique index on live attributes; either way we retry once and update the winner's row.
-  def save_attribute_value!(value)
-    retried = false
-    begin
-      attribute_value = @attribute_field.attribute_values.find_or_initialize_by(
-        entity_params.merge(attribute_field_id: @attribute_field.id)
-      )
-      attribute_value.user_id ||= current_user.id
-      attribute_value.value = value
-      attribute_value.save!
-      attribute_value
-    rescue ActiveRecord::RecordInvalid => e
-      raise if retried || !attribute_value.new_record? || !e.record.errors.of_kind?(:attribute_field_id, :taken)
-      retried = true
-      retry
-    rescue ActiveRecord::RecordNotUnique
-      raise if retried || !attribute_value.new_record?
-      retried = true
-      retry
+  # Saves the field named in the URL on the page named in the params, through the same
+  # PageWriter the API uses. Renders an error and returns nil if the field isn't on the page.
+  def write_field_from_params!(value)
+    writer = PageWriter.new(@entity, user: current_user)
+    # Editor URLs identify one specific field. PageWriter also accepts labels for
+    # API clients, but a stale ID must never match another field's numeric label.
+    field = writer.fields.find { |candidate| candidate.id.to_s == params[:field_id] }
+    unless field
+      render json: { code: 'stale_field', error: 'This field is no longer available on this page.' },
+             status: :unprocessable_entity
+      return
     end
+
+    writer.write_field!(field, value)
+  rescue PageWriter::InvalidField => e
+    render json: { error: e.message }, status: :unprocessable_entity
+    nil
+  rescue PageWriter::Forbidden
+    deny_field_update
+    nil
   end
 
   def group_events_by_date(events)
@@ -916,8 +884,7 @@ class ContentController < ApplicationController
     params.require(content_class).except(:page_tags, :_destroy, :user_id).permit(
       content_param_list + [
         :deleted_at,
-        :document_entity_id,
-        { image_uploads_attributes: [:id, :src, :privacy, :_destroy] }
+        :document_entity_id
       ]
     )
   end
@@ -953,6 +920,20 @@ class ContentController < ApplicationController
     end
   end
 
+  # Re-rendering the edit page here would 500: it needs everything #edit sets up first. Send HTML
+  # requests back to the page with the reason instead (e.g. making a page public before the owner
+  # has confirmed their email address).
+  def failed_update_response
+    respond_to do |format|
+      format.html do
+        fallback = polymorphic_path(@content, action: :edit) rescue root_path
+        message  = @content.errors.full_messages.to_sentence.presence || 'Unable to save page.'
+        redirect_back fallback_location: fallback, alert: message
+      end
+      format.json { render json: @content.errors, status: :unprocessable_entity }
+    end
+  end
+
   def failed_response(action, status, notice=nil)
     flash.now[:notice] = notice if notice
     respond_to do |format|
@@ -977,6 +958,10 @@ class ContentController < ApplicationController
   def set_navbar_color
     content_type = @content_type_class || content_type_from_controller(self.class)
     @navbar_color = content_type.try(:hex_color) || '#2196F3'
+  end
+
+  def shared_universe_only_notice(content_type)
+    "Without a Premium subscription, #{content_type.name.downcase.pluralize} can only be created in Premium universes you contribute to."
   end
 
   def set_entity

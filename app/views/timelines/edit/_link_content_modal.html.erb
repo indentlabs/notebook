@@ -192,8 +192,8 @@
                                     class="js-link-entity-selection w-full text-left px-3 py-2 rounded-lg bg-blue-50 hover:bg-blue-100 transition-colors border border-blue-200 flex items-center justify-between group"
                                     data-id="<%= content.id %>"
                                     data-type="<%= content_type %>"
-                                    data-name="<%= j(content_name) %>"
-                                    x-show="typeof linkableContentMatches !== 'undefined' ? linkableContentMatches('<%= j(content_name) %>', '<%= j(content_type) %>') : true">
+                                    data-name="<%= content_name %>"
+                                    x-show="typeof linkableContentMatches !== 'undefined' ? linkableContentMatches($el.dataset.name, $el.dataset.type) : true">
                               <div class="flex items-center">
                                 <i class="material-icons text-sm mr-2 <%= content_type_class.text_color %>"><%= content_type_class.icon %></i>
                                 <span class="text-sm font-medium text-blue-900"><%= content_name %></span>
@@ -242,8 +242,8 @@
                             class="js-link-entity-selection w-full text-left px-3 py-2 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700 border border-gray-200 dark:border-gray-600 hover:border-gray-300 dark:hover:border-gray-500 transition-colors flex items-center justify-between group"
                             data-id="<%= content.id %>"
                             data-type="<%= content_type %>"
-                            data-name="<%= j(content_name) %>"
-                            x-show="typeof linkableContentMatches !== 'undefined' ? (linkableContentMatches('<%= j(content_name) %>', '<%= j(content_type) %>') && (showAllList || <%= index %> < 20 || (typeof linkModalSearchQuery !== 'undefined' && linkModalSearchQuery.length > 0))) : <%= index < 20 %>">
+                            data-name="<%= content_name %>"
+                            x-show="typeof linkableContentMatches !== 'undefined' ? (linkableContentMatches($el.dataset.name, $el.dataset.type) && (showAllList || <%= index %> < 20 || (typeof linkModalSearchQuery !== 'undefined' && linkModalSearchQuery.length > 0))) : <%= index < 20 %>">
                       <div class="flex items-center min-w-0">
                         <i class="material-icons text-sm mr-2 <%= content_type_class.text_color %> flex-shrink-0"><%= content_type_class.icon %></i>
                         <span class="text-sm text-gray-700 dark:text-gray-300 group-hover:text-gray-900 dark:group-hover:text-gray-100 truncate">

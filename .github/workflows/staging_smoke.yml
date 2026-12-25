@@ -1,8 +1,11 @@
 # Crawls each pull request's Railway environment once its code is deployed,
 # and fails if any page returns a 5xx.
 #
-# Railway deploys a PR to https://notebook-notebook-pr-<number>.up.railway.app
-# after the Tests workflow passes. This workflow starts when Tests finishes,
+# Only PRs with the "preview" label have an environment (see
+# preview_environment.yml), at https://notebook-notebook-pr-<number>.up.railway.app,
+# and Railway deploys there once the checks on a commit pass. This workflow
+# starts when Tests or Preview environment finishes, skips PRs without the
+# label,
 # waits for that environment to serve the PR's latest commit (the X-Release
 # header, see config/initializers/release_header.rb), runs
 # script/smoke_check.rb against it, and reports the result on the PR as the
@@ -20,21 +23,53 @@ name: Staging smoke check
 
 on:
   workflow_run:
-    workflows: [Tests]
+    # Tests: a push to a PR that has a preview. Preview environment: the
+    # label was just added (Railway deploys once that run finishes).
+    workflows: [Tests, Preview environment]
     types: [completed]
 
 permissions:
   contents: read
+  pull-requests: read
   statuses: write
 
 jobs:
-  smoke:
-    # Only PRs from this repository (forks get no Railway environment) whose
-    # tests passed (Railway doesn't deploy otherwise).
+  # PRs without the "preview" label get no Railway environment, so there's
+  # nothing to crawl. Labels aren't in the workflow_run event, so ask for them.
+  # Only PRs from this repository (forks get no environment) whose tests
+  # passed (Railway doesn't deploy otherwise), and not Dependabot's (bots get
+  # no secrets, so preview_environment.yml can't make them one).
+  label:
     if: >-
       github.event.workflow_run.event == 'pull_request' &&
       github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.pull_requests[0] != null
+      github.event.workflow_run.pull_requests[0] != null &&
+      !startsWith(github.event.workflow_run.head_branch, 'dependabot/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      preview: ${{ steps.labels.outputs.preview }}
+    steps:
+    - id: labels
+      env:
+        GH_TOKEN: ${{ github.token }}
+        PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
+      run: |
+        pr=$(curl -sS --fail --max-time 20 \
+          -H "Authorization: Bearer $GH_TOKEN" \
+          -H "Accept: application/vnd.github+json" \
+          "https://api.github.com/repos/${{ github.repository }}/pulls/$PR_NUMBER")
+        # Closed PRs (and ones whose label just came off) have had their
+        # environment deleted.
+        if jq -e '.state == "open" and any(.labels[]; .name == "preview")' <<<"$pr" > /dev/null; then
+          echo "preview=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "PR #$PR_NUMBER is closed or has no preview label, so there's no Railway environment to check."
+        fi
+
+  smoke:
+    needs: label
+    if: needs.label.outputs.preview == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     concurrency:
@@ -46,43 +81,60 @@ jobs:
       SITE: https://notebook-notebook-pr-${{ github.event.workflow_run.pull_requests[0].number }}.up.railway.app
       STATUS_CONTEXT: Staging smoke check
     steps:
-    - uses: actions/checkout@v4
-
-    - uses: ruby/setup-ruby@v1
-      with:
-        ruby-version: 3.2
-
+    # Waiting comes first: it needs no checkout or Ruby, and when Railway
+    # isn't going to deploy, the job ends without setting them up.
     - name: Wait for the PR's environment to serve its latest commit
+      id: wait
       env:
         GH_TOKEN: ${{ github.token }}
       run: |
         deadline=$((SECONDS + 30 * 60))
+        # Railway posts its first status within seconds of the tests passing
+        # (at most about 6 minutes in December 2026's runs). No status after
+        # 10 minutes means it isn't going to deploy this commit at all.
+        status_deadline=$((SECONDS + 10 * 60))
         while [ $SECONDS -lt $deadline ]; do
+          release=$(curl -s -o /dev/null -D - --max-time 20 "$SITE/help" | tr -d '\r' | awk -F': ' 'tolower($1)=="x-release"{print $2}')
+          if [ "$release" = "$HEAD_SHA" ]; then
+            echo "$SITE is serving $HEAD_SHA"
+            exit 0
+          fi
+
           # Railway posts a "<project> - notebook" commit status. If it gave up
-          # on this commit (e.g. "Skipped - CI check suite failed"), the
-          # environment will never serve it, so stop now instead of waiting.
+          # on this commit (e.g. "Skipped - CI check suite failed" or
+          # "Deployment cancelled"), the environment will never serve it, so
+          # stop now instead of waiting.
           railway=$(curl -s --max-time 20 \
             -H "Authorization: Bearer $GH_TOKEN" \
             -H "Accept: application/vnd.github+json" \
             "https://api.github.com/repos/${{ github.repository }}/commits/$HEAD_SHA/status" |
             jq -r --arg ours "$STATUS_CONTEXT" \
               '[.statuses[]? | select(.context != $ours and (.context | test("railway|feature review"; "i")))][0]
-               | select(. != null and (.state == "failure" or .state == "error")) | "\(.context): \(.description)"')
-          if [ -n "$railway" ]; then
-            echo "::error::Railway didn't deploy $HEAD_SHA ($railway). Fix whatever it names (often another failing check on this commit), then push again."
-            exit 1
-          fi
+               | select(. != null) | "\(.state)\t\(.context): \(.description)"')
+          case "$railway" in
+            failure*|error*)
+              echo "no_deploy=true" >> "$GITHUB_OUTPUT"
+              echo "::error::Railway didn't deploy $HEAD_SHA (${railway#*$'\t'}). Fix whatever it names (often another failing check on this commit), then push again."
+              exit 1 ;;
+            "")
+              if [ $SECONDS -ge $status_deadline ]; then
+                echo "no_deploy=true" >> "$GITHUB_OUTPUT"
+                echo "::error::Railway hasn't started a deploy of $HEAD_SHA after 10 minutes, so there's nothing to check. Look for this PR's environment on Railway (only open PRs with the preview label have one)."
+                exit 1
+              fi ;;
+          esac
 
-          release=$(curl -s -o /dev/null -D - --max-time 20 "$SITE/help" | tr -d '\r' | awk -F': ' 'tolower($1)=="x-release"{print $2}')
-          if [ "$release" = "$HEAD_SHA" ]; then
-            echo "$SITE is serving $HEAD_SHA"
-            exit 0
-          fi
           echo "Waiting for $SITE to serve $HEAD_SHA (now: ${release:-not up yet})"
           sleep 30
         done
         echo "::error::$SITE didn't serve $HEAD_SHA within 30 minutes. Check the deploy on Railway. If the site is up but its X-Release header is missing, the environment lacks RAILWAY_GIT_COMMIT_SHA."
         exit 1
+
+    - uses: actions/checkout@v4
+
+    - uses: ruby/setup-ruby@v1
+      with:
+        ruby-version: 3.2
 
     - name: Crawl it
       env:
@@ -96,6 +148,7 @@ jobs:
       env:
         GH_TOKEN: ${{ github.token }}
         RESULT: ${{ job.status }}
+        NO_DEPLOY: ${{ steps.wait.outputs.no_deploy }}
         RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       run: |
         case "$RESULT" in
@@ -103,6 +156,9 @@ jobs:
           cancelled) state=error;   description="Cancelled (a newer commit is being checked)" ;;
           *)         state=failure; description="Server errors or deploy timeout; see the run log" ;;
         esac
+        if [ "$RESULT" = failure ] && [ "$NO_DEPLOY" = true ]; then
+          description="Railway didn't deploy this commit; see the run log"
+        fi
         curl -sS -X POST \
           -H "Authorization: Bearer $GH_TOKEN" \
           -H "Accept: application/vnd.github+json" \

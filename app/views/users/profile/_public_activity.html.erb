@@ -17,7 +17,7 @@
             end
           %>
           <% next if content.nil? %>
-          <% next unless content.readable_by?(user_signed_in? ? current_user : User.new) %>
+          <% next unless content.readable_by?(current_user) %>
 
           <div class="cd-timeline-block">
             <div class="cd-timeline-img <%= content_type_class.color %>">

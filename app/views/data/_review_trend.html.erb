@@ -1,0 +1,47 @@
+<% series = growth ? charts.growth : charts.progress.to_a.reverse %>
+<% colors = growth ? [Universe.hex_color, "#6856ca", "#cc669b", "#4177c8", "#8474a1"] : [Document.hex_color, '#8291a8'] %>
+<% length = series.map { |_, values| values.size }.max %>
+<% baseline = Array.new(length, 0) %>
+<% ceiling = growth ? series.sum { |_, values| values.last } : series.flat_map(&:last).max %>
+<% floor = [0, series.flat_map(&:last).min].min %>
+<% y = ->(value) { (155 - (value - floor) * 145.0 / [ceiling - floor, 1].max).round(2) } %>
+<% points = ->(values) { [0, *values].each_with_index.map { |value, index| "#{index * 600.0 / length},#{y.call(value)}" } } %>
+<section class="review-chart" style="<%= review_tone(growth ? Universe : Document) %>" x-data="{ month: <%= charts.months - 1 %> }">
+  <div class="cap"><%= growth ? 'Universe growth' : 'Writing progress' %></div>
+  <h2><%= growth ? 'How your worlds grew' : 'Your writing journey' %></h2>
+  <p><%= growth ? 'New pages since January, grouped by their current universe.' : 'Words written since January, including revisions and adjustments.' %></p>
+  <div class="trend">
+    <small><%= number_with_delimiter(ceiling) %></small>
+    <small><%= number_with_delimiter(floor) %></small>
+    <svg viewBox="0 0 600 165" preserveAspectRatio="none" aria-hidden="true">
+      <% [10, 82.5, 155].each do |level| %>
+        <path d="M0 <%= level %>H600" stroke="#dde5ee" stroke-dasharray="4 4"/>
+      <% end %>
+      <% series.each_with_index do |(_, values), i| %>
+        <% if growth %>
+          <% top = values.zip(baseline).map(&:sum) %>
+          <polygon points="<%= (points.call(top) + points.call(baseline).reverse).join(' ') %>" fill="<%= colors[i] %>" fill-opacity=".8"/>
+          <% baseline = top %>
+        <% else %>
+          <polyline points="<%= points.call(values).join(' ') %>" fill="none" stroke="<%= colors[i] %>" stroke-width="<%= i.zero? ? 4 : 2 %>" stroke-dasharray="<%= i.zero? ? 'none' : '6 5' %>" vector-effect="non-scaling-stroke"/>
+        <% end %>
+      <% end %>
+      <path :d="'M' + ((month + 1) * 600 / <%= length %>) + ' 0V165'" stroke="#334155" stroke-dasharray="2 3"/>
+    </svg>
+    <div class="month-buttons">
+      <% length.times do |i| %>
+        <button @click="month = <%= i %>" :aria-pressed="month === <%= i %>" aria-label="<%= Date::MONTHNAMES[i+1] %>">
+          <%= Date::ABBR_MONTHNAMES[i+1][0] %><span><%= Date::ABBR_MONTHNAMES[i+1][1..] %></span>
+        </button>
+      <% end %>
+    </div>
+  </div>
+  <div class="chart-key" aria-live="polite">
+    <b x-text="<%= Date::MONTHNAMES.compact.to_json %>[month]"></b>
+    <% series.each_with_index do |(label, values), i| %>
+      <span><i style="background:<%= colors[i] %>"></i><%= label %>
+        <b x-text="(<%= values.to_json %>[month] ?? '—').toLocaleString()"></b>
+      </span>
+    <% end %>
+  </div>
+</section>

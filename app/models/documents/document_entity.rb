@@ -8,6 +8,14 @@ class DocumentEntity < ApplicationRecord
 
   after_create :match_notebook_page!, if: Proc.new { |de| de.entity_id.nil? }
 
+  # Linked pages sync as part of the document (docs/mobile_sync.md)
+  after_commit :bump_document_sync_version
+
+  def bump_document_sync_version
+    document_id = DocumentAnalysis.where(id: document_analysis_id).pick(:document_id)
+    Document.unscoped.find_by(id: document_id)&.bump_sync_version_without_callbacks if document_id
+  end
+
   # TODO should this be some chain of method aliases maybe? or cached on object?
   def document_owner
     document_analysis.document.user

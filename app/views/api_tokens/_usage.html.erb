@@ -1,0 +1,8 @@
+<%# Today's and the last 30 days' requests and changes for one token or app, against the daily limits %>
+<% today = usage ? usage[:today] : { requests: 0, writes: 0 } %>
+<% month = usage ? usage[:month] : { requests: 0, writes: 0 } %>
+<p class="mt-1 text-xs text-gray-500 dark:text-gray-400 api-usage">
+  Today: <%= number_with_delimiter(today[:requests]) %> of <%= number_with_delimiter(ApiUsageDay::DAILY_REQUESTS) %> requests,
+  <%= number_with_delimiter(today[:writes]) %> of <%= number_with_delimiter(ApiUsageDay::DAILY_WRITES) %> changes
+  · Last 30 days: <%= number_with_delimiter(month[:requests]) %> requests
+</p>

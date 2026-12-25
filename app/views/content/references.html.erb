@@ -7,7 +7,7 @@
                   description: page_description.truncate(160) }.merge(content_social_meta(@content)))
 %>
 <div
-  x-data="{ showEditMode: <%= params.fetch('editing', false) %> }"
+  x-data="{ showEditMode: <%= params[:editing] == 'true' ? 'true' : 'false' %> }"
 >
   <nav class="bg-white h-16 border-b border-gray-200 flex sticky top-14 z-40" aria-label="Breadcrumb">
     <ol role="list" class="flex-1 mx-auto px-4 flex space-x-4 sm:px-6 lg:px-8">
@@ -252,19 +252,14 @@
                           </td>
                           <td class="hidden py-6 pr-8 sm:table-cell">
                             <%=
-                              relevant_attribute = @mentioning_attributes.find do |attribute|
-                                attribute.attribute_field_id == reference.attribute_field_id && \
-                                attribute.entity_id          == reference.referencing_page_id
-                              end
-
                               case reference.reference_type
                               when 'linked'
                                 render partial: 'content/tailwind_components/fields/link', locals: { field: {
-                                  value: JSON.parse(relevant_attribute.value)
+                                  value: reference.link_codes
                                 } }
                               when 'mentioned'
                                 render partial: 'content/tailwind_components/fields/text', locals: { field: {
-                                  value: relevant_attribute.value
+                                  value: reference.source_value
                                 } }
                               end
                             %>

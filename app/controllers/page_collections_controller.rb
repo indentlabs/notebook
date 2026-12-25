@@ -8,6 +8,7 @@ class PageCollectionsController < ApplicationController
   before_action :set_submittable_content, only: [:show, :by_user]
 
   before_action :require_collection_ownership, only: [:edit, :update, :destroy]
+  before_action :require_collection_creation_access, only: [:new, :create]
 
   # GET /page_collections
   def index
@@ -76,6 +77,7 @@ class PageCollectionsController < ApplicationController
 
       redirect_to @page_collection, notice: 'Your collection was successfully created.'
     else
+      flash.now[:alert] = @page_collection.errors.full_messages.to_sentence
       render :new
     end
   end
@@ -87,6 +89,7 @@ class PageCollectionsController < ApplicationController
       if @page_collection.update(page_collection_params)
         redirect_to @page_collection, notice: 'Collection settings updated successfully.'
       else
+        flash.now[:alert] = @page_collection.errors.full_messages.to_sentence
         render :edit
       end
     else
@@ -218,6 +221,14 @@ class PageCollectionsController < ApplicationController
 
   private
 
+  # The Collections pages only show the create button to accounts that can create one,
+  # so make the form and its submission check the same thing.
+  def require_collection_creation_access
+    return if CollectionAuthorizer.creatable_by?(current_user)
+
+    redirect_to subscription_path, notice: "Creating a Collection requires a Premium subscription."
+  end
+
   def require_collection_ownership
     return if user_signed_in? && @page_collection.user_id == current_user.id
 
@@ -265,7 +276,7 @@ class PageCollectionsController < ApplicationController
 
   # A page can go private after it's accepted into a collection, so check before showing it
   def hide_unreadable_pages
-    viewer = current_user || User.new
+    viewer = current_user
     @pages = @pages.select { |submission| submission.content&.readable_by?(viewer) }
     @editor_picks = @editor_picks&.select { |submission| submission.content&.readable_by?(viewer) }
   end

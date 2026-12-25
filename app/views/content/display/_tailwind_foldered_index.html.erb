@@ -130,11 +130,7 @@
               <div class="text-left">
                 <h3 class="text-sm font-medium text-gray-900 dark:text-white">
                   <%=
-                    t(
-                      "serendipitous_questions.attributes.#{@questioned_content.page_type.downcase}.#{@attribute_field_to_question.label.parameterize.underscore}",
-                      name: @questioned_content.name,
-                      default: "What is #{@questioned_content.name}'s #{@attribute_field_to_question.label.downcase}?"
-                    )
+                    SerendipitousService.question_text(@questioned_content, @attribute_field_to_question)
                   %>
                 </h3>
                 <p class="text-xs text-gray-600 dark:text-gray-400">Click to answer this question</p>
@@ -215,7 +211,7 @@
     <!-- Filters & Controls (only once there's something to filter, or a tag filter to undo) -->
     <% if content.any? || @filtered_page_tags.present? %>
       <div class="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 px-4 sm:px-6 lg:px-8 py-4">
-        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div class="relative flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div class="flex flex-wrap items-center gap-2 sm:gap-4">
             <!-- Search Input -->
             <div class="relative group w-full sm:w-auto">
@@ -349,7 +345,7 @@
             <% content.each do |item| %>
               <div
                 class="group relative"
-                x-show="searchQuery === '' || '<%= item.name.downcase %>'.includes(searchQuery.toLowerCase()) || '<%= item.page_type.downcase %>'.includes(searchQuery.toLowerCase())"
+                data-search="<%= item.name.downcase %>" data-search-type="<%= item.page_type.downcase %>" x-show="searchQuery === '' || $el.dataset.search.includes(searchQuery.toLowerCase()) || $el.dataset.searchType.includes(searchQuery.toLowerCase())"
                 x-data="{
                   isFavorite: <%= item.favorite? %>,
                   isLoading: false,
@@ -486,7 +482,7 @@
             <% content.each_with_index do |item, index| %>
               <div
                 class="<%= 'border-t border-gray-200 dark:border-gray-700' if index > 0 %> hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors relative"
-                x-show="searchQuery === '' || '<%= item.name.downcase %>'.includes(searchQuery.toLowerCase()) || '<%= item.page_type.downcase %>'.includes(searchQuery.toLowerCase())"
+                data-search="<%= item.name.downcase %>" data-search-type="<%= item.page_type.downcase %>" x-show="searchQuery === '' || $el.dataset.search.includes(searchQuery.toLowerCase()) || $el.dataset.searchType.includes(searchQuery.toLowerCase())"
                 x-data="{
                   isFavorite: <%= item.favorite? %>,
                   isLoading: false,

@@ -3,6 +3,8 @@ class BasilCommission < ApplicationRecord
   include Authority::Abilities
   include HasImageFraming
   include HasCoverRoles
+  include Syncable
+  include SyncableImage
 
   belongs_to :user, optional: true
   belongs_to :entity, polymorphic: true, optional: true

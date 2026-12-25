@@ -3,18 +3,20 @@ class AttributeFieldsController < ContentController
   before_action :set_attribute_field, only: [:update, :edit, :destroy]
 
   def create
-    if initialize_object.save!
-      @content = @attribute_field if @attribute_field
-      @content ||= initialize_object
-      
-      message = "Nifty new #{@content.label} field created!"
-      successful_response(@content, message)
+    attributes = content_params
+    # A stale category ID must never create or retag a category based on the field label.
+    category = current_user.attribute_categories.find_by(id: attributes[:attribute_category_id])
+    return invalid_category unless category&.entity_class
+
+    @attribute_field = current_user.attribute_fields.find_or_initialize_by(attributes.except(:field_options))
+    @attribute_field.attribute_category = category
+    @attribute_field.field_options = attributes.fetch(:field_options, {})
+    @attribute_field.migrated_from_legacy = true
+
+    if @attribute_field.save
+      successful_response(@attribute_field, "Nifty new #{@attribute_field.label} field created!")
     else
-      failed_response(
-        'create',
-        :unprocessable_entity,
-        "Unable to create field. Error code: " + (@content&.errors&.to_json || 'Unknown error')
-      )
+      failed_response('create', :unprocessable_entity, @attribute_field.errors.full_messages.to_sentence)
     end
   end
 
@@ -61,7 +63,8 @@ class AttributeFieldsController < ContentController
       return
     end
     
-    content_type_class = @attribute_field.attribute_category.entity_type.classify.constantize
+    content_type_class = @attribute_field.attribute_category&.entity_class
+    return render plain: INVALID_CATEGORY, status: :unprocessable_entity unless content_type_class
     render partial: 'content/attributes/tailwind/field_config', locals: { 
       field: @attribute_field,
       content_type_class: content_type_class,
@@ -75,18 +78,16 @@ class AttributeFieldsController < ContentController
       return redirect_back fallback_location: root_path
     end
 
-    # Clean up field_options to handle empty linkable_types arrays properly
-    cleaned_params = content_params.dup
-    if cleaned_params[:field_options] && cleaned_params[:field_options][:linkable_types]
-      # Remove empty strings from linkable_types array
-      cleaned_params[:field_options][:linkable_types] = cleaned_params[:field_options][:linkable_types].reject(&:blank?)
-    end
+    cleaned_params = content_params
+    category_id = cleaned_params.fetch(:attribute_category_id, @attribute_field.attribute_category_id)
+    category = current_user.attribute_categories.find_by(id: category_id)
+    return invalid_category unless category&.entity_class
 
     # Track what actually changed
     original_hidden = @attribute_field.hidden
     original_position = @attribute_field.position
     
-    if @attribute_field.update(cleaned_params.merge({ migrated_from_legacy: true }))
+    if @attribute_field.update(cleaned_params.merge(attribute_category: category, migrated_from_legacy: true))
       @content = @attribute_field
       
       # Generate specific message based on what was actually updated
@@ -132,9 +133,9 @@ class AttributeFieldsController < ContentController
     # If moving to a different category, update the category first
     if attribute_category_id && field.attribute_category_id.to_s != attribute_category_id.to_s
       new_category = current_user.attribute_categories.find_by(id: attribute_category_id)
-      if new_category
-        field.update(attribute_category_id: new_category.id)
-      end
+      return invalid_category unless new_category&.entity_class
+
+      field.update(attribute_category: new_category)
     end
     
     # Use acts_as_list to move to the intended position within the category
@@ -172,47 +173,10 @@ class AttributeFieldsController < ContentController
 
   private
 
-  def initialize_object
-    @attribute_field = current_user.attribute_fields.find_or_initialize_by(content_params.except(:field_options)).tap do |field|
-      field.user_id = current_user.id
-      
-      # Clean up field_options to handle empty linkable_types arrays properly
-      field_options = content_params.fetch(:field_options, {})
-      if field_options[:linkable_types]
-        field_options[:linkable_types] = field_options[:linkable_types].reject(&:blank?)
-      end
-      field.field_options = field_options
-      
-      field.migrated_from_legacy = true
-    end
+  INVALID_CATEGORY = 'This category is unavailable. Refresh the template and choose a category.'
 
-    if @attribute_field.attribute_category_id.nil?
-      category = current_user.attribute_categories.where(id: content_params[:attribute_category_id]).first
-
-      if category.nil?
-        category = current_user.attribute_categories.where(label: content_params[:attribute_category] || content_params[:label]).first_or_initialize.tap do |c|
-          c.entity_type = params[:entity_type] || content_params[:entity_type]
-          c.save!
-        end
-      end
-
-      @attribute_field.attribute_category_id = category.id
-    end
-
-    @attribute_field
-  end
-
-  def content_deletion_redirect_url
-    :back
-  end
-
-  def content_creation_redirect_url
-    if @content.present?
-      category = @content.attribute_category
-      attribute_customization_tailwind_path(content_type: category.entity_type)
-    else
-      :back
-    end
+  def invalid_category
+    failed_response(action_name, :unprocessable_entity, INVALID_CATEGORY)
   end
 
   def successful_response(record, notice)
@@ -222,7 +186,7 @@ class AttributeFieldsController < ContentController
       }
       format.json { 
         # Get the content type class for the partial
-        content_type_class = record.attribute_category.entity_type.classify.constantize
+        content_type_class = record.attribute_category.entity_class
         
         # Create a temporary HTML response context to render the partial
         field_html = nil
@@ -272,10 +236,8 @@ class AttributeFieldsController < ContentController
   def content_params
     permitted = params.require(:attribute_field).permit(content_param_list)
 
-    # A field can only go in one of its owner's own categories
-    if permitted.key?(:attribute_category_id) && !current_user.attribute_categories.exists?(id: permitted[:attribute_category_id])
-      permitted.delete(:attribute_category_id)
-    end
+    options = permitted[:field_options]
+    options[:linkable_types] = options[:linkable_types].reject(&:blank?) if options && options[:linkable_types]
 
     permitted
   end
@@ -286,11 +248,8 @@ class AttributeFieldsController < ContentController
 
   def content_param_list
     [
-      :universe_id,
-      :attribute_category,
-      :name, :field_type,
+      :field_type, # name is derived from the label (AttributeField#ensure_name)
       :label, :description,
-      :entity_type,
       :attribute_category_id,
       :hidden, :position,
       field_options: [

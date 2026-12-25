@@ -7,8 +7,10 @@ class TimelineEvent < ApplicationRecord
   has_many :word_count_updates, as: :entity
 
   include HasPageTags
+  include Syncable
 
   acts_as_list scope: [:timeline_id]
+  sync_list_siblings :timeline_id
   attr_accessor :skip_word_count_update
 
   # Events don't have their own edit page; they're edited on their timeline.
@@ -56,7 +58,7 @@ class TimelineEvent < ApplicationRecord
     )
     word_count = self.class.word_count_of(*WORD_COUNT_TRACKED_FIELDS.map { |field| public_send(field) })
     # The words go to whoever made the edit: a collaborator on a shared universe, or the owner
-    CacheTimelineEventWordCountJob.perform_later(self.id, previous_word_count, word_count, Current.user&.id)
+    WordCountUpdate.count_edit(CacheTimelineEventWordCountJob, self.id, previous_word_count, word_count, Current.user&.id)
   rescue RedisClient::Error, Redis::BaseError => e
     # The event is already saved; never let Redis trouble turn that into an error
     Rails.logger.warn "Could not queue CacheTimelineEventWordCountJob for TimelineEvent #{id}: #{e.class}: #{e.message}"

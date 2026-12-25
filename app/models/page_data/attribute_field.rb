@@ -1,5 +1,6 @@
 class AttributeField < ApplicationRecord
   acts_as_paranoid
+  include Syncable
 
   validates :name, presence: true
 
@@ -12,6 +13,7 @@ class AttributeField < ApplicationRecord
   validates_presence_of :user_id
 
   acts_as_list scope: [:user_id, :attribute_category_id]
+  sync_list_siblings :user_id, :attribute_category_id
 
   include HasAttributes
   include Serendipitous::Concern
@@ -61,6 +63,25 @@ class AttributeField < ApplicationRecord
 
   def self.content_name
     'attribute'
+  end
+
+  # Some older built-in fields are named after a column on the page itself
+  # (name, universe_id, role...), from before field values were stored as
+  # Attributes. A field name is only ever read as one of those columns, never
+  # as any other method the page happens to have.
+  #
+  # Works for page records, ContentPage rows and ContentSerializers (checked
+  # against the columns of the page they wrap).
+  def self.page_column?(page, field_name)
+    record = page.respond_to?(:raw_model) ? page.raw_model : page
+    return false unless record.class.respond_to?(:column_names)
+
+    field_name = field_name.to_s
+    record.class.column_names.include?(field_name) && page.respond_to?(field_name)
+  end
+
+  def self.page_column_value(page, field_name)
+    page.public_send(field_name.to_s) if page_column?(page, field_name)
   end
 
   def humanize

@@ -21,7 +21,7 @@ class ContentFormatterService < Service
   # https://s3.amazonaws.com/raw.paste.esk.io/Llb%2F64DJHK?versionId=19Lb_TtukDbo1J_IoCpkr.d.pwpW_vmH
   VALID_LINK_CLASSES = Rails.application.config.content_type_names[:all] + %w(Timeline Document)
 
-  def self.plaintext_show(text:, viewing_user: User.new)
+  def self.plaintext_show(text:, viewing_user: nil)
     formatted_text = markdown.render(text || '').html_safe
 
     tokens_to_replace(text).each do |token|
@@ -31,7 +31,7 @@ class ContentFormatterService < Service
     text
   end
 
-  def self.show(text:, viewing_user: User.new)
+  def self.show(text:, viewing_user: nil)
     # We want to evaluate markdown first, because the markdown engine also happens
     # to strip out HTML tags. So: markdown, _then_ insert content links.
     formatted_text = markdown.render(text || '').html_safe
@@ -86,8 +86,7 @@ class ContentFormatterService < Service
     end
     return unknown_link_template(token) unless VALID_LINK_CLASSES.include?(content_class.name)
 
-    content_id    = token[:content_id].to_i
-    content_model = content_class.find_by(id: content_id)
+    content_model = find_linked_page(content_class, token[:content_id])
     return unknown_link_template(token) unless content_model.present?
 
     if content_model.readable_by?(viewing_user)
@@ -98,6 +97,19 @@ class ContentFormatterService < Service
       end
     else
       plaintext ? private_label(content_class) : private_template(content_class)
+    end
+  end
+
+  # Tokens carry a page id, or a uuid when the mobile app linked a page it made offline
+  # ([[Character-<uuid>]]); a uuid must never be read as the id of some other page.
+  def self.find_linked_page(content_class, content_id)
+    content_id = content_id.to_s
+    if Syncable.valid_uuid?(content_id)
+      return nil unless content_class.column_names.include?('uuid')
+
+      content_class.find_by(uuid: content_id.downcase)
+    elsif content_id.match?(/\A\d+\z/)
+      content_class.find_by(id: content_id.to_i)
     end
   end
 

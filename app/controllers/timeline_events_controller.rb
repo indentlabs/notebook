@@ -79,8 +79,9 @@ class TimelineEventsController < ApplicationController
         status: 'success', 
         message: 'Content linked successfully',
         html: render_to_string(
-          partial: 'shared/timeline_event_linked_content', 
-          locals: { timeline_event: @timeline_event }
+          partial: 'shared/timeline_event_linked_content',
+          locals: { timeline_event: @timeline_event },
+          formats: [:html]
         )
       }
     else
@@ -160,6 +161,8 @@ class TimelineEventsController < ApplicationController
         event.update_column(:position, position)
       end
 
+      # update_column skips callbacks, so give the events new sync versions for the mobile app
+      SyncVersion.bump_all!(timeline.timeline_events)
       timeline.touch
     end
 

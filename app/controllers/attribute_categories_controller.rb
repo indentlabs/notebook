@@ -9,7 +9,8 @@ class AttributeCategoriesController < ContentController
       return
     end
     
-    content_type_class = @attribute_category.entity_type.classify.constantize
+    content_type_class = @attribute_category.entity_class
+    return render plain: 'This category has no valid page type.', status: :unprocessable_entity unless content_type_class
     render partial: 'content/attributes/tailwind/category_config', locals: { 
       category: @attribute_category,
       content_type_class: content_type_class,
@@ -18,18 +19,17 @@ class AttributeCategoriesController < ContentController
   end
   
   def create
-    if initialize_object.save!
-      @content = @attribute_category if @attribute_category
-      @content ||= initialize_object
-      
-      message = "Shiny new #{@content.label} category created!"
-      successful_response(@content, message)
+    attributes = content_params
+    attributes[:entity_type] = attributes[:entity_type].to_s.downcase
+    @attribute_category = current_user.attribute_categories.find_or_initialize_by(attributes)
+    unless @attribute_category.entity_class
+      return failed_response('create', :unprocessable_entity, 'Choose a valid page type for this category.')
+    end
+
+    if @attribute_category.save
+      successful_response(@attribute_category, "Shiny new #{@attribute_category.label} category created!")
     else
-      failed_response(
-        'create',
-        :unprocessable_entity,
-        "Unable to create category. Error code: " + (@content&.errors&.to_json || 'Unknown error')
-      )
+      failed_response('create', :unprocessable_entity, @attribute_category.errors.full_messages.to_sentence)
     end
   end
 
@@ -43,7 +43,7 @@ class AttributeCategoriesController < ContentController
     original_hidden = @attribute_category.hidden
     original_position = @attribute_category.position
     
-    if @attribute_category.update(content_params)
+    if @attribute_category.update(content_params.except(:entity_type))
       @content = @attribute_category
       
       # Generate specific message based on what was actually updated
@@ -182,7 +182,7 @@ class AttributeCategoriesController < ContentController
         
         # For new category creation, include rendered HTML
         if action_name == 'create'
-          content_type_class = record.entity_type.classify.constantize
+          content_type_class = record.entity_class
           response_data[:rendered_html] = render_to_string(
             partial: 'content/attributes/tailwind/category_card',
             formats: [:html],
@@ -196,12 +196,6 @@ class AttributeCategoriesController < ContentController
         
         render json: response_data, status: :ok 
       }
-    end
-  end
-
-  def initialize_object
-    @content = current_user.attribute_categories.find_or_initialize_by(content_params.except(:field_options)).tap do |category|
-      category.user_id = current_user.id
     end
   end
 

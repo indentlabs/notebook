@@ -1,11 +1,12 @@
 <p>Hello <%= @email %>!</p>
 
 <% if @resource.try(:unconfirmed_email).present? && @resource.unconfirmed_email == @email %>
-<p>Someone asked to change the email address on a Notebook.ai account to this one. If that was you, confirm it through the link below. Until then, the account keeps its current email address.</p>
-<p><%= link_to 'Confirm my new email address', confirmation_url(@resource, confirmation_token: @token) %></p>
-<p>If you didn't ask for this, you can ignore this email.</p>
+  <p>Someone asked to change the email address on a Notebook.ai account to this one. If that was you, confirm it through the link below. Until then, the account keeps its current email address.</p>
+  <p><%= link_to 'Confirm my new email address', confirmation_url(@resource, confirmation_token: @token) %></p>
+  <p>If you didn't ask for this, you can ignore this email.</p>
 <% else %>
-<p>You can confirm your account email through the link below:</p>
-
-<p><%= link_to 'Confirm my account', confirmation_url(@resource, confirmation_token: @token) %></p>
+  <p>Thanks for joining Notebook.ai! Please confirm your email address by following the link below.</p>
+  <p>Until you do, you can still build out your worlds, but you won't be able to post on the forums or share your work publicly.</p>
+  <p><%= link_to 'Confirm my email address', confirmation_url(@resource, confirmation_token: @token) %></p>
+  <p>If you didn't make this request, you can ignore this email.</p>
 <% end %>

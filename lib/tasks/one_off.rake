@@ -30,21 +30,44 @@ namespace :one_off do
     end
   end
 
+  # Run by hand once a year, in the last days of December. Safe to stop and run again: anyone who
+  # already has this year's notification is skipped.
   desc "Year in Review notification"
   task year_in_review_notification: :environment do
-    year = DateTime.current.year
+    # A run that slips into January is still about the year that just ended
+    year = 1.month.ago.year
+    reference_code = "year-in-review-#{year}"
+    sent = 0
 
-    User.find_each do |user|
-      user.notifications.create(
-        message_html: "<div>Happy holidays! Your #{year} Year in Review is now available!</div><div class='blue-text text-darken-3'>Look back on your year on Notebook.ai.</div>",
-        icon:         'event',
-        icon_color:   'blue',
-        happened_at:  DateTime.current,
-        passthrough_link: Rails.application.routes.url_helpers.review_year_path(year)
-      )
+    # One insert per batch rather than per user, so it takes minutes instead of hours for 1M+ users
+    User.in_batches(of: 5_000) do |users|
+      user_ids = users.pluck(:id)
+      user_ids -= Notification.where(user_id: user_ids, reference_code: reference_code).pluck(:user_id)
+      next if user_ids.empty?
+
+      now = Time.current
+      notifications = user_ids.map do |user_id|
+        {
+          user_id:          user_id,
+          message_html:     "<div>Happy holidays! Your #{year} Year in Review is now available!</div><div class='blue-text text-darken-3'>Look back on your year on Notebook.ai.</div>",
+          icon:             'event',
+          icon_color:       'blue',
+          happened_at:      now,
+          passthrough_link: Rails.application.routes.url_helpers.review_year_path(year),
+          reference_code:   reference_code,
+          created_at:       now,
+          updated_at:       now
+        }
+      end
+
+      Notification.insert_all!(notifications, returning: false)
+      sent += notifications.size
+      puts "Sent #{sent} #{year} Year in Review notifications (up to user #{user_ids.max})"
     end
+
+    puts "Done: sent #{sent} #{year} Year in Review notifications"
   end
-  
+
   desc "Create a notification for all users telling them about the new notifications"
   task notifications_announcement: :environment do
     User.all.find_each do |user|

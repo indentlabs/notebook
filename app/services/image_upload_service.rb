@@ -1,5 +1,6 @@
-# Stores one uploaded image against a content page, charging the uploader's
-# bandwidth quota and refunding it if the upload fails.
+# Stores one uploaded image against a content page and turns the outcome into
+# a user-facing result. The uploader's bandwidth is charged by ImageUpload
+# itself when the image is saved.
 #
 #   result = ImageUploadService.upload(user: current_user, content: character, file: params[:src])
 #   result.success?  # => true / false
@@ -12,14 +13,16 @@ class ImageUploadService
     end
   end
 
-  def self.upload(user:, content:, file:, privacy: 'public')
-    new(user: user, content: content, file: file, privacy: privacy).call
+  # +uuid+ is the id a device gave the image offline (see docs/mobile_sync.md).
+  def self.upload(user:, content:, file:, privacy: 'public', uuid: nil)
+    new(user: user, content: content, file: file, privacy: privacy, uuid: uuid).call
   end
 
-  def initialize(user:, content:, file:, privacy: 'public')
+  def initialize(user:, content:, file:, privacy: 'public', uuid: nil)
     @user    = user
     @content = content
     @file    = file
+    @uuid    = uuid
     @privacy = %w[public private].include?(privacy.to_s) ? privacy.to_s : 'public'
   end
 
@@ -27,6 +30,9 @@ class ImageUploadService
   # converted to JPEG before storage; every derivative is cut from the JPEG.
   HEIC_TYPES      = %w[image/heic image/heif image/heic-sequence image/heif-sequence].freeze
   HEIC_EXTENSIONS = %w[.heic .heif .hif].freeze
+
+  NOT_ENOUGH_BANDWIDTH = "couldn't be uploaded because you don't have enough upload bandwidth left. " \
+                         "Upgrade to Premium or delete some existing images for more"
 
   def call
     return Result.new(error: 'No file was sent.') if @file.blank?
@@ -40,37 +46,31 @@ class ImageUploadService
 
     size_kb = file_size_kb
 
+    # A quick check for a friendlier message. The authoritative check (and the
+    # charge itself) happens in ImageUpload's before_create callback.
     if @user.upload_bandwidth_kb < size_kb
-      return Result.new(
-        error: "#{filename} couldn't be uploaded because you don't have enough upload bandwidth left. Upgrade to Premium or delete some existing images for more.",
-        charged_kb: 0
-      )
+      return Result.new(error: "#{filename} #{NOT_ENOUGH_BANDWIDTH}", charged_kb: 0)
     end
 
-    image = nil
-
-    # Charge and store together so an exception mid-upload cannot leave the
-    # quota charged for an image that was never saved.
-    ImageUpload.transaction do
-      @user.update(upload_bandwidth_kb: @user.upload_bandwidth_kb - size_kb)
-
-      image = ImageUpload.create(
-        user:         @user,
-        content_type: @content.class.name,
-        content_id:   @content.id,
-        src:          @file,
-        privacy:      @privacy
-      )
-    end
+    image = ImageUpload.create(
+      user:         @user,
+      content_type: @content.class.name,
+      content_id:   @content.id,
+      src:          @file,
+      privacy:      @privacy,
+      uuid:         @uuid
+    )
 
     if image.persisted?
-      Result.new(image: image, charged_kb: size_kb)
+      Result.new(image: image, charged_kb: image.bandwidth_kb)
     else
-      # Nothing was stored, so hand the bandwidth we just charged back over.
-      @user.update(upload_bandwidth_kb: @user.upload_bandwidth_kb + size_kb)
       reason = image.errors[:src].first.presence || "couldn't be uploaded"
-      Result.new(error: "#{filename} #{reason}.", charged_kb: 0)
+      reason = NOT_ENOUGH_BANDWIDTH if reason.include?('upload bandwidth')
+      Result.new(error: "#{filename} #{reason.chomp('.')}.", charged_kb: 0)
     end
+  ensure
+    # The charge is made with a direct UPDATE, so drop any stale balance.
+    @user.reload if @user&.persisted?
   end
 
   private
@@ -111,8 +111,7 @@ class ImageUploadService
       File.size(@file.path)
     end
 
-    # The quota column is an integer number of kilobytes, so charge whole
-    # kilobytes (rounded up) and refund exactly the same amount on failure.
+    # Same rounding as ImageUpload#bandwidth_kb.
     (bytes / 1000.0).ceil
   end
 end

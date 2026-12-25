@@ -28,6 +28,8 @@ class ContentCoverService
     end
 
     @content.touch
+    # Covers are written with update_column, so give the page's images new sync versions here
+    SyncImages.bump_gallery!(@content)
     @content.clear_cover_image_cache if @content.respond_to?(:clear_cover_image_cache)
     result
   end
