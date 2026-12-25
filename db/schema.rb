@@ -4084,8 +4084,8 @@ ActiveRecord::Schema.define(version: 2026_12_23_090000) do
     t.datetime "updated_at", precision: 6, null: false
     t.datetime "deleted_at"
     t.index ["deleted_at"], name: "index_user_followings_on_deleted_at"
-    t.index ["followed_user_id", "user_id"], name: "index_user_followings_on_followed_and_user"
-    t.index ["followed_user_id"], name: "index_user_followings_on_followed_user_id"
+    t.index ["followed_user_id", "id"], name: "index_user_followings_on_live_followed_user_id_and_id", where: "deleted_at IS NULL"
+    t.index ["followed_user_id", "user_id"], name: "index_user_followings_on_live_followed_user_id_and_user_id", unique: true, where: "deleted_at IS NULL"
     t.index ["user_id"], name: "index_user_followings_on_user_id"
   end
 
