@@ -320,3 +320,29 @@ test.describe('document editor: Wordsmith', () => {
     await expect(panel(page).locator('.js-wordsmith-names')).toContainText('Tamara');
   });
 });
+
+// Signs in as the site admin, not the writer.
+test.describe('admin promo codes', () => {
+  test.use({ storageState: { cookies: [], origins: [] } });
+
+  test('creates a code for the chosen page types', async ({ page, seed }) => {
+    await page.goto('/users/sign_in');
+    await page.locator('input[name="user[email]"]').fill(seed.admin_email);
+    await page.locator('input[name="user[password]"]').fill(seed.password);
+    await page.locator('form#new_user [type="submit"], form[action*="sign_in"] [type="submit"]').first().click();
+    await expect(page).not.toHaveURL(/sign_in/);
+
+    await visit(page, '/admin/promos');
+    const checked = page.locator('input[name="page_unlock_promo_code[page_types][]"]:checked');
+    await expect(checked).not.toHaveCount(0);
+    await page.getByRole('button', { name: 'Clear', exact: true }).click();
+    await expect(checked).toHaveCount(0);
+    await page.getByRole('checkbox', { name: 'Creature' }).check();
+    await page.getByLabel('Code', { exact: true }).fill('BROWSER-TEST');
+    await page.getByRole('button', { name: 'Create code' }).click();
+
+    const row = page.getByRole('row').filter({ hasText: 'BROWSER-TEST' });
+    await expect(row).toContainText('Creature');
+    await expect(row).not.toContainText('Flora');
+  });
+});

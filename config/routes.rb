@@ -485,6 +485,7 @@ Rails.application.routes.draw do
       get '/unsubscribe',          to: 'admin#unsubscribe', as: :mass_unsubscribe
       get '/images',               to: 'admin#images', as: :image_audit
       get '/promos',               to: 'admin#promos', as: :admin_promos
+      post '/promos',              to: 'admin#create_promo', as: :admin_create_promo
       get '/shares/reported',             to: 'admin#reported_shares', as: :admin_reported_shares
       delete '/shares/:id',               to: 'admin#destroy_share', as: :admin_destroy_share
       delete '/users/:id',                to: 'admin#destroy_user', as: :admin_destroy_user

@@ -4,6 +4,25 @@ class PageUnlockPromoCode < ApplicationRecord
 
   serialize :page_types, Array
 
+  # Checks for codes an admin types in by hand (AdminController#create_promo).
+  # They only run in that context, so they can never get in the way of a code
+  # being made for a completed PayPal payment or a use being taken from one.
+  with_options on: :admin_form do
+    # Codes are also used in gift links, so keep them to characters that work in a URL.
+    validates :code, length: { maximum: 100 }, uniqueness: true,
+                     format: { with: /\A[A-Za-z0-9_-]+\z/, message: 'can only use letters, numbers, dashes and underscores' }
+    validates :page_types, presence: { message: 'need at least one page type selected' }
+    validates :uses_remaining, numericality: { only_integer: true, greater_than: 0, less_than_or_equal_to: 1_000_000 }
+    validates :days_active, numericality: { only_integer: true, greater_than: 0, less_than_or_equal_to: 3650 }
+    validates :internal_description, :description, length: { maximum: 255 }
+  end
+
+  # A random code that's hard to guess, without look-alike characters (0/O, 1/I/L).
+  def self.generate_code
+    letters = [*'A'..'Z', *'2'..'9'] - %w[I L O]
+    Array.new(3) { Array.new(4) { letters.sample(random: SecureRandom) }.join }.join('-')
+  end
+
   before_save do
     # Whitelist page types to ensure we're only saving promo codes for actual pages :)
     self.page_types = page_types & Rails.application.config.content_types[:all].map(&:name)
