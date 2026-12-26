@@ -8,7 +8,6 @@ class PremiumDowngradeJob < ApplicationJob
   queue_as :low_priority
 
   FREE_PLAN_IDS = [nil, 1].freeze
-  REFERRAL_BONUS_KB = 100_000
 
   def perform(*args)
     user_id = args.shift
@@ -41,7 +40,7 @@ class PremiumDowngradeJob < ApplicationJob
   # the same way SubscriptionService.recalculate_bandwidth_for counts it.
   def self.free_allowance_kb_for(user)
     User.new.upload_bandwidth_kb \
-      + user.referrals.count * REFERRAL_BONUS_KB \
+      + user.referral_bonus_kb \
       - user.image_uploads.sum(:src_file_size) / 1000
   end
 end

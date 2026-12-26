@@ -49,6 +49,16 @@ class BrowserSeed
     # Changelog entries record who made a change (see HasChangelog).
     Current.user = user
 
+    # People who joined with the writer's referral link: confirmed, not yet, and gone since.
+    joined = %w[Robin Sam Gone].map do |name|
+      friend = User.create!(name: tricky(name), email: "browser-#{name.downcase}@example.com", password: PASSWORD,
+                            stripe_customer_id: "cus_browser_#{name.downcase}")
+      Referral.record(friend, user.referral_code.code)
+      friend
+    end
+    joined[0].confirm
+    joined[2].update_columns(deleted_at: Time.current)
+
     universe  = Universe.create!(user: user, name: tricky('Galaxy'), description: tricky('Described'), privacy: 'public')
     character = Character.create!(user: user, universe: universe, name: tricky('Zephyr'), privacy: 'public')
     plain     = Character.create!(user: user, universe: universe, name: 'Plain Bob', privacy: 'public')

@@ -320,3 +320,18 @@ test.describe('document editor: Wordsmith', () => {
     await expect(panel(page).locator('.js-wordsmith-names')).toContainText('Tamara');
   });
 });
+
+test.describe('referrals', () => {
+  test('follow buttons follow the person on their own row', async ({ page }) => {
+    await visit(page, '/my/referrals');
+    await expect(page.locator('tr', { hasText: 'Deleted account' })).toHaveCount(1);
+
+    // Robin is the first person who joined, so the last row: not the first button on the page
+    await page.locator('tr', { hasText: 'Robin' }).getByRole('button', { name: /^Follow/ }).click();
+    await expect(page.getByText("You're now following Robin")).toBeVisible();
+
+    await visit(page, '/my/referrals');
+    await expect(page.locator('tr', { hasText: 'Robin' }).getByRole('button', { name: /^Unfollow/ })).toHaveCount(1);
+    await expect(page.locator('tr', { hasText: 'Sam' }).getByRole('button', { name: /^Follow/ })).toHaveCount(1);
+  });
+});

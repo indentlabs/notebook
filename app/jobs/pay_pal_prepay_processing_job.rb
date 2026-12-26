@@ -60,7 +60,7 @@ class PayPalPrepayProcessingJob < ApplicationJob
 
       if completed_now
         # Add the extra Premium space
-        SubscriptionService.add_any_referral_bonuses(invoice.user, 'premium')
+        SubscriptionService.add_first_premium_bonuses(invoice.user, 'premium', paid_invoice: invoice)
         PremiumDowngradeJob.set(wait: (invoice.months).months).perform_later(invoice.user_id)
       end
 

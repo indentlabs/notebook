@@ -7,12 +7,6 @@ class MainController < ApplicationController
   before_action :cache_linkable_content_for_each_content_type, only: [:dashboard, :prompts]
   before_action :set_page_meta_tags
 
-  before_action do
-    if !user_signed_in? && params[:referral]
-      session[:referral] = params[:referral]
-    end
-  end
-
   def index
     redirect_to(:dashboard) if user_signed_in?
 
@@ -454,9 +448,6 @@ class MainController < ApplicationController
 
   def for_roleplayers
     @page_title = "Building campaigns and everything within them"
-  end
-
-  def feature_voting
   end
 
   def privacyinfo

@@ -15,7 +15,6 @@ require 'net/http'
 class RevenueCatService < Service
   API_BASE = 'https://api.revenuecat.com/v1'.freeze
   PREMIUM_BANDWIDTH_KB = 10_000_000
-  REFERRAL_BONUS_KB    = 100_000
 
   class NotConfigured < StandardError; end
   class ApiFailure < StandardError; end
@@ -118,7 +117,7 @@ class RevenueCatService < Service
   def self.grant_premium_space(user)
     remaining = PREMIUM_BANDWIDTH_KB \
       - user.image_uploads.sum(:src_file_size) / 1000 \
-      + user.referrals.count * REFERRAL_BONUS_KB
+      + user.referral_bonus_kb
     user.update(upload_bandwidth_kb: remaining) if remaining > user.upload_bandwidth_kb.to_i
   end
 

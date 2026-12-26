@@ -507,9 +507,8 @@
                   <% end %>
                   <button type="button" 
                           class="inline-flex items-center justify-center px-4 py-2.5 border border-gray-300 dark:border-gray-600 text-sm font-medium rounded-lg text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-700 hover:bg-gray-50 dark:hover:bg-gray-600 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 transition-all duration-200 gift-button"
-                          data-code="<%= invoice.page_unlock_promo_code.code %>"
-                          data-months="<%= invoice.months %>"
-                          data-referral="<%= current_user.referral_code.code %>">
+                          data-link="<%= gift_code_url(invoice.page_unlock_promo_code.code, referral: current_user.referral_code&.code) %>"
+                          data-months="<%= invoice.months %>">
                     <i class="material-icons text-sm mr-2">share</i>
                     Share as Gift
                   </button>
@@ -596,12 +595,9 @@ document.addEventListener('DOMContentLoaded', function() {
   // Open modal
   giftButtons.forEach(button => {
     button.addEventListener('click', function() {
-      const code = this.dataset.code;
       const months = this.dataset.months;
-      const referral = this.dataset.referral;
-      
-      const url = `${window.location.origin}/redeem/${code}?referral=${referral}`;
-      giftLink.value = url;
+
+      giftLink.value = this.dataset.link;
       giftDuration.textContent = `${months} month${months > 1 ? 's' : ''}`;
       
       modal.classList.remove('hidden');

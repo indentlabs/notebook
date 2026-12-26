@@ -281,8 +281,6 @@ Rails.application.routes.draw do
       get '/prepay_redirect_to_paypal', to: 'subscriptions#prepay_redirect_to_paypal', as: :prepay_paypal_gateway
     end
 
-    # TODO delete deprecated/unused referrals controller/views
-
     scope '/data' do
       get '/',              to: 'data#index',     as: :data_vault
       get '/usage',         to: 'data#usage'
@@ -800,4 +798,9 @@ Rails.application.routes.draw do
   # Promos and other temporary pages
   get '/redeem/infostack', to: 'main#infostack'
   get '/redeem/sascon',    to: 'main#sascon'
+  # Where gift links for prepaid Premium used to point, for the ones already sent to people
+  get '/redeem/:code', to: redirect { |params, request|
+    path = "/my/billing/gift/#{ERB::Util.url_encode(params[:code])}"
+    request.query_string.present? ? "#{path}?#{request.query_string}" : path
+  }
 end

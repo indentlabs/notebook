@@ -71,9 +71,12 @@ class User < ApplicationRecord
 
   has_one :referral_code, dependent: :destroy
   has_many :referrals, foreign_key: :referrer_id, dependent: :destroy
-  def referrer
-    referral = Referral.find_by(referred_id: self.id)
-    referral.referrer unless referral.nil?
+  # How this account came to Notebook.ai, if it was through someone's referral link
+  has_one :received_referral, class_name: 'Referral', foreign_key: :referred_id
+
+  # Upload space earned by referring people, on top of what the account's plan gives
+  def referral_bonus_kb
+    Referral.bonus_kb_for(referrals.credited.count)
   end
 
   has_many :user_followings,              dependent: :destroy
@@ -115,9 +118,6 @@ class User < ApplicationRecord
   has_many :page_collection_followings,    dependent: :destroy
   has_many :followed_page_collections,     through: :page_collection_followings, source: :page_collection
   has_many :page_collection_reports,       dependent: :destroy
-
-  has_many :votes,                         dependent: :destroy
-  has_many :raffle_entries,                dependent: :destroy
 
   has_many :content_change_events,         dependent: :destroy
   has_many :page_tags,                     dependent: :destroy
@@ -390,6 +390,12 @@ class User < ApplicationRecord
     result = update(params, *options)
     clean_up_passwords
     result
+  end
+
+  # Devise calls this once a confirmation link has been used (also for a changed address)
+  def after_confirmation
+    super
+    received_referral&.credit!
   end
 
   # Accounts have to confirm their email address before they can put anything in front of other

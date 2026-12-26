@@ -11,7 +11,7 @@ class PayPalPrepayProcessingJobTest < ActiveJob::TestCase
   # Counts the one-time Premium bonuses instead of applying them.
   def counting_bonuses(&block)
     @bonuses = 0
-    SubscriptionService.stub(:add_any_referral_bonuses, ->(*) { @bonuses += 1 }, &block)
+    SubscriptionService.stub(:add_first_premium_bonuses, ->(*) { @bonuses += 1 }, &block)
   end
 
   def completed_info(captured_cents: 900)

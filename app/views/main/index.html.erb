@@ -390,17 +390,12 @@
           <% end %>
         </div>
 
-        <%
-          if params.key?('referral') ||  session.key?('referral')
-            referral_code = params['referral'] || session['referral']
-            referrer = ReferralCode.where(code: referral_code).first
-            if referrer.present?
-        %>
+        <% if (referrer = ReferralCode.for_signup(session[:referral])) %>
             <div class="row">
               <div class="col s12 m6">
                 <div class="field">
                   <%= f.label :referral_code %><br />
-                  <%= f.text_field :referral_code, value: referral_code, readonly: true %>
+                  <%= f.text_field :referral_code, value: referrer.code, readonly: true %>
                 </div>
               </div>
               <div class="col s12 m6">
@@ -408,10 +403,7 @@
                 <%= f.text_field :referral_user, value: referrer.user.name.split('@').first, disabled: "disabled" %>
               </div>
             </div>
-        <%
-            end
-          end
-        %>
+        <% end %>
 
         <%= f.submit "Sign up", class: 'w-full text-white bg-notebook-blue border-0 py-2 px-8 focus:outline-none hover:bg-blue-600 rounded text-lg cursor-pointer' %>
       <% end %>
