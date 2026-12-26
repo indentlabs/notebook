@@ -320,3 +320,63 @@ test.describe('document editor: Wordsmith', () => {
     await expect(panel(page).locator('.js-wordsmith-names')).toContainText('Tamara');
   });
 });
+
+test.describe('document editor: lists as you type', () => {
+  const editorUrl = `/documents/${ids.lists_document}/edit`;
+  const editor = (page) => page.locator('#editor');
+  // Spaces typed at the end of a line are stored as &nbsp;, and saving adds line breaks between list items.
+  const html = async (page) => (await editor(page).innerHTML()).replace(/&nbsp;/g, ' ').replace(/\n/g, '');
+  const opening = '<p>Pack for the <b>long</b> road</p>';
+
+  // Nothing here waits long enough to autosave, except the test that saves.
+  async function startOnEmptyLine(page) {
+    await visit(page, editorUrl);
+    await editor(page).locator('p').last().click();
+  }
+
+  test('undo and Backspace put back what was typed', async ({ page }) => {
+    await startOnEmptyLine(page);
+    await page.keyboard.type('* ');
+    expect(await html(page)).toBe(`${opening}<ul><li><br></li></ul>`);
+    await page.keyboard.press('Backspace');
+    expect(await html(page)).toBe(`${opening}<p>* </p>`);
+    await page.keyboard.type('note');
+    expect(await html(page)).toBe(`${opening}<p>* note</p>`);
+
+    // A line that already has text keeps it, both ways.
+    await editor(page).locator('p').first().click();
+    await page.keyboard.press('Home');
+    await page.keyboard.type('* ');
+    expect(await html(page)).toBe('<ul><li>Pack for the <b>long</b> road</li></ul><p>* note</p>');
+    await page.keyboard.press('Control+z');
+    expect(await html(page)).toBe('<p>* Pack for the <b>long</b> road</p><p>* note</p>');
+    await page.keyboard.type('Do ');
+    expect(await html(page)).toBe('<p>* Do Pack for the <b>long</b> road</p><p>* note</p>');
+  });
+
+  test('leaves scene breaks, dialogue dashes and mid-sentence asterisks alone', async ({ page }) => {
+    await startOnEmptyLine(page);
+    for (const line of ['* * *', '***', '- Hello, she said.', 'five * six', '12. December']) {
+      await page.keyboard.type(line);
+      await page.keyboard.press('Enter');
+    }
+    expect(await html(page)).toBe(
+      `${opening}<p>* * *</p><p>***</p><p>- Hello, she said.</p><p>five * six</p><p>12. December</p><p><br></p>`);
+  });
+
+  test('makes bulleted and numbered lists, and saves them', async ({ page }) => {
+    await startOnEmptyLine(page);
+    const saved = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().includes(`/documents/${ids.lists_document}`)
+      && decodeURIComponent(r.request().postData() || '').includes('Ending'));
+    for (const line of ['* rope', 'lamp', '', '1. walk', 'rest', '', 'Ending']) {
+      await page.keyboard.type(line);
+      if (line !== 'Ending') await page.keyboard.press('Enter');
+    }
+    const expected = `${opening}<ul><li>rope</li><li>lamp</li></ul><ol><li>walk</li><li>rest</li></ol><p>Ending</p>`;
+    expect(await html(page)).toBe(expected);
+    expect((await saved).ok()).toBeTruthy();
+
+    await visit(page, editorUrl);
+    expect(await html(page)).toBe(expected);
+  });
+});
