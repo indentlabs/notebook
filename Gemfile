@@ -4,7 +4,7 @@ ruby "~> 3.2"
 # Server core
 gem 'rails', '~> 6.1'
 
-gem 'puma', '~> 5.6'
+gem 'puma', '~> 7.2'
 gem 'passenger'
 
 # gem 'bootsnap', require: false
